@@ -755,10 +755,11 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // project discovery disabled for remote roots. Re-parse Antigravity sources
 // in place; source and session identities are unchanged.)
 // (207: preserve Cursor conversation keys when exporting usage.)
-// (208: prevent older binaries from writing archives with pushed sessions.)
+// (208: retain verified native session identities for Codex-family and Evener
+// captures when upgrading archives that already include version 207.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = SessionPushDataVersion
+	dataVersion                         = 208
 )
 
 const archiveOnlyVersionBase = 1 << 20
