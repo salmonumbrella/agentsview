@@ -18,21 +18,22 @@ import (
 // are derived from the session's stored messages and replaced per
 // session; natural coordinates let them survive the resync orphan copy.
 type FrictionFinding struct {
-	SessionID      string
-	Kind           string
-	Detector       string
-	MessageOrdinal *int
-	CallIndex      *int
-	ToolName       string
-	Label          string
-	Text           string
-	Evidence       string
-	Title          string
-	Fingerprint    string
-	ErrorGroupKey  *string
-	OccurredAt     *time.Time
-	Seq            int
-	RulesVersion   string
+	SessionID          string
+	Kind               string
+	Detector           string
+	MessageOrdinal     *int
+	CallIndex          *int
+	ToolName           string
+	Label              string
+	Text               string
+	Evidence           string
+	Title              string
+	Fingerprint        string
+	ErrorGroupKey      *string
+	CorrectionGroupKey *string
+	OccurredAt         *time.Time
+	Seq                int
+	RulesVersion       string
 	// Retry is resolved on the findings read path from archived tool results.
 	Retry *FrictionRetry
 }
@@ -93,6 +94,11 @@ func FrictionHash(
 			write("error-group")
 			write(strconv.Itoa(i))
 			write(*f.ErrorGroupKey)
+		}
+		if f.CorrectionGroupKey != nil {
+			write("correction-group")
+			write(strconv.Itoa(i))
+			write(*f.CorrectionGroupKey)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -171,7 +177,8 @@ func replaceSessionFrictionRowsTx(
 		}
 	}
 	// Keep each statement below SQLite's historical 999-variable limit.
-	const columns, rowsPerStmt = 15, 999 / 15
+	const columns = 16
+	const rowsPerStmt = 999 / columns
 	sessionArg, rulesArg := any(sessionID), any(u.RulesVersion)
 	for start := 0; start < len(u.Findings); start += rowsPerStmt {
 		batch := u.Findings[start:min(start+rowsPerStmt, len(u.Findings))]
@@ -181,14 +188,14 @@ func replaceSessionFrictionRowsTx(
 			args = append(args,
 				sessionArg, f.Kind, f.Detector, f.MessageOrdinal, f.CallIndex,
 				f.ToolName, f.Label, f.Text, f.Evidence, f.Title, f.Fingerprint,
-				frictionTimeArg(f.OccurredAt), f.Seq, rulesArg, f.ErrorGroupKey,
+				frictionTimeArg(f.OccurredAt), f.Seq, rulesArg, f.ErrorGroupKey, f.CorrectionGroupKey,
 			)
 		}
 		if _, err := tx.Exec(`
 			INSERT INTO friction_findings (
 				session_id, kind, detector, message_ordinal, call_index,
 				tool_name, label, text, evidence, title, fingerprint,
-				occurred_at, seq, rules_version, error_group_key
+				occurred_at, seq, rules_version, error_group_key, correction_group_key
 			) VALUES `+multiRowPlaceholders(len(batch), columns), args...,
 		); err != nil {
 			return false, fmt.Errorf("inserting friction finding for %s: %w", sessionID, err)
@@ -306,7 +313,7 @@ func (db *DB) SessionFrictionFindings(
 	rows, err := db.getReader().QueryContext(ctx, `
 		SELECT session_id, kind, detector, message_ordinal, call_index,
 		       tool_name, label, text, evidence, title, fingerprint,
-		       occurred_at, seq, rules_version, error_group_key
+		       occurred_at, seq, rules_version, error_group_key, correction_group_key
 		FROM friction_findings
 		WHERE session_id = ?
 		ORDER BY seq, id`, sessionID)
@@ -320,7 +327,7 @@ func (db *DB) SessionFrictionFindings(
 		if err := rows.Scan(
 			&f.SessionID, &f.Kind, &f.Detector, &f.MessageOrdinal,
 			&f.CallIndex, &f.ToolName, &f.Label, &f.Text, &f.Evidence,
-			&f.Title, &f.Fingerprint, &occurred, &f.Seq, &f.RulesVersion, &f.ErrorGroupKey,
+			&f.Title, &f.Fingerprint, &occurred, &f.Seq, &f.RulesVersion, &f.ErrorGroupKey, &f.CorrectionGroupKey,
 		); err != nil {
 			return nil, fmt.Errorf("scanning friction finding: %w", err)
 		}

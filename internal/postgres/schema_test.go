@@ -1217,7 +1217,7 @@ func TestEnsureSchemaGroupsMissingColumnMigrationsByTable(t *testing.T) {
 
 	// Eleven tables have missing columns (commit_links: origin;
 	// retained_commit_links: origin; source_worktree_project_mappings:
-	// pattern; sessions: termination_status; friction_findings: error_group_key;
+	// pattern; sessions: termination_status; friction_findings: both group keys;
 	// messages: source_parent_uuid, is_sidechain, is_compact_boundary,
 	// thinking_text, dialogue_text, dialogue_is_content; usage_events: provider_id;
 	// cursor_usage_events: agent;
@@ -1226,6 +1226,7 @@ func TestEnsureSchemaGroupsMissingColumnMigrationsByTable(t *testing.T) {
 	// observation columns). Per-table batching means one ALTER each.
 	// Already-present raw job columns are probed without issuing a redundant ALTER.
 	assert.Equal(t, 11, state.alterTableExecCount(), "ALTER TABLE execs")
+	assert.Contains(t, state.alterTableSQL(), "ADD COLUMN IF NOT EXISTS error_group_key TEXT, ADD COLUMN IF NOT EXISTS correction_group_key TEXT")
 	assert.Contains(t, state.alterTableSQL(), "ADD COLUMN IF NOT EXISTS dialogue_text TEXT, ADD COLUMN IF NOT EXISTS dialogue_is_content BOOLEAN NOT NULL DEFAULT FALSE")
 	assert.Contains(t, state.alterTableSQL(), "ADD COLUMN IF NOT EXISTS observed_outcome TEXT, ADD COLUMN IF NOT EXISTS observed_repeat TEXT, ADD COLUMN IF NOT EXISTS sequence_ending TEXT")
 }

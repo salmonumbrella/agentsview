@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS friction_findings (
     title            TEXT NOT NULL,
     fingerprint      TEXT NOT NULL,
     error_group_key  TEXT,
+    correction_group_key TEXT,
     occurred_at      TIMESTAMPTZ,
     seq              INTEGER NOT NULL,
     rules_version    TEXT NOT NULL,

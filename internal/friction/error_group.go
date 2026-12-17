@@ -9,7 +9,38 @@ import (
 	"unicode/utf8"
 )
 
-const ErrorGroupKeyPrefix = "fg1:"
+const (
+	ErrorGroupKeyPrefix      = "fg1:"
+	CorrectionGroupKeyPrefix = "fc1:"
+)
+
+// NormalizeCorrection preserves wording and internal punctuation.
+func NormalizeCorrection(text string) string {
+	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(text), " ")), " .!?")
+}
+
+// CorrectionGroupKey groups matching replies independently of session titles.
+func CorrectionGroupKey(text string) string {
+	reply := NormalizeCorrection(text)
+	if reply == "" {
+		return ""
+	}
+	return groupKey(CorrectionGroupKeyPrefix, reply)
+}
+
+func groupKey(prefix string, parts ...string) string {
+	h := sha256.New()
+	write := func(part string) {
+		h.Write([]byte(strconv.Itoa(len(part))))
+		h.Write([]byte{':'})
+		h.Write([]byte(part))
+	}
+	write(prefix)
+	for _, part := range parts {
+		write(part)
+	}
+	return prefix + hex.EncodeToString(h.Sum(nil))
+}
 
 var (
 	// A source coordinate needs a complete diagnostic header and payload.
@@ -43,37 +74,20 @@ func ErrorGroupKey(agent, tool, source, text string) string {
 		strings.Contains(text, TruncatedMarker) || strings.Contains(text, "[agentsview: persisted tool result truncated at ") {
 		return ""
 	}
-	h := sha256.New()
-	write := func(part string) {
-		h.Write([]byte(strconv.Itoa(len(part))))
-		h.Write([]byte{':'})
-		h.Write([]byte(part))
-	}
-	write(ErrorGroupKeyPrefix)
-	write(tool)
 	if isCodexPatchOutput(agent, tool, source) {
 		if m := codexPatchEnvelope.FindStringSubmatchIndex(text); m != nil {
 			body := text[m[1]:]
 			if strings.TrimSpace(body) == "" {
 				return ""
 			}
-			write("codex.apply_patch")
-			write(text[m[2]:m[3]])
-			write(body)
-			return ErrorGroupKeyPrefix + hex.EncodeToString(h.Sum(nil))
+			return groupKey(ErrorGroupKeyPrefix, tool, "codex.apply_patch", text[m[2]:m[3]], body)
 		}
 	}
 	if m := tsColonDiagnostic.FindStringSubmatchIndex(text); m != nil {
-		write("typescript.colon")
-		write(text[m[2]:m[3]])
-		write(text[m[4]:])
-	} else if m := tsParenDiagnostic.FindStringSubmatchIndex(text); m != nil {
-		write("typescript.paren")
-		write(text[m[2]:m[3]])
-		write(text[m[4]:])
-	} else {
-		write("literal")
-		write(text)
+		return groupKey(ErrorGroupKeyPrefix, tool, "typescript.colon", text[m[2]:m[3]], text[m[4]:])
 	}
-	return ErrorGroupKeyPrefix + hex.EncodeToString(h.Sum(nil))
+	if m := tsParenDiagnostic.FindStringSubmatchIndex(text); m != nil {
+		return groupKey(ErrorGroupKeyPrefix, tool, "typescript.paren", text[m[2]:m[3]], text[m[4]:])
+	}
+	return groupKey(ErrorGroupKeyPrefix, tool, "literal", text)
 }

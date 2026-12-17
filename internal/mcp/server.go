@@ -414,8 +414,8 @@ func newServer(opts ServeOptions) *mcp.Server {
 		}, t.listFrictionPatterns)
 		mcp.AddTool(s, &mcp.Tool{
 			Name: ToolListFrictionErrorGroups,
-			Description: "Rank current stored tool failures grouped by normalized error text. Includes call and session counts " +
-				"and the latest failed call's location. Optionally restrict the counts to one session.",
+			Description: "Rank stored tool failures (default) or matching corrections by occurrence count. Includes session counts " +
+				"and the latest location. For corrections, tool_name holds the normalized reply and call_index is omitted.",
 			Annotations: readOnly,
 		}, t.listFrictionErrorGroups)
 	}

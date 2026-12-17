@@ -180,7 +180,7 @@ export const getGetApiV1FrictionGroupsUrl = (params?: GetApiV1FrictionGroupsPara
 };
 
 /**
- * @summary List friction error groups
+ * @summary List friction error or correction groups
  */
 export const getApiV1FrictionGroups = async (
   params?: GetApiV1FrictionGroupsParams,

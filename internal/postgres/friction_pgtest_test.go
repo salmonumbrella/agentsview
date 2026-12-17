@@ -178,13 +178,13 @@ func TestPGPushFrictionObservedRetry(t *testing.T) {
 	assert.Equal(t, &db.FrictionRetry{MessageOrdinal: 11, CallIndex: 1}, got[0].Retry)
 	assert.Nil(t, got[2].Retry)
 
-	localGroups, err := local.FrictionErrorGroups(ctx, f.SessionID, 10)
+	localGroups, err := local.FrictionErrorGroups(ctx, "error", f.SessionID, 10)
 	require.NoError(t, err)
 	require.Len(t, localGroups, 1)
 	assert.NotEmpty(t, localGroups[0].GroupKey)
 	assert.Equal(t, 3, localGroups[0].OccurrenceCount) // Includes the failure without a retry.
 	assert.Equal(t, 1, localGroups[0].SessionCount)
-	mirrorGroups, err := store.FrictionErrorGroups(ctx, f.SessionID, 10)
+	mirrorGroups, err := store.FrictionErrorGroups(ctx, "error", f.SessionID, 10)
 	require.NoError(t, err)
 	assert.Equal(t, localGroups, mirrorGroups)
 }

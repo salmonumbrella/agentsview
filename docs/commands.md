@@ -3039,7 +3039,7 @@ first:
 agentsview friction run [--date YYYY-MM-DD] [--rebuild] [--dry-run] [--format human|json | --json]
 agentsview friction digest [--date D | --from D --to D] [--format md|json | --json]
 agentsview friction findings [--date D] [--kind K] [--session ID] [--limit N] [--cursor C] [--format table|json | --json]
-agentsview friction groups [--session ID] [--limit N] [--format table|json | --json] [--pg | --server URL]
+agentsview friction groups [--kind error|correction] [--session ID] [--limit N] [--format table|json | --json] [--pg | --server URL]
 agentsview friction patterns [--kind K] [--since D] [--limit N] [--cursor C] [--format table|json | --json]
 agentsview friction file <fingerprint> [--dry-run] [--format human|json | --json]
 agentsview friction link <fingerprint> <issue>
@@ -3080,26 +3080,37 @@ agentsview friction unlink <fingerprint>
   `edit_file` when the tool, retained inputs, and explicit outcomes match the
   failed-call and retry requirements. Both results must retain complete inline
   text. Old archives without this evidence can add it by reparsing the source.
-- `friction groups` ranks current, stored tool failures by the number of calls.
-  It reports each group's call and session counts and the location of its most
-  recent failure. Use `--session` to count within one session and `--limit` to
-  change how many groups are shown (default 100).
+- `friction groups` ranks tool failures by call count by default (`--kind error`).
+  Use `--kind correction` to rank matching replies by how often you made them.
+  Each group shows its occurrence count, distinct session count and latest
+  location. Use `--session` to count within one session and `--limit` to change
+  how many groups are shown (default 100).
 - `friction file` files a pattern to [Kata](/docs/kata/) or links the issue
   Kata already holds for it, and `friction link` and `friction unlink` set or
   remove a pattern's issue by hand. Only the AgentsView hub files.
 
 `friction groups` reads stored findings without running a review. It supports
 the local archive, an ordinary PostgreSQL replica (`--pg`), or an AgentsView
-server (`--server URL`, API version 74 or later). Hosted PostgreSQL tenants and
-restricted ingress do not serve error groups. After an upgrade, the writable
-archive backfills from saved transcripts with Friction Log enabled. Run a push
-to publish the new findings to your replica.
+server (`--server URL`). The server requires API version 74 for errors and 86
+for corrections. Hosted PostgreSQL tenants and restricted ingress do not serve
+groups.
 
-Groups keep tool names exact. They ignore source coordinates in recognized
+Error groups keep tool names exact. They ignore source coordinates in recognized
 leading TypeScript diagnostics and measured wall time in Codex's `apply_patch`
-output.
-Other error text matches byte for byte. Failures without readable full text or a
-known tool appear separately. The group keys are independent of the pattern
+output. Other error text matches byte for byte. Failures without readable full
+text or a known tool appear separately.
+
+Correction groups match the full reply after lowercasing Unicode text, trimming
+and collapsing whitespace, and removing trailing `.`, `!` and `?`. For example,
+“No, use pnpm not npm!” and “no, use pnpm not npm” match. “Don't use npm here”
+stays separate. JSON returns the normalized reply in `tool_name` and the latest
+`session_id` and `message_ordinal`, with no `call_index`.
+
+After an upgrade, the writable archive backfills error keys from saved
+transcripts with Friction Log enabled. Older sessions get correction keys the
+next time Friction Log reviews them, such as when their transcripts change.
+Upgrading alone leaves them out of correction groups. Run a push to publish the
+new findings to your replica. The group keys are independent of the pattern
 fingerprints used by Kata.
 
 The read commands use the running daemon, starting one when needed, or an

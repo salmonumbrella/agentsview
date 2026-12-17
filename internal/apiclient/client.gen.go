@@ -12428,7 +12428,7 @@ func (c *Client) GetAPIV1FrictionFindingsWithResponse(ctx context.Context, optio
 	}
 }
 
-// GetAPIV1FrictionGroups List friction error groups
+// GetAPIV1FrictionGroups List friction error or correction groups
 func (c *Client) GetAPIV1FrictionGroupsWithResponse(ctx context.Context, options *GetAPIV1FrictionGroupsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FrictionGroupsResp, error) {
 	var err error
 	reqParams := runtime.RequestOptionsParameters{
@@ -25723,6 +25723,24 @@ func (g GetAPIV1AnalyticsToolsQueryAutomatedScope) Validate() error {
 	}
 }
 
+// GetAPIV1FrictionGroupsQueryKind Group tool failures or matching correction replies
+type GetAPIV1FrictionGroupsQueryKind string
+
+const (
+	Correction GetAPIV1FrictionGroupsQueryKind = "correction"
+	Error      GetAPIV1FrictionGroupsQueryKind = "error"
+)
+
+// Validate checks if the GetAPIV1FrictionGroupsQueryKind value is valid
+func (g GetAPIV1FrictionGroupsQueryKind) Validate() error {
+	switch g {
+	case Correction, Error:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid GetAPIV1FrictionGroupsQueryKind value, got: %v", g))
+	}
+}
+
 // PostAPIV1ImportPlatformSyncQueryBrowser Fetch through the Chrome extension. Required except for claude-ai, which a client can relay
 type PostAPIV1ImportPlatformSyncQueryBrowser string
 
@@ -26681,11 +26699,29 @@ type GetAPIV1FrictionFindingsQuery struct {
 }
 
 type GetAPIV1FrictionGroupsQuery struct {
-	// SessionID Only count calls in this session
+	// Kind Group tool failures or matching correction replies
+	Kind *GetAPIV1FrictionGroupsQueryKind `json:"kind,omitempty"`
+
+	// SessionID Only count findings in this session
 	SessionID *string `json:"session_id,omitempty"`
 
 	// Limit Maximum groups, 1-1000 (default 100)
 	Limit *int64 `json:"limit,omitempty"`
+}
+
+func (g GetAPIV1FrictionGroupsQuery) Validate() error {
+	var errors runtime.ValidationErrors
+	if g.Kind != nil {
+		if v, ok := any(g.Kind).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Kind", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type GetAPIV1FrictionPatternsQuery struct {

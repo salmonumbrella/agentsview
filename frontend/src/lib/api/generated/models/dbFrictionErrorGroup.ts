@@ -3,7 +3,7 @@
  */
 
 export interface DbFrictionErrorGroup {
-  call_index: number;
+  call_index?: number;
   group_key?: string;
   message_ordinal: number;
   occurred_at?: string;
@@ -11,5 +11,6 @@ export interface DbFrictionErrorGroup {
   session_count: number;
   session_id: string;
   title: string;
+  /** Tool name for errors or normalized reply for corrections */
   tool_name: string;
 }

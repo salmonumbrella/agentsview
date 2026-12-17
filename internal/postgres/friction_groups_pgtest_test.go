@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/ingest"
+	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/storage"
 )
 
@@ -30,11 +31,17 @@ func TestPGFrictionGroupsIncrementalUpgrade(t *testing.T) {
 	for i, id := range ids {
 		seedFrictionSession(t, local, id)
 		require.NoError(t, local.InsertMessages(ctx, []db.Message{
-			frictionGroupMessage(id, "src/item.ts", 1, 17+i, 1, second.Add(offsets[i])),
+			{SessionID: id, Ordinal: 1, Role: "assistant", Content: "Running npm."},
+			{SessionID: id, Ordinal: 2, Role: "user", Content: []string{"no, use pnpm not npm", "NO, use  pnpm not npm!"}[i]},
+			frictionGroupMessage(id, "src/item.ts", 3, 17+i, 1, second.Add(offsets[i])),
 		}))
 		u := computePushFriction(t, local, id)
-		require.Len(t, u.Findings, 1)
-		u.Findings[0].RulesVersion, u.Findings[0].ErrorGroupKey = oldVersion, nil
+		require.Len(t, u.Findings, 2)
+		for j := range u.Findings {
+			u.Findings[j].RulesVersion = oldVersion
+			u.Findings[j].ErrorGroupKey = nil
+			u.Findings[j].CorrectionGroupKey = nil
+		}
 		u.RulesVersion, u.Hash = oldVersion, db.FrictionHash(u.Findings, oldVersion)
 		require.NoError(t, local.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &u}))
 	}
@@ -48,7 +55,7 @@ func TestPGFrictionGroupsIncrementalUpgrade(t *testing.T) {
 	store, err := NewStore(ctx, pgURL, "agentsview", true)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	_, err = store.FrictionErrorGroups(ctx, "", 100)
+	_, err = store.FrictionErrorGroups(ctx, "error", "", 100)
 	require.ErrorIs(t, err, db.ErrFrictionGroupsUnavailable)
 	legacy, _, err := store.ListFrictionFindings(ctx, db.FrictionFindingFilter{Kind: "error"})
 	require.NoError(t, err)
@@ -57,24 +64,57 @@ func TestPGFrictionGroupsIncrementalUpgrade(t *testing.T) {
 	// The writable preparer migrates the replica, while a read of old rows
 	// reports pending coverage instead of grouping empty keys together.
 	require.NoError(t, EnsureSchema(ctx, pusher.pg, "agentsview"))
-	pending, err := store.FrictionErrorGroups(ctx, "", 100)
+	pending, err := store.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	assert.Empty(t, pending, "old rows stay pending until the next push")
 	for _, id := range ids {
 		u := computePushFriction(t, local, id)
+		for j := range u.Findings {
+			u.Findings[j].CorrectionGroupKey = nil
+		}
+		u.Hash = db.FrictionHash(u.Findings, u.RulesVersion)
 		require.NoError(t, local.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &u}))
 	}
 	next, err := pusher.Push(ctx, false, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2, next.SessionsPushed)
-	want, err := local.FrictionErrorGroups(ctx, "", 100)
+	want, err := local.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	require.Len(t, want, 1)
 	assert.Equal(t, 2, want[0].OccurrenceCount)
 	assert.Equal(t, 2, want[0].SessionCount)
-	got, err := store.FrictionErrorGroups(ctx, "", 100)
+	got, err := store.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+	// A replica can have error groups while still predating correction groups.
+	_, err = pusher.pg.ExecContext(ctx, `ALTER TABLE friction_findings DROP COLUMN correction_group_key`)
+	require.NoError(t, err)
+	assert.False(t, pushSchemaCurrent(ctx, pusher.pg))
+	_, err = store.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.ErrorIs(t, err, db.ErrFrictionGroupsUnavailable)
+	errorsBefore, err := store.FrictionErrorGroups(ctx, "error", "", 100)
+	require.NoError(t, err)
+	assert.Equal(t, want, errorsBefore)
+	require.NoError(t, EnsureSchema(ctx, pusher.pg, "agentsview"))
+	pending, err = store.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
+	for _, id := range ids {
+		u := computePushFriction(t, local, id)
+		require.NoError(t, local.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &u}))
+	}
+	next, err = pusher.Push(ctx, false, nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, next.SessionsPushed)
+	wantReplies, err := local.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.NoError(t, err)
+	require.Len(t, wantReplies, 1)
+	gotReplies, err := store.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.NoError(t, err)
+	assert.Equal(t, wantReplies, gotReplies)
+	errorsAfter, err := store.FrictionErrorGroups(ctx, "error", "", 100)
+	require.NoError(t, err)
+	assert.Equal(t, errorsBefore, errorsAfter)
 	repeated, err := pusher.Push(ctx, false, nil)
 	require.NoError(t, err)
 	assert.Zero(t, repeated.SessionsPushed)
@@ -107,4 +147,26 @@ func computePushFriction(t *testing.T, archive *db.DB, id string) db.SessionFric
 	u, err := ingest.ComputeSessionFriction(*s, msgs, nil, ingest.FrictionOptions{})
 	require.NoError(t, err)
 	return u
+}
+
+func TestHostedRawFrictionWritesWithoutGroupColumns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newProjectionFixture(t)
+	_, err := f.admin.ExecContext(ctx, `ALTER TABLE friction_findings DROP COLUMN correction_group_key, DROP COLUMN error_group_key`)
+	require.NoError(t, err)
+	outcome := projectionOutcome("install the dependencies")
+	result := &outcome.Outcome.Results[0].Result
+	result.Messages = append(result.Messages,
+		parser.ParsedMessage{Ordinal: 2, Role: parser.RoleAssistant, Content: "Running npm."},
+		parser.ParsedMessage{Ordinal: 3, Role: parser.RoleUser, Content: "No, use pnpm not npm."},
+		parser.ParsedMessage{Ordinal: 4, Role: parser.RoleAssistant, Content: "Understood."})
+	m, _ := f.accept(t, "device-a", "capture-a", "")
+	require.NoError(t, f.sink.Project(ctx, f.lease(t, m), m, outcome))
+	resolved, err := f.sink.Resolve(ctx, "codex:portable")
+	require.NoError(t, err)
+	got := pgFrictionFindings(t, &Sync{pg: f.runtime}, resolved.SessionID)
+	require.Len(t, got, 1)
+	assert.Equal(t, "correction", got[0].Kind)
+	assert.Equal(t, "No, use pnpm not npm.", got[0].Text)
 }

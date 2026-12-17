@@ -118,7 +118,7 @@ client sees these tools:
 | `search_docs`                 | Search the AgentsView guides bundled with this version                                                    |
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
-| `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
+| `list_friction_error_groups`  | Rank tool failures or matching correction replies by occurrence count                                     |
 
 Every session tool accepts a plain UUID. Ambiguous IDs list up to five matches.
 A trashed exact ID is reported missing. Remote raw ID lookup requires server API
@@ -153,13 +153,18 @@ When your backend stores the Friction Log, the server also exposes
 `list_friction_patterns` accepts `kind`, `since`, and `limit` (default 20, max
 100). Each returned pattern includes its linked [Kata](/docs/kata/) issue as
 `issue`, or explains why automatic filing has not linked it in `filing`.
-`list_friction_error_groups` returns current error groups with call and session
-counts and the most recent failed call's location. Set `session_id` to count
-only calls in that session. `limit` accepts 1–100 and defaults to 20 when
-omitted or out of range. Daemon-backed reads of error groups require API version
-74 or later. These tools report
-[Friction Log](/docs/configuration/#friction-log) heuristics rather than ground
-truth.
+
+`list_friction_error_groups` ranks tool failures (`kind: "error"`, the default)
+or matching replies (`kind: "correction"`). Each group includes occurrence and
+session counts and the most recent location. For corrections, `tool_name`
+contains the normalized reply and `call_index` is absent. Older sessions enter
+correction groups when Friction Log reviews them again. Set `session_id` to
+count only findings in that session. `limit` accepts 1–100 and defaults to 20
+when omitted or out of range. Daemon-backed reads require API version 74 for
+errors and 86 for corrections.
+
+These tools report [Friction Log](/docs/configuration/#friction-log) heuristics
+rather than ground truth.
 
 With `list_sessions`, you can filter by `labels` (every listed label must
 match), `model` (an exact model name recorded on a session's messages or usage

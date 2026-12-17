@@ -25,7 +25,7 @@ func TestFrictionGroupsBackfillFromSavedTranscript(t *testing.T) {
 		writeFrictionClaudeSession(t, fx.claudeDir, "group-b", toolUse, fmt.Sprintf(result, 15)),
 	}
 	require.Equal(t, 2, syncAndReview(t, fx).Synced)
-	want, err := fx.db.FrictionErrorGroups(ctx, "", 100)
+	want, err := fx.db.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	require.Len(t, want, 1)
 	assert.Equal(t, 2, want[0].OccurrenceCount)
@@ -38,6 +38,7 @@ func TestFrictionGroupsBackfillFromSavedTranscript(t *testing.T) {
 		require.NoError(t, err)
 		for i := range findings {
 			findings[i].ErrorGroupKey = nil
+			findings[i].CorrectionGroupKey = nil
 			findings[i].RulesVersion = oldVersion
 		}
 		require.NoError(t, fx.db.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &db.SessionFrictionUpdate{
@@ -45,7 +46,7 @@ func TestFrictionGroupsBackfillFromSavedTranscript(t *testing.T) {
 		}}))
 		require.NoError(t, os.Remove(path))
 	}
-	pending, err := fx.db.FrictionErrorGroups(ctx, "", 100)
+	pending, err := fx.db.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	assert.Empty(t, pending)
 	legacy, _, err := fx.db.ListFrictionFindings(ctx, db.FrictionFindingFilter{Kind: "error"})
@@ -65,7 +66,7 @@ func TestFrictionGroupsBackfillFromSavedTranscript(t *testing.T) {
 	processed, err = fx.engine.BackfillFriction(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, processed)
-	got, err := fx.db.FrictionErrorGroups(ctx, "", 100)
+	got, err := fx.db.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	findings, _, err := fx.db.ListFrictionFindings(ctx, db.FrictionFindingFilter{Kind: "error"})
@@ -118,7 +119,7 @@ func TestFrictionGroupsFromCodexPatchWallTime(t *testing.T) {
 	processed, err := engine.BackfillFriction(ctx)
 	require.NoError(t, err)
 	require.Equal(t, len(ids), processed)
-	report, err := archive.FrictionErrorGroups(ctx, "", 100)
+	report, err := archive.FrictionErrorGroups(ctx, "error", "", 100)
 	require.NoError(t, err)
 	require.Len(t, report, 1)
 	group := report[0]
@@ -143,4 +144,49 @@ func legacyFingerprints(findings []db.FrictionFinding) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func TestCorrectionGroupsWaitForSessionReview(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFrictionFixture(t)
+	path := writeFrictionClaudeSession(t, fx.claudeDir, "reply",
+		testjsonl.ClaudeAssistantJSON([]map[string]any{{
+			"type": "tool_use", "id": "call", "name": "Bash",
+			"input": map[string]string{"command": "build"},
+		}}, "2026-09-16T01:00:04Z"),
+		testjsonl.ClaudeToolResultUserJSON("call", "bash: build: command not found", "2026-09-16T01:00:05Z"))
+	require.Equal(t, 1, syncAndReview(t, fx).Synced)
+	id := fx.sessionIDFor(t, path)
+	rows, err := fx.db.SessionFrictionFindings(ctx, id)
+	require.NoError(t, err)
+	before := legacyFingerprints(rows)
+	for i := range rows {
+		rows[i].CorrectionGroupKey = nil
+	}
+	const version = "friction-v4"
+	require.NoError(t, fx.db.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &db.SessionFrictionUpdate{
+		Findings: rows, RulesVersion: version, Hash: db.FrictionHash(rows, version),
+	}}))
+	processed, err := fx.engine.BackfillFriction(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, processed, "current sessions do not need a backfill")
+	replies, err := fx.db.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.NoError(t, err)
+	assert.Empty(t, replies)
+	errorsBefore, err := fx.db.FrictionErrorGroups(ctx, "error", "", 100)
+	require.NoError(t, err)
+	require.Len(t, errorsBefore, 1)
+
+	require.NoError(t, fx.engine.ReviewFrictionSession(ctx, id))
+	replies, err = fx.db.FrictionErrorGroups(ctx, "correction", "", 100)
+	require.NoError(t, err)
+	require.Len(t, replies, 1)
+	assert.Equal(t, "no, use the config file instead", replies[0].ToolName)
+	errorsAfter, err := fx.db.FrictionErrorGroups(ctx, "error", "", 100)
+	require.NoError(t, err)
+	assert.Equal(t, errorsBefore, errorsAfter)
+	after, err := fx.db.SessionFrictionFindings(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, before, legacyFingerprints(after))
 }

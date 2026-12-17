@@ -85,6 +85,11 @@ func ComputeSessionFriction(
 			Seq:            sig.Seq,
 			RulesVersion:   friction.RulesVersion,
 		}
+		if sig.Kind == friction.KindCorrection {
+			if key := friction.CorrectionGroupKey(sig.Text); key != "" {
+				f.CorrectionGroupKey = &key
+			}
+		}
 		if !sig.OccurredAt.IsZero() {
 			at := sig.OccurredAt.UTC()
 			f.OccurredAt = &at

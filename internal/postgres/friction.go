@@ -10,12 +10,12 @@ import (
 
 func insertPGFrictionFindings(
 	ctx context.Context, tx pgSessionExecer, sessionID string,
-	findings []db.FrictionFinding, includeGroupKey bool,
+	findings []db.FrictionFinding, includeGroupKeys bool,
 ) error {
 	const batch = 50
 	cols := 14
-	if includeGroupKey {
-		cols++
+	if includeGroupKeys {
+		cols += 2
 	}
 	for i := 0; i < len(findings); i += batch {
 		chunk := findings[i:min(i+batch, len(findings))]
@@ -24,8 +24,8 @@ func insertPGFrictionFindings(
 			session_id, kind, detector, message_ordinal, call_index,
 			tool_name, label, text, evidence, title, fingerprint,
 			occurred_at, seq, rules_version`)
-		if includeGroupKey {
-			b.WriteString(", error_group_key")
+		if includeGroupKeys {
+			b.WriteString(", error_group_key, correction_group_key")
 		}
 		b.WriteString(") VALUES ")
 		args := make([]any, 0, len(chunk)*cols)
@@ -51,8 +51,8 @@ func insertPGFrictionFindings(
 				sanitizePG(f.Evidence), sanitizePG(f.Title), f.Fingerprint,
 				occurred, f.Seq, f.RulesVersion,
 			)
-			if includeGroupKey {
-				args = append(args, f.ErrorGroupKey)
+			if includeGroupKeys {
+				args = append(args, f.ErrorGroupKey, f.CorrectionGroupKey)
 			}
 		}
 		if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {

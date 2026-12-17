@@ -255,6 +255,15 @@ func TestFrictionHashEncoding(t *testing.T) {
 	// otherwise make unchanged findings trigger another mirror push.
 	assert.Equal(t, "ac8a122b3470eb85ca9ad372af8e804b76a25f2779b9ea9a8ea95d047e58604f",
 		FrictionHash(findings, "rules-a"))
+
+	replies := []FrictionFinding{{Kind: "correction", Text: "no, use pnpm not npm"}, {Kind: "correction", Text: "no, use pnpm not npm"}}
+	legacy := FrictionHash(replies, "friction-v4")
+	assert.Equal(t, "c37d516a518f88d3b9cabf5c776390e98f784a7d96da214a67820a5600e37af1", legacy)
+	replies[0].CorrectionGroupKey = new("fc1:reply")
+	keyed := FrictionHash(replies, "friction-v4")
+	assert.NotEqual(t, legacy, keyed)
+	replies[1].CorrectionGroupKey, replies[0].CorrectionGroupKey = replies[0].CorrectionGroupKey, nil
+	assert.NotEqual(t, keyed, FrictionHash(replies, "friction-v4"), "key position matters")
 }
 
 func TestReplaceSessionFrictionLargeSet(t *testing.T) {

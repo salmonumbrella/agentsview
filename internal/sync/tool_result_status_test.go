@@ -53,13 +53,13 @@ func TestClaudeLateToolResultPreservesFailureMetadata(t *testing.T) {
 	assert.Equal(t, "2024-01-01T10:00:02Z", call.ResultEvents[0].Timestamp)
 	assert.Equal(t, 1, signals.ComputeToolHealth(ingest.ExtractToolCallRows(stored)).FailureSignalCount)
 
-	before, err := database.FrictionErrorGroups(t.Context(), "session", 100)
+	before, err := database.FrictionErrorGroups(t.Context(), "error", "session", 100)
 	require.NoError(t, err)
 	assert.Empty(t, before)
 	processed, err := engine.BackfillFriction(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, 1, processed)
-	groups, err := database.FrictionErrorGroups(t.Context(), "session", 100)
+	groups, err := database.FrictionErrorGroups(t.Context(), "error", "session", 100)
 	require.NoError(t, err)
 	require.Len(t, groups, 1)
 	group := groups[0]
@@ -67,7 +67,7 @@ func TestClaudeLateToolResultPreservesFailureMetadata(t *testing.T) {
 	assert.Equal(t, 1, group.OccurrenceCount)
 	assert.Equal(t, 1, group.SessionCount)
 	assert.Equal(t, stored[1].Ordinal, group.MessageOrdinal)
-	assert.Equal(t, call.CallIndex, group.CallIndex)
+	assert.Equal(t, new(call.CallIndex), group.CallIndex)
 
 	provider, ok := parser.NewProvider(parser.AgentClaude, parser.ProviderConfig{Roots: []string{root}, Machine: "local"})
 	require.True(t, ok)
@@ -95,7 +95,7 @@ func TestClaudeLateToolResultPreservesFailureMetadata(t *testing.T) {
 
 	_, err = engine.BackfillFriction(t.Context())
 	require.NoError(t, err)
-	after, err := database.FrictionErrorGroups(t.Context(), "session", 100)
+	after, err := database.FrictionErrorGroups(t.Context(), "error", "session", 100)
 	require.NoError(t, err)
 	assert.Equal(t, groups, after, "full and incremental parsing group the same stored failure")
 
@@ -103,12 +103,12 @@ func TestClaudeLateToolResultPreservesFailureMetadata(t *testing.T) {
 	// before the edit is ineligible even before the next backfill tick.
 	stored[1].ToolCalls[0].ResultEvents[0].Status = "completed"
 	require.NoError(t, database.ReplaceSessionMessages(t.Context(), "session", stored))
-	pending, err := database.FrictionErrorGroups(t.Context(), "session", 100)
+	pending, err := database.FrictionErrorGroups(t.Context(), "error", "session", 100)
 	require.NoError(t, err)
 	assert.Empty(t, pending)
 	_, err = engine.BackfillFriction(t.Context())
 	require.NoError(t, err)
-	settled, err := database.FrictionErrorGroups(t.Context(), "session", 100)
+	settled, err := database.FrictionErrorGroups(t.Context(), "error", "session", 100)
 	require.NoError(t, err)
 	assert.Empty(t, settled)
 }

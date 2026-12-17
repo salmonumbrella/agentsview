@@ -478,19 +478,29 @@ func TestFrictionRunRouteDisabled(t *testing.T) {
 
 type oldFrictionStore struct{ db.Store }
 
-func (oldFrictionStore) FrictionErrorGroups(context.Context, string, int) ([]db.FrictionErrorGroup, error) {
+func (oldFrictionStore) FrictionErrorGroups(context.Context, string, string, int) ([]db.FrictionErrorGroup, error) {
 	return nil, db.ErrFrictionGroupsUnavailable
 }
 
 func TestFrictionErrorGroupsRoute(t *testing.T) {
 	d := dbtest.OpenTestDB(t)
+	dbtest.SeedSessionWithMessages(t, d, "s1", "project", []db.Message{
+		{SessionID: "s1", Role: "user", Ordinal: 1, Content: "No, use pnpm not npm."},
+	})
+	require.NoError(t, d.UpdateSessionSignals(t.Context(), "s1", db.SessionSignalUpdate{
+		Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Findings: []db.FrictionFinding{{
+			Kind: "correction", Text: "No, use pnpm not npm.", MessageOrdinal: new(1), CorrectionGroupKey: new("fc1:reply"),
+		}}},
+	}))
 	for _, tt := range []struct {
 		name, query string
 		store       db.Store
 		wantStatus  int
 		wantBody    string
 	}{
-		{"empty", "", d, http.StatusOK, `"groups":[]`},
+		{"default", "", d, http.StatusOK, `"groups":[]`},
+		{"correction", "?kind=correction", d, http.StatusOK, `"tool_name":"no, use pnpm not npm"`},
+		{"invalid_kind", "?kind=pattern", d, http.StatusBadRequest, "correction"},
 		{"max_limit", "?limit=1000", d, http.StatusOK, `"groups":[]`},
 		{"invalid_limit", "?limit=1001", d, http.StatusBadRequest, "limit must be between 1 and 1000"},
 		{"unsupported_backend", "", readOnlyTestStore{d}, http.StatusNotImplemented, "friction error groups are not available from this backend"},

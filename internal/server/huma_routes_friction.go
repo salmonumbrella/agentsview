@@ -30,7 +30,7 @@ func (s *Server) registerFrictionRoutes() {
 	s.raw(group, http.MethodGet, "/friction/digests/{date}/md",
 		"Get friction digest as Markdown", "text/markdown", s.humaFrictionDigestMarkdown)
 	s.get(group, "/friction/findings", "List friction findings", s.humaListFrictionFindings)
-	s.get(group, "/friction/groups", "List friction error groups", s.humaListFrictionErrorGroups)
+	s.get(group, "/friction/groups", "List friction error or correction groups", s.humaListFrictionErrorGroups)
 	s.get(group, "/friction/patterns", "List friction patterns", s.humaListFrictionPatterns)
 	s.postLong(group, "/friction/run", "Run friction review", s.humaRunFrictionReview)
 	s.post(group, "/diagnostics", "Append a diagnostic", s.humaAppendDiagnostic)
@@ -58,7 +58,8 @@ type frictionFindingsInput struct {
 }
 
 type frictionErrorGroupsInput struct {
-	SessionID string `query:"session_id" doc:"Only count calls in this session"`
+	Kind      string `query:"kind" enum:"error,correction" default:"error" doc:"Group tool failures or matching correction replies"`
+	SessionID string `query:"session_id" doc:"Only count findings in this session"`
 	Limit     int    `query:"limit" doc:"Maximum groups, 1-1000 (default 100)"`
 }
 
@@ -585,7 +586,7 @@ func (s *Server) humaListFrictionErrorGroups(
 	if !ok {
 		return nil, apiError(http.StatusNotImplemented, "friction error groups are not available from this backend")
 	}
-	groups, err := reader.FrictionErrorGroups(ctx, in.SessionID, in.Limit)
+	groups, err := reader.FrictionErrorGroups(ctx, in.Kind, in.SessionID, in.Limit)
 	if errors.Is(err, db.ErrFrictionGroupsUnavailable) {
 		return nil, apiError(http.StatusNotImplemented, db.ErrFrictionGroupsUnavailable.Error())
 	}

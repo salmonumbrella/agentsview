@@ -115,3 +115,26 @@ func TestErrorGroupUsesSameProjectedBodyAcrossEventShapes(t *testing.T) {
 	}
 	assert.Equal(t, []string{keys[0], keys[0], keys[0], keys[0]}, keys)
 }
+
+func TestCorrectionGroupUsesFullReplyOnReviewAndRefresh(t *testing.T) {
+	const prefix = "No, use the other config instead. "
+	reply := prefix + strings.Repeat("x", 90)
+	p := PreparedSession{Session: db.Session{ID: "s1", Agent: "claude"}, Messages: []db.Message{
+		{Role: "assistant", Content: "Updating config."},
+		{Role: "user", Ordinal: 1, Content: reply},
+		{Role: "assistant", Ordinal: 2, Content: "Understood."},
+	}}
+	first, err := ComputeSessionFriction(p.Session, p.Messages, nil, FrictionOptions{})
+	require.NoError(t, err)
+	require.Len(t, first.Findings, 1)
+	f := first.Findings[0]
+	assert.Equal(t, new(friction.CorrectionGroupKey(reply)), f.CorrectionGroupKey)
+	assert.Nil(t, f.ErrorGroupKey)
+	p.Messages[1].Content += "y"
+	require.NoError(t, RefreshFriction(&p, ContentOptions{}))
+	require.Len(t, p.Friction.Findings, 1)
+	updated := p.Friction.Findings[0]
+	assert.Equal(t, new(friction.CorrectionGroupKey(reply+"y")), updated.CorrectionGroupKey)
+	assert.NotEqual(t, f.CorrectionGroupKey, updated.CorrectionGroupKey)
+	assert.Equal(t, f.Fingerprint, updated.Fingerprint, "the title only includes the first 80 runes")
+}

@@ -85,7 +85,7 @@ func TestFrictionRoutesOnPostgres(t *testing.T) {
 		Groups []db.FrictionErrorGroup `json:"groups"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &groups))
-	assert.Equal(t, []db.FrictionErrorGroup{{GroupKey: "fg1:test", ToolName: "Bash", Title: "t", SessionID: "claude:s1", MessageOrdinal: 1, OccurrenceCount: 1, SessionCount: 1}}, groups.Groups)
+	assert.Equal(t, []db.FrictionErrorGroup{{GroupKey: "fg1:test", ToolName: "Bash", Title: "t", SessionID: "claude:s1", MessageOrdinal: 1, CallIndex: new(0), OccurrenceCount: 1, SessionCount: 1}}, groups.Groups)
 	w = get("/api/v1/friction/groups?session_id=unknown")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), `"groups":[]`)
