@@ -274,6 +274,13 @@ func TestProvisionEnsure(t *testing.T) {
 			pathProtocol: remotesync.ProtocolVersion + 1, wantBinary: "content", wantSSH: 2,
 		},
 		{
+			name: "old helper is replaced", pathProtocol: 2, wantBinary: "content", wantSSH: 2,
+		},
+		{
+			name: "old helper cannot be used if installation fails", pathProtocol: 2,
+			uname: []string{otherS, otherM}, wantSSH: 1, wantErr: "install agentsview on the remote",
+		},
+		{
 			name: "unpublished release uploads itself", release: true,
 			wantBinary: "content", wantSSH: 2, wantHTTP: 1,
 		},

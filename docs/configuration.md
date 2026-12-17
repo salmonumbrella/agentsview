@@ -712,12 +712,10 @@ is refused; see
 When a full or automatic data-version rebuild includes local sources, configured
 remote hosts (both HTTP and SSH) join the same temporary-database bulk ingest
 and atomic swap. Running with `--full` reparses the complete local and remote
-corpus without retransferring unchanged files from manifest-capable spokes. HTTP
-remote sync requires the collector and remote daemon to use the same remote-sync
-protocol version. After you upgrade either host, upgrade the other before
-syncing again; incompatible peers fail before exchanging targets or archive
-data. SSH hosts need no manual upgrade because AgentsView places a matching
-binary on the remote; see
+corpus without retransferring unchanged files from manifest-capable spokes. New
+collectors require remote-sync protocol 3 on the workstation daemon. An upgraded
+daemon also serves protocol 2 HTTP collectors with its current collection policy.
+SSH collectors install a matching helper when needed; see
 [SSH Remote Sync](/docs/remote-access/#ssh-remote-sync).
 
 Keep each `remote_hosts.host` value unique and stable. It namespaces imported

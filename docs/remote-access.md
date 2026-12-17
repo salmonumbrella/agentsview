@@ -210,6 +210,11 @@ cause a configuration error. Restart the workstation daemon after editing
 the file. A successful provider settings reload also applies the list.
 SSH reads the file for each operation.
 
+Upgrade every SSH collector before relying on this restriction, and remove or
+block old helpers on the workstation. An older SSH collector can run its own
+protocol 2 helper, which does not enforce this setting. New collectors require
+protocol 3; upgrade older HTTP daemons before collecting from them.
+
 The workstation excludes unlisted nested roots and their companion files
 and sends project identities only for eligible sessions. If a Codex title
 index also belongs to an excluded source, the workstation skips the source

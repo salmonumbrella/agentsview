@@ -124,6 +124,9 @@ func summaryText(s string) string {
 }
 
 func (e *CommandError) Error() string {
+	if e.Remote != nil && e.Remote.Code == CodeIncompatibleProtocol {
+		return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " + e.Remote.Error()
+	}
 	if e.Remote != nil {
 		return e.Remote.Error()
 	}
@@ -171,6 +174,8 @@ func (e *CommandError) FailureSummary() string {
 	switch {
 	case e.Offline:
 		return "SSH remote sync failed: host is unreachable"
+	case e.Remote != nil && e.Remote.Code == CodeIncompatibleProtocol:
+		return "SSH remote sync failed: incompatible helper protocol; upgrade agentsview on the collector and workstation"
 	case e.Remote != nil:
 		return fmt.Sprintf("SSH remote sync failed: remote agentsview reported %s: %s",
 			summaryText(string(e.Remote.Code)), summaryText(e.Remote.Message))

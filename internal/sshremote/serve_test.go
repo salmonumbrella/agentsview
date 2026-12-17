@@ -95,6 +95,7 @@ func TestServe(t *testing.T) {
 			serveRequest{ProtocolVersion: version + 1},
 			CodeIncompatibleProtocol,
 		},
+		{"old collector", OpTargets, serveRequest{ProtocolVersion: 2}, CodeIncompatibleProtocol},
 		{"manifest", OpManifest, serveRequest{ProtocolVersion: version, Targets: &allowed}, ""},
 		{
 			"manifest outside roots", OpManifest,
