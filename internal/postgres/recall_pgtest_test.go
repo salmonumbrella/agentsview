@@ -58,6 +58,33 @@ func TestPushRecallReads(t *testing.T) {
 	assert.Equal(t, "Inspect crates", entries[0].Evidence[0].Snippet)
 }
 
+func TestPGRecallPushNULText(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, store := recallFixture(t, testPGSchemaURL(t, pgPushTestSchema))
+	seedRecall(t, s.local, "source", "apple")
+	editRecallFixture(t, s.local, `UPDATE recall_entries SET title=?, body=?, trigger=?, uncertainty=?,
+		project=?, cwd=?, git_branch=?, agent=?, model=? WHERE id='apple'`,
+		"a\x00b", "c\x00d", "e\x00f", "g\x00h", "i\x00j", "k\x00l", "m\x00n", "o\x00p", "q\x00r")
+	editRecallFixture(t, s.local, `UPDATE recall_evidence SET snippet=? WHERE entry_id='apple'`, "s\x00t")
+	pushRecallFixture(t, s, false)
+	entry, err := store.GetRecallEntry(ctx, "apple")
+	require.NoError(t, err)
+	require.NotNil(t, entry)
+	assert.Equal(t, []string{"ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr"},
+		[]string{entry.Title, entry.Body, entry.Trigger, entry.Uncertainty, entry.Project, entry.CWD, entry.GitBranch, entry.Agent, entry.Model})
+	require.Len(t, entry.Evidence, 1)
+	assert.Equal(t, "st", entry.Evidence[0].Snippet)
+	editRecallFixture(t, s.local, `UPDATE recall_evidence SET tool_use_id=? WHERE entry_id='apple'`, "tool\x00id")
+	_, err = s.Push(ctx, false, nil)
+	require.Error(t, err)
+	entry, err = store.GetRecallEntry(ctx, "apple")
+	require.NoError(t, err)
+	require.NotNil(t, entry)
+	require.Len(t, entry.Evidence, 1)
+	assert.Empty(t, entry.Evidence[0].ToolUseID)
+}
+
 func pushRecallFixture(t *testing.T, s *Sync, full bool) {
 	t.Helper()
 	result, err := s.Push(t.Context(), full, nil)

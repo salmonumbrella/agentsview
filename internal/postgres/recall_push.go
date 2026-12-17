@@ -201,9 +201,10 @@ func upsertRecallEntry(ctx context.Context, tx *sql.Tx, m db.RecallEntry, owned 
 		provenance_ok=excluded.provenance_ok,supersedes_entry_id=excluded.supersedes_entry_id,
 		superseded_by_entry_id=excluded.superseded_by_entry_id,created_at=excluded.created_at,updated_at=excluded.updated_at
 		WHERE recall_entries.source_session_id = ANY($26)`,
-		m.ID, m.Type, m.Scope, m.Status, m.ReviewState, m.Title, m.Body, m.Trigger, m.Confidence, m.Uncertainty,
-		m.Project, m.CWD, m.GitBranch, m.Agent, m.SourceSessionID, m.SourceEpisodeID, m.SourceRunID,
-		m.ExtractorMethod, m.Model, m.Transferable, m.ProvenanceOK, m.SupersedesEntryID,
+		m.ID, sanitizePG(m.Type), sanitizePG(m.Scope), sanitizePG(m.Status), sanitizePG(m.ReviewState),
+		sanitizePG(m.Title), sanitizePG(m.Body), sanitizePG(m.Trigger), m.Confidence, sanitizePG(m.Uncertainty),
+		sanitizePG(m.Project), sanitizePG(m.CWD), sanitizePG(m.GitBranch), sanitizePG(m.Agent), m.SourceSessionID, m.SourceEpisodeID, m.SourceRunID,
+		sanitizePG(m.ExtractorMethod), sanitizePG(m.Model), m.Transferable, m.ProvenanceOK, m.SupersedesEntryID,
 		m.SupersededByEntryID, m.CreatedAt, m.UpdatedAt, owned)
 	if err != nil {
 		return err
@@ -223,7 +224,7 @@ func upsertRecallEntry(ctx context.Context, tx *sql.Tx, m db.RecallEntry, owned 
 			entry_id,id,session_id,message_start_ordinal,message_end_ordinal,message_start_source_uuid,
 			message_end_source_uuid,content_digest,tool_use_id,snippet)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, m.ID, e.ID, e.SessionID, e.MessageStartOrdinal,
-			e.MessageEndOrdinal, e.MessageStartSourceUUID, e.MessageEndSourceUUID, e.ContentDigest, e.ToolUseID, e.Snippet)
+			e.MessageEndOrdinal, e.MessageStartSourceUUID, e.MessageEndSourceUUID, e.ContentDigest, e.ToolUseID, sanitizePG(e.Snippet))
 		if err != nil {
 			return err
 		}

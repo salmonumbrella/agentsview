@@ -81,6 +81,9 @@ on the hub. Entries whose sessions never reached the hub stay local. If an
 entry ID already belongs to another workstation, the push reports that ID and
 rolls back the affected session's Recall changes. A usage-only push removes
 the workstation's Recall entries and evidence from the hub.
+Publishers from before PostgreSQL Recall support do not remove these rows on a
+usage-only push. Upgrade every publisher before relying on that removal; its
+next usage-only push clears the remaining rows it owns.
 
 !!! note "Separate hosted raw sync"
 

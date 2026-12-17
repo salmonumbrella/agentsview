@@ -217,6 +217,9 @@ example,
 searches entries and their evidence across the workstations. MCP clients can use
 `list_recall` and `query_recall`. The hub serves the last pushed review
 decisions. Extraction, imports, review, and the query ledger stay local.
+Older publishers without PostgreSQL Recall support do not remove Recall data
+on a usage-only push. Upgrade every publisher before relying on removal; the
+next usage-only push from an upgraded publisher clears its remaining rows.
 
 The hub supports lexical search only. It matches whole tokens without stemming.
 SQLite can also match word stems and uses BM25 to select up to 500 text

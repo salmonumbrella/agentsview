@@ -13,10 +13,6 @@ import (
 // DetectRecallAvailability runs at open for both pg serve and direct readers.
 // An older hub or a role missing SELECT must not advertise Recall.
 func (s *Store) DetectRecallAvailability(ctx context.Context) {
-	if !pgHasTable(ctx, s.pg, "recall_entries") || !pgHasTable(ctx, s.pg, "recall_evidence") {
-		s.runtimeState().recallAvailable.Store(false)
-		return
-	}
 	_, err := s.pg.ExecContext(ctx, `SELECT r.*, e.* FROM recall_entries r
 		JOIN recall_evidence e ON e.entry_id = r.id LIMIT 0`)
 	s.runtimeState().recallAvailable.Store(err == nil)
