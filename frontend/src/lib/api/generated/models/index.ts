@@ -328,6 +328,7 @@ export * from "./getApiV1FrictionDigestsByDateMdPathParameters.ts";
 export * from "./getApiV1FrictionDigestsByDatePathParameters.ts";
 export * from "./getApiV1FrictionDigestsParams.ts";
 export * from "./getApiV1FrictionFindingsParams.ts";
+export * from "./getApiV1FrictionGroupsKind.ts";
 export * from "./getApiV1FrictionGroupsParams.ts";
 export * from "./getApiV1FrictionPatternsParams.ts";
 export * from "./getApiV1InsightsByIdExportPathParameters.ts";

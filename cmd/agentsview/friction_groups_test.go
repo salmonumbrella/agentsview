@@ -107,7 +107,8 @@ func TestFrictionGroupsCommandPartition(t *testing.T) {
 				assert.ElementsMatch(t, want.Members, members[bucket], want.Name)
 				assert.Equal(t, want.NoSharedKey, !strings.HasPrefix(bucket, "fg1:"), want.Name)
 				i := slices.IndexFunc(got, func(g db.FrictionErrorGroup) bool {
-					return slices.Contains(want.Members, labels[groupedCallLocation{g.SessionID, g.MessageOrdinal, g.CallIndex}])
+					require.NotNil(t, g.CallIndex)
+					return slices.Contains(want.Members, labels[groupedCallLocation{g.SessionID, g.MessageOrdinal, *g.CallIndex}])
 				})
 				require.GreaterOrEqual(t, i, 0, "missing group: %s", want.Name)
 				assert.Equal(t, want.OccurrenceCount, got[i].OccurrenceCount, want.Name)
@@ -240,4 +241,44 @@ func seedGroupedCalls(t *testing.T, archive *db.DB, calls []groupedCallFixture) 
 		require.NoError(t, err)
 		require.NoError(t, archive.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &u}))
 	}
+}
+
+func TestFrictionGroupsCommandCorrections(t *testing.T) {
+	dataDir := testDataDir(t)
+	d := dbtest.OpenTestDB(t)
+	const id = "claude:reply"
+	msgs := []db.Message{
+		{SessionID: id, Role: "assistant", Content: "Running npm."},
+		{SessionID: id, Role: "user", Ordinal: 1, Content: "No, use  pnpm not npm!"},
+		{SessionID: id, Role: "assistant", Ordinal: 2, Content: "Switching to pnpm."},
+	}
+	dbtest.SeedSessionWithMessages(t, d, id, "project", msgs)
+	u, err := ingest.ComputeSessionFriction(db.Session{ID: id, Agent: "claude"}, msgs, nil, ingest.FrictionOptions{})
+	require.NoError(t, err)
+	require.NoError(t, d.UpdateSessionSignals(t.Context(), id, db.SessionSignalUpdate{Friction: &u}))
+	ts := localServerProxy(t, d, dataDir)
+	out := runFrictionGroupsJSON(t, "--server", ts.URL, "--kind", "correction")
+	assert.JSONEq(t, `[{"group_key":"fc1:5df349c087be6f6b58b7a801e3f6dd0283c7c8d1b2e4c19530a121159db7b325",
+		"tool_name":"no, use pnpm not npm","title":"[friction/correction] claude:reply: No, use  pnpm not npm!",
+		"occurrence_count":1,"session_count":1,"session_id":"claude:reply","message_ordinal":1}]`, out)
+	table, _, err := runInsightCommand(t, "friction", "groups", "--server", ts.URL, "--kind", "correction")
+	require.NoError(t, err)
+	assert.Equal(t, "REPLIES SESSIONS LATEST (SESSION / MESSAGE) REPLY 1 1 claude:reply / 1 no, use pnpm not npm", strings.Join(strings.Fields(table), " "))
+	empty, _, err := runInsightCommand(t, "friction", "groups", "--server", ts.URL, "--kind", "correction", "--session", "missing")
+	require.NoError(t, err)
+	assert.Equal(t, "(no current friction correction groups)\n", empty)
+	_, _, err = runInsightCommand(t, "friction", "groups", "--server", ts.URL, "--kind", "pattern")
+	require.ErrorContains(t, err, "--kind must be error or correction")
+}
+
+func TestFrictionCorrectionGroupsRequireNewServer(t *testing.T) {
+	testDataDir(t)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/version", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"api_version":85,"data_version":1,"friction_readable":true}`)
+	}))
+	t.Cleanup(ts.Close)
+	_, _, err := runInsightCommand(t, "friction", "groups", "--kind", "correction", "--server", ts.URL)
+	require.ErrorContains(t, err, "server API version 85 does not support friction correction groups")
 }

@@ -16,6 +16,9 @@ var ErrFrictionDigestNotFound = errors.New("friction digest not found")
 // FrictionErrorGroupsAPIVersion introduced GET /api/v1/friction/groups.
 const FrictionErrorGroupsAPIVersion = 74
 
+// FrictionCorrectionGroupsAPIVersion added kind=correction to the groups read.
+const FrictionCorrectionGroupsAPIVersion = 86
+
 // FrictionCapability is implemented by services that can read friction
 // digests and patterns. MCP registers the friction tools only when true.
 type FrictionCapability interface {
@@ -23,7 +26,7 @@ type FrictionCapability interface {
 }
 
 // FrictionService reads stored friction digests, findings, recurrence
-// patterns, and error groups.
+// patterns, and groups of errors or corrections.
 type FrictionService interface {
 	db.FrictionErrorGroupReader
 	FrictionDigest(ctx context.Context, date string) (*FrictionDigestView, error)

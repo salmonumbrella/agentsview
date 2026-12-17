@@ -6,10 +6,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/friction"
 	"go.kenn.io/agentsview/internal/service"
 )
 
@@ -127,7 +129,8 @@ func (t *toolset) listFrictionPatterns(
 // --- list_friction_error_groups ---
 
 type listFrictionErrorGroupsIn struct {
-	SessionID string `json:"session_id,omitempty" jsonschema:"Only count calls in this session."`
+	Kind      string `json:"kind,omitempty" jsonschema:"Group error (default) or correction findings."`
+	SessionID string `json:"session_id,omitempty" jsonschema:"Only count findings in this session."`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum groups (default 20, max 100)."`
 }
 
@@ -142,11 +145,15 @@ func (t *toolset) listFrictionErrorGroups(
 	if !ok {
 		return nil, listFrictionErrorGroupsOut{}, errors.New("friction error groups are not available from this backend")
 	}
+	kind := cmp.Or(in.Kind, string(friction.KindError))
+	if !slices.Contains(db.FrictionGroupKinds, kind) {
+		return nil, listFrictionErrorGroupsOut{}, fmt.Errorf("invalid kind %q: use error or correction", kind)
+	}
 	sessionID, err := t.resolveOptionalSessionID(ctx, in.SessionID)
 	if err != nil {
 		return nil, listFrictionErrorGroupsOut{}, err
 	}
-	groups, err := fs.FrictionErrorGroups(ctx, sessionID,
+	groups, err := fs.FrictionErrorGroups(ctx, kind, sessionID,
 		clampLimit(in.Limit, defaultFrictionPatternLimit, maxFrictionPatternLimit))
 	if err != nil {
 		return nil, listFrictionErrorGroupsOut{}, err

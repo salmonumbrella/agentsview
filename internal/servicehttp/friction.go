@@ -179,16 +179,26 @@ func (b *httpBackend) FrictionFindings(
 }
 
 func (b *httpBackend) FrictionErrorGroups(
-	ctx context.Context, sessionID string, limit int,
+	ctx context.Context, kind, sessionID string, limit int,
 ) ([]db.FrictionErrorGroup, error) {
-	if err := b.requireAPIVersion(ctx, service.FrictionErrorGroupsAPIVersion, "friction error groups"); err != nil {
+	q := &apiclient.GetAPIV1FrictionGroupsQuery{SessionID: optionalString(sessionID)}
+	version := service.FrictionErrorGroupsAPIVersion
+	switch kind {
+	case string(friction.KindError):
+		// Omit the default kind for servers that predate the query parameter.
+	case string(friction.KindCorrection):
+		version = service.FrictionCorrectionGroupsAPIVersion
+		q.Kind = new(apiclient.Correction)
+	default:
+		return nil, fmt.Errorf("invalid friction group kind %q", kind)
+	}
+	if err := b.requireAPIVersion(ctx, version, "friction "+kind+" groups"); err != nil {
 		return nil, err
 	}
 	api, err := b.apiClient(b.client)
 	if err != nil {
 		return nil, err
 	}
-	q := &apiclient.GetAPIV1FrictionGroupsQuery{SessionID: optionalString(sessionID)}
 	if limit != 0 {
 		q.Limit = new(int64(limit))
 	}
@@ -203,7 +213,7 @@ func (b *httpBackend) FrictionErrorGroups(
 		return nil, err
 	}
 	if resp.JSON200 == nil {
-		return nil, errors.New("missing friction error groups response")
+		return nil, errors.New("missing friction " + kind + " groups response")
 	}
 	return resp.JSON200.Groups, nil
 }

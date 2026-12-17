@@ -53,3 +53,20 @@ func TestErrorGroupKeyOnlyMasksCodexPatchWallTime(t *testing.T) {
 	assert.Empty(t, ErrorGroupKey("codex", "apply_patch", source, "Exit code: 1\nWall time: 1 seconds\nOutput:\n"))
 	assert.Empty(t, ErrorGroupKey("codex", "apply_patch", source, left+TruncatedMarker))
 }
+
+func TestCorrectionGroupKey(t *testing.T) {
+	t.Parallel()
+	const key = "fc1:5df349c087be6f6b58b7a801e3f6dd0283c7c8d1b2e4c19530a121159db7b325"
+	for _, text := range []string{"no, use pnpm not npm", "  NO,\tUse  pnpm\nnot npm.?!  ", "No, use\u2003pnpm not npm !"} {
+		assert.Equal(t, "no, use pnpm not npm", NormalizeCorrection(text))
+		assert.Equal(t, key, CorrectionGroupKey(text))
+	}
+	assert.Equal(t, "no, été? try v2.1", NormalizeCorrection("No, ÉTÉ? Try V2.1!"))
+	for _, text := range []string{"", " \t", ".?! ", "no, use \xff"} {
+		assert.Empty(t, CorrectionGroupKey(text))
+	}
+	assert.NotEqual(t, key, CorrectionGroupKey("don't use npm here"))
+	assert.NotEqual(t, key, CorrectionGroupKey("no use pnpm not npm"))
+	assert.Equal(t, "fg1:e1438cf797fd4fd5d0fc5dad50a8255b6edbfc1e513ee1cfbc0fbe34ae10257e",
+		ErrorGroupKey("claude", "Bash", "", "boom"))
+}

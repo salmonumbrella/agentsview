@@ -489,3 +489,41 @@ func TestBuildDateDoesNotSaveAfterUsageCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestCorrectionGroupsPreserveDigestAndPatterns(t *testing.T) {
+	ctx := t.Context()
+	d := dbtest.OpenTestDB(t)
+	r := newRunner(d)
+	const day = "2026-09-15"
+	const reply = "No, use pnpm not npm."
+	for _, id := range []string{"one", "two"} {
+		seed(t, d, subject{id: id, ended: "2026-09-15T12:00:00Z", rules: "friction-v4",
+			findings: []db.FrictionFinding{correction(id, reply)}})
+	}
+	_, err := r.BuildDate(ctx, day, review.BuildOptions{})
+	require.NoError(t, err)
+	before := stored(t, d, day)
+	require.NotNil(t, before)
+	assert.Contains(t, string(before.Markdown), reply)
+	patterns, _, err := d.ListFrictionPatterns(ctx, db.FrictionPatternFilter{Kind: "correction"})
+	require.NoError(t, err)
+	require.Len(t, patterns, 2)
+	assert.NotEqual(t, patterns[0].Fingerprint, patterns[1].Fingerprint)
+	for _, id := range []string{"one", "two"} {
+		f := correction(id, reply)
+		f.CorrectionGroupKey = new(friction.CorrectionGroupKey(reply))
+		require.NoError(t, d.UpdateSessionSignals(ctx, id, db.SessionSignalUpdate{Friction: &db.SessionFrictionUpdate{
+			Findings: []db.FrictionFinding{f}, RulesVersion: friction.RulesVersion, Hash: db.FrictionHash([]db.FrictionFinding{f}, friction.RulesVersion),
+		}}))
+	}
+	_, err = r.BuildDate(ctx, day, review.BuildOptions{Rebuild: true})
+	require.NoError(t, err)
+	after := stored(t, d, day)
+	require.NotNil(t, after)
+	assert.Equal(t, before.Markdown, after.Markdown)
+	assert.Equal(t, before.SummaryJSON, after.SummaryJSON)
+	assert.Equal(t, before.SnapshotJSON, after.SnapshotJSON)
+	got, _, err := d.ListFrictionPatterns(ctx, db.FrictionPatternFilter{Kind: "correction"})
+	require.NoError(t, err)
+	assert.Equal(t, patterns, got)
+}

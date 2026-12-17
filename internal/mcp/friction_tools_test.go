@@ -133,9 +133,9 @@ type recordingGroupStore struct {
 	limit int
 }
 
-func (s *recordingGroupStore) FrictionErrorGroups(ctx context.Context, id string, limit int) ([]db.FrictionErrorGroup, error) {
+func (s *recordingGroupStore) FrictionErrorGroups(ctx context.Context, kind, id string, limit int) ([]db.FrictionErrorGroup, error) {
 	s.limit = limit
-	return s.DB.FrictionErrorGroups(ctx, id, limit)
+	return s.DB.FrictionErrorGroups(ctx, kind, id, limit)
 }
 
 func TestListFrictionErrorGroups(t *testing.T) {
@@ -156,6 +156,15 @@ func TestListFrictionErrorGroups(t *testing.T) {
 			},
 		}))
 	}
+	const replyID = "codex:reply"
+	dbtest.SeedSessionWithMessages(t, d, replyID, "project", []db.Message{
+		{SessionID: replyID, Role: "user", Ordinal: 1, Content: "No, use pnpm not npm."},
+	})
+	require.NoError(t, d.UpdateSessionSignals(t.Context(), replyID, db.SessionSignalUpdate{
+		Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Findings: []db.FrictionFinding{{
+			Kind: "correction", Text: "No, use pnpm not npm.", MessageOrdinal: new(1), CorrectionGroupKey: new("fc1:reply"),
+		}}},
+	}))
 	store := &recordingGroupStore{DB: d}
 	svc := service.NewReadOnlyBackend(store)
 	st, ct := newInMemoryPair(t, newServer(ServeOptions{Service: svc}))
@@ -165,7 +174,7 @@ func TestListFrictionErrorGroups(t *testing.T) {
 	})
 	first := db.FrictionErrorGroup{
 		SessionID: "codex:" + unique, ToolName: "Bash",
-		Title: "failed", MessageOrdinal: 4, OccurrenceCount: 1, SessionCount: 1,
+		Title: "failed", MessageOrdinal: 4, CallIndex: new(0), OccurrenceCount: 1, SessionCount: 1,
 	}
 	second := first
 	second.SessionID = "codex:" + ambiguous
@@ -176,6 +185,10 @@ func TestListFrictionErrorGroups(t *testing.T) {
 		want  []db.FrictionErrorGroup
 	}{
 		{"default", map[string]any{}, 20, []db.FrictionErrorGroup{first, second}},
+		{"corrections", map[string]any{"kind": "correction"}, 20, []db.FrictionErrorGroup{{
+			GroupKey: "fc1:reply", ToolName: "no, use pnpm not npm", SessionID: replyID,
+			MessageOrdinal: 1, OccurrenceCount: 1, SessionCount: 1,
+		}}},
 		{"scoped_at_max", map[string]any{"session_id": "codex:" + ambiguous, "limit": 100}, 100, []db.FrictionErrorGroup{second}},
 		{"out_of_range", map[string]any{"limit": 101}, 20, []db.FrictionErrorGroup{first, second}},
 		{"missing_session", map[string]any{"session_id": "missing"}, 20, []db.FrictionErrorGroup{}},
@@ -189,6 +202,9 @@ func TestListFrictionErrorGroups(t *testing.T) {
 			assert.Equal(t, tt.want, groups)
 		})
 	}
+	invalid, err := ct.CallTool(t.Context(), callParams(ToolListFrictionErrorGroups, map[string]any{"kind": "pattern"}))
+	require.NoError(t, err)
+	require.True(t, invalid.IsError)
 	res, err := ct.CallTool(t.Context(), callParams(ToolListFrictionErrorGroups, map[string]any{"session_id": ambiguous}))
 	require.NoError(t, err)
 	require.True(t, res.IsError)

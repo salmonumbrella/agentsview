@@ -361,10 +361,10 @@ func (s *mcpDaemonService) FrictionFindings(
 }
 
 func (s *mcpDaemonService) FrictionErrorGroups(
-	ctx context.Context, sessionID string, limit int,
+	ctx context.Context, kind, sessionID string, limit int,
 ) ([]db.FrictionErrorGroup, error) {
 	return mcpFrictionCall(ctx, s, func(fs service.FrictionService) ([]db.FrictionErrorGroup, error) {
-		return fs.FrictionErrorGroups(ctx, sessionID, limit)
+		return fs.FrictionErrorGroups(ctx, kind, sessionID, limit)
 	})
 }
 
