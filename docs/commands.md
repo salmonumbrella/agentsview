@@ -3092,9 +3092,8 @@ agentsview friction unlink <fingerprint>
 `friction groups` reads stored findings without running a review. It supports
 the local archive, an ordinary PostgreSQL replica (`--pg`), or an AgentsView
 server (`--server URL`). The server requires API version 74 for errors and 86
-for corrections. The HTTP endpoint accepts the same kinds, for example
-`GET /api/v1/friction/groups?kind=correction`. Hosted PostgreSQL tenants and
-restricted ingress do not serve groups.
+for corrections. Hosted PostgreSQL tenants and restricted ingress do not serve
+groups.
 
 Error groups keep tool names exact. They ignore source coordinates in recognized
 leading TypeScript diagnostics and measured wall time in Codex's `apply_patch`
@@ -3108,14 +3107,11 @@ stays separate. JSON returns the normalized reply in `tool_name` and the latest
 `session_id` and `message_ordinal`, with no `call_index`.
 
 After an upgrade, the writable archive backfills error keys from saved
-transcripts with Friction Log enabled. Run a push to publish the new findings to
-your replica. The group keys are independent of the pattern fingerprints used
-by Kata.
-
-Older sessions get correction keys the next time Friction Log reviews them,
-such as when their transcripts change. Upgrading alone leaves them out of
-correction groups. Push after review to publish the keys to a replica. Grouping
-leaves digests, per-session correction patterns and Kata links unchanged.
+transcripts with Friction Log enabled. Older sessions get correction keys the
+next time Friction Log reviews them, such as when their transcripts change.
+Upgrading alone leaves them out of correction groups. Run a push to publish the
+new findings to your replica. The group keys are independent of the pattern
+fingerprints used by Kata.
 
 The read commands use the running daemon, starting one when needed, or an
 explicit `--server <url>` or `--pg` for the configured PostgreSQL hub. Supply a

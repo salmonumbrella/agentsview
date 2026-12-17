@@ -157,12 +157,11 @@ When your backend stores the Friction Log, the server also exposes
 `list_friction_error_groups` ranks tool failures (`kind: "error"`, the default)
 or matching replies (`kind: "correction"`). Each group includes occurrence and
 session counts and the most recent location. For corrections, `tool_name`
-contains the normalized reply and `call_index` is absent. Replies match after
-lowercasing, collapsing whitespace and stripping trailing `.!?`. Reworded
-replies stay separate. Older sessions enter correction groups when Friction Log
-reviews them again. Set `session_id` to count only findings in that session.
-`limit` accepts 1–100 and defaults to 20 when omitted or out of range.
-Daemon-backed reads require API version 74 for errors and 86 for corrections.
+contains the normalized reply and `call_index` is absent. Older sessions enter
+correction groups when Friction Log reviews them again. Set `session_id` to
+count only findings in that session. `limit` accepts 1–100 and defaults to 20
+when omitted or out of range. Daemon-backed reads require API version 74 for
+errors and 86 for corrections.
 
 These tools report [Friction Log](/docs/configuration/#friction-log) heuristics
 rather than ground truth.
