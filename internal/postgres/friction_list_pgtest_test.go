@@ -36,12 +36,13 @@ var frictionFixtureFindings = []frictionFixtureFinding{
 func frictionFixtureMessages() []db.Message {
 	return []db.Message{
 		{SessionID: "claude:s1", Ordinal: 3, Role: "assistant", ToolCalls: []db.ToolCall{
-			{ToolName: "Bash"}, {ToolName: "Skill", SkillName: " alpha "},
+			{ToolName: "Bash"}, {ToolName: "Skill", SkillName: "alpha"},
 		}},
 		{SessionID: "claude:s1", Ordinal: 5, Role: "assistant", ToolCalls: []db.ToolCall{
 			{ToolName: "Bash"}, {ToolName: "Skill", SkillName: "beta"},
 		}},
 		{SessionID: "claude:s1", Ordinal: 6, Role: "user", IsCompactBoundary: true},
+		{SessionID: "claude:s1", Ordinal: 7, Role: "user"},
 		{SessionID: "claude:s2", Ordinal: 2, Role: "assistant", ToolCalls: []db.ToolCall{
 			{ToolName: "Skill", SkillName: "other"},
 		}},

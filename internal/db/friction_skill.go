@@ -16,9 +16,9 @@ func FrictionSkillSQL(sqlite bool) string {
 		compact = "= 1"
 	}
 	return `COALESCE((
-		SELECT TRIM(sk.skill_name) FROM tool_calls sk` + join + `
+		SELECT sk.skill_name FROM tool_calls sk` + join + `
 		WHERE sk.session_id = ff.session_id AND ff.message_ordinal IS NOT NULL
-			AND sk.skill_name IS NOT NULL AND TRIM(sk.skill_name) != ''
+			AND sk.skill_name IS NOT NULL AND sk.skill_name != ''
 			AND (` + ordinal + ` < ff.message_ordinal OR
 				(` + ordinal + ` = ff.message_ordinal AND
 					(ff.call_index IS NULL OR sk.call_index <= ff.call_index)))

@@ -141,11 +141,10 @@ func TestListFrictionFindingsSkill(t *testing.T) {
 	insertMessages(t, d, Message{SessionID: "claude:other", Ordinal: 0, Role: "assistant",
 		ToolCalls: []ToolCall{{ToolName: "Skill", SkillName: "other"}}})
 
-	calls := []ToolCall{{ToolName: "Skill", SkillName: " alpha "}}
+	calls := []ToolCall{{ToolName: "Skill", SkillName: "alpha"}}
 	for range 20 {
 		calls = append(calls, ToolCall{ToolName: "Bash"})
 	}
-	calls[19].SkillName = "   "
 	calls = append(calls, ToolCall{ToolName: "Skill", SkillName: "beta"})
 	insertMessages(t, d,
 		Message{SessionID: sid, Ordinal: 0, Role: "user"},

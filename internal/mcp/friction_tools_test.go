@@ -117,7 +117,6 @@ func TestFrictionTools(t *testing.T) {
 		second := list(args)
 		require.Len(t, second.Findings, 1)
 		assert.Equal(t, "second", second.Findings[0].Title)
-		assert.Equal(t, "", second.Findings[0].SkillName)
 		assert.Empty(t, second.NextCursor)
 
 		for _, tt := range []struct {

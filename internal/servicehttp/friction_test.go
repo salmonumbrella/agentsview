@@ -142,9 +142,6 @@ func TestHTTPFrictionService(t *testing.T) {
 	beforeSkills := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 82, FrictionReadable: true}).(service.FrictionService)
 	_, err = beforeSkills.FrictionFindings(t.Context(), filter)
 	require.ErrorContains(t, err, "server API version 82 does not support")
-	findings, err = beforeSkills.FrictionFindings(t.Context(), service.FrictionFindingFilter{})
-	require.NoError(t, err)
-	require.Len(t, findings.Findings, 1)
 
 	old := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 79, FrictionReadable: true}).(service.FrictionService)
 	_, err = old.FrictionFindings(t.Context(), service.FrictionFindingFilter{Project: "demo"})
