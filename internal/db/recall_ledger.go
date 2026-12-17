@@ -98,9 +98,9 @@ func (r *recallRun) capture(
 		kind == "updated" && reason == "context-changed",
 		kind == "reviewed" && (reason == "" || reason == "owner-rejected"),
 		kind == "revoked" && reason == "evidence-unsupported",
-		kind == "removed" && reason == "privacy-retraction":
+		kind == "removed" && (reason == "privacy-retraction" || reason == "ineligible"):
 	case kind == "superseded" && reason == "knowledge-update" && replacedBy != "",
-		kind == "removed" && (reason == "transcript-changed" || reason == "generation-swap" || reason == "ineligible"):
+		kind == "removed" && (reason == "transcript-changed" || reason == "generation-swap"):
 		// A concurrent move to trash may have scrubbed history before this reset.
 		const visible = `EXISTS (SELECT 1 FROM sessions
 			WHERE id = recall_entries.source_session_id AND deleted_at IS NULL AND secret_leak_count = 0

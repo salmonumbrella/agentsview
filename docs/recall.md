@@ -100,6 +100,7 @@ that archived entry still exists and therefore reads `current`.
 | Change       | Meaning                                                                                                                                                                                    |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `created`    | An entry was stored, possibly staged for a later promotion.                                                                                                                                |
+| `trashed`    | A session was trashed (`privacy-retraction`); this immediate tombstone does not imply its entries were deleted. A restore before reconciliation makes them visible again. |
 | `removed`    | `transcript-changed` replaces stale output, `generation-swap` archives older output, `ineligible` clears transiently ineligible output, and `privacy-retraction` withdraws private output. |
 | `promoted`   | A generation put an entry into service (`generation-swap`).                                                                                                                                |
 | `restored`   | Extraction restored previously revoked provenance (`evidence-unsupported`).                                                                                                                |

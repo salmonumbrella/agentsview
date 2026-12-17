@@ -41,19 +41,39 @@ func TestRecallHistoryTrashTombstoneSurvivesRestore(t *testing.T) {
 	require.NoError(t, err)
 	last := page.Changes[len(page.Changes)-1]
 	assert.Equal(t, "new", last.EntryID)
-	assert.Equal(t, "removed", last.Kind)
+	assert.Equal(t, "trashed", last.Kind)
 	assert.Equal(t, "privacy-retraction", last.Reason)
 	assert.Empty(t, last.PreviousBody)
-	_, err = d.getWriter().Exec(ctx, `UPDATE sessions SET deleted_at = NULL WHERE id = 'source'`)
+	_, err = d.RestoreSession(ctx, "source")
 	require.NoError(t, err)
 	page, err = d.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
 	assert.Equal(t, last.ID, page.Changes[len(page.Changes)-1].ID)
+	assert.Equal(t, "current", page.Changes[len(page.Changes)-1].State)
 }
 
 func TestRecallHistoryCursorRejectsUnknownMember(t *testing.T) {
 	cursor := base64.RawURLEncoding.EncodeToString([]byte(`{"Scope":"runs","Since":"","At":"2026-01-01T00:00:00.000Z","ID":1,"extra":true}`))
-	_, _, err := (RecallHistoryQuery{Cursor: cursor}).page("runs")
+	_, _, err := (RecallHistoryQuery{Cursor: cursor}).page("runs", "database")
+	require.ErrorIs(t, err, ErrInvalidRecallQuery)
+}
+
+func TestRecallHistoryCursorRejectsOtherDatabaseAndVersion(t *testing.T) {
+	ctx := t.Context()
+	d := testDB(t)
+	seedRecallRemoval(t, d)
+	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1})
+	require.NoError(t, err)
+	require.NotEmpty(t, page.NextCursor)
+	other := testDB(t)
+	_, err = other.getWriter().Exec(ctx, `UPDATE archive_metadata SET value = ? WHERE key = ?`, "other-database", archiveMetadataDatabaseIDKey)
+	require.NoError(t, err)
+	_, err = other.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1, Cursor: page.NextCursor})
+	require.ErrorIs(t, err, ErrInvalidRecallQuery)
+	data, err := base64.RawURLEncoding.DecodeString(page.NextCursor)
+	require.NoError(t, err)
+	bad := base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(data), `"Version":1`, `"Version":2`, 1)))
+	_, err = d.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1, Cursor: bad})
 	require.ErrorIs(t, err, ErrInvalidRecallQuery)
 }
 
@@ -156,7 +176,11 @@ func TestRecallHistoryRetractions(t *testing.T) {
 			}
 			assert.Equal(t, "new", last.EntryID)
 			assert.Equal(t, "removed", last.Kind)
-			assert.Equal(t, "privacy-retraction", last.Reason)
+			if path == "remap" || path == "reconcile" {
+				assert.Equal(t, "ineligible", last.Reason)
+			} else {
+				assert.Equal(t, "privacy-retraction", last.Reason)
+			}
 			assert.Equal(t, "unavailable", last.State)
 			for _, c := range page.Changes {
 				assert.Empty(t, c.PreviousTitle)

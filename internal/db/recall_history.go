@@ -60,13 +60,15 @@ type RecallRunDetail struct {
 }
 
 type historyCursor struct {
-	Scope string
-	Since string
-	At    string
-	ID    int64
+	Version    int
+	DatabaseID string
+	Scope      string
+	Since      string
+	At         string
+	ID         int64
 }
 
-func (q RecallHistoryQuery) page(scope string) (historyCursor, int, error) {
+func (q RecallHistoryQuery) page(scope, databaseID string) (historyCursor, int, error) {
 	since, err := recallBound(q.Since)
 	if err != nil {
 		return historyCursor{}, 0, err
@@ -77,14 +79,14 @@ func (q RecallHistoryQuery) page(scope string) (historyCursor, int, error) {
 	}
 	if q.Cursor != "" {
 		b, err := base64.RawURLEncoding.DecodeString(q.Cursor)
-		if err != nil || json.Unmarshal(b, &cur, json.RejectUnknownMembers(true)) != nil || cur.Scope != scope || cur.Since != since || cur.ID <= 0 {
+		if err != nil || json.Unmarshal(b, &cur, json.RejectUnknownMembers(true)) != nil || cur.Version != 1 || cur.DatabaseID != databaseID || cur.Scope != scope || cur.Since != since || cur.ID <= 0 {
 			return cur, 0, fmt.Errorf("%w: invalid history cursor", ErrInvalidRecallQuery)
 		}
 		if _, err := time.Parse(extractTimeLayout, cur.At); err != nil {
 			return cur, 0, fmt.Errorf("%w: invalid history cursor", ErrInvalidRecallQuery)
 		}
 	}
-	cur.Scope, cur.Since = scope, since
+	cur.Version, cur.DatabaseID, cur.Scope, cur.Since = 1, databaseID, scope, since
 	return cur, RecallLimit(q.Limit), nil
 }
 
@@ -111,7 +113,11 @@ func scanRecallRun(row rowScanner) (RecallRun, error) {
 }
 
 func (db *DB) ListRecallRuns(ctx context.Context, q RecallHistoryQuery) (*RecallRuns, error) {
-	cur, limit, err := q.page("runs")
+	databaseID, err := db.historyDatabaseID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cur, limit, err := q.page("runs", databaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +170,11 @@ func (db *DB) GetRecallRun(ctx context.Context, id int64, q RecallHistoryQuery) 
 	if err != nil {
 		return nil, err
 	}
-	page, err := recallChanges(ctx, tx, id, q)
+	databaseID, err := db.historyDatabaseID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	page, err := recallChanges(ctx, tx, id, q, databaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -172,13 +182,17 @@ func (db *DB) GetRecallRun(ctx context.Context, id int64, q RecallHistoryQuery) 
 }
 
 func (db *DB) ListRecallChanges(ctx context.Context, q RecallHistoryQuery) (*RecallChanges, error) {
-	return recallChanges(ctx, db.getReader(), 0, q)
+	databaseID, err := db.historyDatabaseID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return recallChanges(ctx, db.getReader(), 0, q, databaseID)
 }
 
 func recallChanges(ctx context.Context, reader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, runID int64, q RecallHistoryQuery) (*RecallChanges, error) {
-	cur, limit, err := q.page(fmt.Sprintf("changes/%d", runID))
+}, runID int64, q RecallHistoryQuery, databaseID string) (*RecallChanges, error) {
+	cur, limit, err := q.page(fmt.Sprintf("changes/%d", runID), databaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -230,4 +244,16 @@ func recallChanges(ctx context.Context, reader interface {
 		out.Changes = append(out.Changes, c)
 	}
 	return out, rows.Err()
+}
+
+func (db *DB) historyDatabaseID(ctx context.Context) (string, error) {
+	var id string
+	err := db.getReader().QueryRow(ctx, "SELECT value FROM archive_metadata WHERE key = ?", archiveMetadataDatabaseIDKey).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", ErrDatabaseIDMissing
+	}
+	return id, nil
 }

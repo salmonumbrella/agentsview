@@ -1942,7 +1942,13 @@ func retractExtractOutputTx(
 		  AND source_run_id IN
 		      (SELECT fingerprint FROM recall_extract_generations)
 		  AND source_session_id IN (` + sessionIDs + `)`
-	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", selection, entryArgs...); err != nil {
+	const private = `SELECT s.id FROM sessions s WHERE s.deleted_at IS NOT NULL
+		OR s.is_automated != 0 OR s.secret_leak_count > 0 OR EXISTS
+		(SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)`
+	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", selection+" AND source_session_id IN ("+private+")", entryArgs...); err != nil {
+		return 0, 0, err
+	}
+	if err := run.capture(ctx, tx, "removed", "ineligible", "", selection+" AND source_session_id NOT IN ("+private+")", entryArgs...); err != nil {
 		return 0, 0, err
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM "+selection, entryArgs...)

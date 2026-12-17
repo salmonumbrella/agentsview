@@ -600,7 +600,8 @@ BEGIN
     WHERE session_id = NEW.id AND (previous_title != '' OR previous_body != '');
 END;
 
-CREATE TRIGGER IF NOT EXISTS recall_history_trash_tombstones
+DROP TRIGGER IF EXISTS recall_history_trash_tombstones;
+CREATE TRIGGER recall_history_trash_tombstones
 AFTER UPDATE OF deleted_at ON sessions
 WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
  AND EXISTS (SELECT 1 FROM recall_entries WHERE source_session_id = NEW.id
@@ -610,7 +611,7 @@ BEGIN
     INSERT INTO recall_runs(kind, status, finished_at)
     VALUES ('reconcile', 'completed', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
     INSERT INTO recall_changes(run_id, seq, kind, reason, entry_id, session_id)
-    SELECT last_insert_rowid(), row_number() OVER (ORDER BY id), 'removed',
+    SELECT last_insert_rowid(), row_number() OVER (ORDER BY id), 'trashed',
         'privacy-retraction', id, NEW.id FROM recall_entries
     WHERE source_session_id = NEW.id AND review_state = 'unreviewed_auto'
       AND source_run_id IN (SELECT fingerprint FROM recall_extract_generations);
