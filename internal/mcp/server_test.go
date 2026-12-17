@@ -859,6 +859,10 @@ func TestRecallHistoryToolRetraction(t *testing.T) {
 	dbtest.SeedRecallHistory(t, d)
 	st, ct := newInMemoryPair(t, newServer(ServeOptions{Service: service.NewDirectBackend(d, nil)}))
 	t.Cleanup(func() { require.NoError(t, ct.Close()); require.NoError(t, st.Wait()) })
+	result, err := ct.CallTool(t.Context(), callParams("list_recall_changes", map[string]any{"since": "2020-01-01T00:00:00Z", "limit": -1}))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "negative limit")
 	read := func() string {
 		t.Helper()
 		result, err := ct.CallTool(t.Context(), callParams("list_recall_changes", map[string]any{"since": "2020-01-01T00:00:00Z"}))

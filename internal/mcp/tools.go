@@ -335,7 +335,9 @@ func (t *toolset) queryRecall(
 }
 
 func (t *toolset) listRecallChanges(ctx context.Context, _ *mcp.CallToolRequest, q db.RecallHistoryQuery) (*mcp.CallToolResult, db.RecallChanges, error) {
-	q.Limit = clampLimit(q.Limit, defaultListLimit, maxListLimit)
+	if q.Limit >= 0 {
+		q.Limit = clampLimit(q.Limit, defaultListLimit, maxListLimit)
+	}
 	page, err := t.svc.ListRecallChanges(ctx, q)
 	if err != nil {
 		return nil, db.RecallChanges{}, err
