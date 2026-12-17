@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,13 +112,21 @@ func TestSessionDigestSessionRejectionDoesNotStopExtraction(t *testing.T) {
 func TestSessionDigestTransientContinuesExtraction(t *testing.T) {
 	d := newTestArchive(t)
 	digestSession(t, d, "transient", db.Message{Role: "assistant", Content: "Finished."})
+	updateSessionWrite(t, d, "-2 hours")
+	var recovered atomic.Bool
 	server, calls := modelServer(t, func(text string, _ int) (int, string) {
 		if strings.Contains(text, "user: Build") {
+			if recovered.Load() {
+				return http.StatusOK, completionBody(t, `{"body":"Finished the release."}`)
+			}
 			return http.StatusServiceUnavailable, `{"error":"unavailable"}`
 		}
-		return http.StatusOK, completionBody(t, entriesJSON(t))
+		return http.StatusOK, completionBody(t, entriesJSON(t, "release"))
 	})
-	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.SessionDigests = true })
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) {
+		c.SessionDigests = true
+		c.FailureBackoff = time.Nanosecond
+	})
 	_, err := m.RunPass(t.Context(), PassOptions{})
 	require.NoError(t, err)
 	got, err := d.SessionDigest(t.Context(), "transient")
@@ -129,6 +138,22 @@ func TestSessionDigestTransientContinuesExtraction(t *testing.T) {
 		extracted = extracted || (!strings.Contains(text, "user: Build") && strings.Contains(text, "Finished."))
 	}
 	assert.True(t, extracted)
+	entries, err := d.ListRecallEntries(t.Context(), db.RecallQuery{Limit: 50})
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+
+	recovered.Store(true)
+	_, err = m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	got, err = d.SessionDigest(t.Context(), "transient")
+	require.NoError(t, err)
+	if assert.NotNil(t, got, "the unchanged session's digest should be retried") {
+		assert.Equal(t, "model", got.Source)
+		assert.Equal(t, "Finished the release.", got.Body)
+	}
+	after, err := d.ListRecallEntries(t.Context(), db.RecallQuery{Limit: 50})
+	require.NoError(t, err)
+	assert.Equal(t, entries, after, "retrying the digest must not repeat extraction entries")
 }
 
 func TestSessionDigestEndpointRejection(t *testing.T) {

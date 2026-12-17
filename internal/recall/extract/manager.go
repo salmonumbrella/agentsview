@@ -105,6 +105,9 @@ type Manager struct {
 	// write (trash, automation flag, findings) records a local write, so a
 	// write during pass N stays visible to pass N+1. Guarded by passMu.
 	reconcileWatermark time.Time
+	// digestRetries holds sessions whose digest failed transiently, so the
+	// retry survives the discovery watermark passing their last write.
+	digestRetries digestRetrySet
 }
 
 // PassOptions selects what one pass covers. SessionID targets a single
@@ -389,7 +392,7 @@ func (m *Manager) extractSessions(
 				if passCtx.Err() != nil {
 					continue
 				}
-				record(m.extractSession(passCtx, sessionID, staged, explicit, abort))
+				record(m.extractTracked(passCtx, sessionID, staged, explicit, abort))
 			}
 		})
 	}
@@ -501,7 +504,11 @@ func (m *Manager) passSessions(
 	if opts.Full {
 		q.DoneChangedSince = m.fullWatermark
 	}
-	return m.cfg.DB.ExtractCandidates(ctx, q)
+	ids, err := m.cfg.DB.ExtractCandidates(ctx, q)
+	if err != nil || !m.cfg.SessionDigests {
+		return ids, err
+	}
+	return m.digestRetries.addDue(ids, now.Add(-m.cfg.FailureBackoff), opts.Limit), nil
 }
 
 // ineligibleSessionError marks a failure of the pre-extraction eligibility
@@ -908,12 +915,8 @@ func (m *Manager) extractSession(
 		}
 	}
 	if m.cfg.SessionDigests && session.UserMessageCount > 1 && m.settledPastQuietPeriod(sessionID, session) == nil {
-		if err := m.digestSession(ctx, session, rows, messages); err != nil {
-			// A transient digest failure can be retried on a later pass;
-			// let ordinary extraction attempt its own requests now.
-			if _, transient := errors.AsType[*transientError](err); !transient || ctx.Err() != nil {
-				return outcome, err
-			}
+		if err := m.digestWithRetry(ctx, session, rows, messages); err != nil {
+			return outcome, err
 		}
 	}
 	if progress.State == db.ExtractProgressDone {
