@@ -99,6 +99,7 @@ From a digest, you can:
 
 Agents and scripts can read the same data with
 [`agentsview friction`](/docs/commands/#agentsview-friction) and the
-`get_friction_digest` and `list_friction_patterns` [MCP tools](/docs/mcp/). For
-backfill, time zones, size limits, and details on what the summary sends to the
-model, see [Friction Log settings](/docs/configuration/#friction-log).
+[Friction Log MCP tools](/docs/mcp/). Use `list_friction_findings` to read one
+project's findings across sessions. For backfill, time zones, size limits, and
+details on what the summary sends to the model, see
+[Friction Log settings](/docs/configuration/#friction-log).

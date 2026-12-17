@@ -45,7 +45,8 @@ get_session_overview, get_messages, get_compaction_summaries, get_memory_status,
 search_content, get_usage_summary, get_tool_calls, get_recent_edits, get_recent_reads,
 get_child_sessions, compare_usage, get_activity_report, get_tool_usage,
 get_quality_signals, and search_docs, plus query_recall for distilled session
-knowledge and get_friction_digest/list_friction_patterns/list_friction_error_groups for the Friction Log.
+knowledge. The Friction Log tools are get_friction_digest,
+list_friction_findings, list_friction_patterns, and list_friction_error_groups.
 The agentsview_skills tool lists and reads the bundled history guide.
 The full profile is the default. For clients that load every tool definition
 into the model's context up front, --profile memory advertises only these

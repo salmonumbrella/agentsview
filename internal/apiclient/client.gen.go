@@ -26670,6 +26670,9 @@ type GetAPIV1FrictionFindingsQuery struct {
 	// SessionID Session ID
 	SessionID *string `json:"session_id,omitempty"`
 
+	// Project Exact session project name
+	Project *string `json:"project,omitempty"`
+
 	// Fingerprint Pattern fingerprint (fl1:<sha256>)
 	Fingerprint *string `json:"fingerprint,omitempty"`
 
@@ -34080,8 +34083,10 @@ type FrictionFindingItem struct {
 	Fingerprint    string           `json:"fingerprint" validate:"required"`
 	Kind           string           `json:"kind" validate:"required"`
 	Label          string           `json:"label" validate:"required"`
+	Machine        string           `json:"machine" validate:"required"`
 	MessageOrdinal *int64           `json:"message_ordinal"`
 	OccurredAt     *time.Time       `json:"occurred_at" validate:"required"`
+	Project        string           `json:"project" validate:"required"`
 	Retry          *DBFrictionRetry `json:"retry,omitempty"`
 	RulesVersion   string           `json:"rules_version" validate:"required"`
 	Seq            int64            `json:"seq"`
@@ -34108,10 +34113,16 @@ func (f FrictionFindingItem) Validate() error {
 	if err := typesValidator.Var(f.Label, "required"); err != nil {
 		errors = errors.Append("Label", err)
 	}
+	if err := typesValidator.Var(f.Machine, "required"); err != nil {
+		errors = errors.Append("Machine", err)
+	}
 	if f.OccurredAt != nil {
 		if err := typesValidator.Var(f.OccurredAt, "required"); err != nil {
 			errors = errors.Append("OccurredAt", err)
 		}
+	}
+	if err := typesValidator.Var(f.Project, "required"); err != nil {
+		errors = errors.Append("Project", err)
 	}
 	if f.Retry != nil {
 		if v, ok := any(f.Retry).(runtime.Validator); ok {

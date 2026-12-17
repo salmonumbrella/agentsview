@@ -70,6 +70,37 @@ func (t *toolset) frictionDigest(
 	return nil, out, nil
 }
 
+// --- list_friction_findings ---
+
+type listFrictionFindingsIn struct {
+	Date        string `json:"date,omitempty" jsonschema:"Only sessions in this digest (YYYY-MM-DD)."`
+	Kind        string `json:"kind,omitempty" jsonschema:"correction, error, workaround, deferral, pattern, frustration or interruption."`
+	SessionID   string `json:"session_id,omitempty" jsonschema:"Only findings from this session."`
+	Fingerprint string `json:"fingerprint,omitempty" jsonschema:"Pattern fingerprint from list_friction_patterns."`
+	Project     string `json:"project,omitempty" jsonschema:"Exact session project name."`
+	Limit       int    `json:"limit,omitempty" jsonschema:"Page size (default 20, max 100)."`
+	Cursor      string `json:"cursor,omitempty" jsonschema:"Pass next_cursor from the previous page with the same filters."`
+}
+
+func (t *toolset) listFrictionFindings(
+	ctx context.Context, _ *mcp.CallToolRequest, in listFrictionFindingsIn,
+) (*mcp.CallToolResult, *service.FrictionFindingPage, error) {
+	fs, ok := t.svc.(service.FrictionService)
+	if !ok {
+		return nil, nil, errors.New("friction findings are not available from this backend")
+	}
+	sessionID, err := t.resolveOptionalSessionID(ctx, in.SessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	page, err := fs.FrictionFindings(ctx, service.FrictionFindingFilter{
+		Date: in.Date, Kind: in.Kind, SessionID: sessionID,
+		Fingerprint: in.Fingerprint, Project: in.Project, Cursor: in.Cursor,
+		Limit: clampLimit(in.Limit, defaultFrictionPatternLimit, maxFrictionPatternLimit),
+	})
+	return nil, page, err
+}
+
 // --- list_friction_patterns ---
 
 type listFrictionPatternsIn struct {

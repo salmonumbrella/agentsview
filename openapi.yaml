@@ -5860,6 +5860,8 @@ components:
           type: string
         label:
           type: string
+        machine:
+          type: string
         message_ordinal:
           format: int64
           type:
@@ -5870,6 +5872,8 @@ components:
           type:
             - string
             - "null"
+        project:
+          type: string
         retry:
           $ref: "#/components/schemas/DbFrictionRetry"
           description: First later call in this session with the same tool and retained input and an explicitly successful outcome, when available.
@@ -5888,6 +5892,8 @@ components:
           type: string
       required:
         - session_id
+        - project
+        - machine
         - kind
         - detector
         - message_ordinal
@@ -16630,6 +16636,13 @@ paths:
           name: session_id
           schema:
             description: Session ID
+            type: string
+        - description: Exact session project name
+          explode: false
+          in: query
+          name: project
+          schema:
+            description: Exact session project name
             type: string
         - description: Pattern fingerprint (fl1:<sha256>)
           explode: false

@@ -33,6 +33,9 @@ type FrictionFinding struct {
 	OccurredAt     *time.Time
 	Seq            int
 	RulesVersion   string
+	// ListFrictionFindings reads the current project and machine from the session.
+	Project string
+	Machine string
 	// Retry is resolved on the findings read path from archived tool results.
 	Retry *FrictionRetry
 }

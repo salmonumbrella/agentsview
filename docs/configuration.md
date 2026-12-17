@@ -2849,10 +2849,10 @@ pushed findings when its serving role can write the review tables.
 You can read digests, findings, and recurring patterns on the **Friction Log**
 page (`/friction`), with
 [`agentsview friction`](/docs/commands/#agentsview-friction), through the
-`/api/v1/friction` routes, or with the `get_friction_digest` and
-`list_friction_patterns` [MCP tools](/docs/mcp/). Run `agentsview friction run`
-to build missing days on demand. Because findings are heuristics, check the
-session before acting on one.
+`/api/v1/friction` routes, or with the `get_friction_digest`,
+`list_friction_findings`, and `list_friction_patterns` [MCP tools](/docs/mcp/).
+Run `agentsview friction run` to build missing days on demand. Because findings
+are heuristics, check the session before acting on one.
 
 To record a failure outside an agent session, run
 `agentsview diagnostics append` or call `POST /api/v1/diagnostics`. Friction

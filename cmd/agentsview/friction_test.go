@@ -318,6 +318,8 @@ func TestFrictionFindingsAndPatterns(t *testing.T) {
 		want []string
 	}{
 		{"findings_table", []string{"friction", "findings", "--date", "2026-09-14"}, []string{"SESSION", "claude:s1", "error", "[friction/error] Bash: boom"}},
+		{"findings_project", []string{"friction", "findings", "--project", "proj", "--json"}, []string{`"project":"proj"`, `"machine":"local"`}},
+		{"findings_unknown_project", []string{"friction", "findings", "--project", "missing", "--json"}, []string{`"findings":[]`, `"next_cursor":""`}},
 		{"findings_kind_filter_empty", []string{"friction", "findings", "--kind", "deferral"}, []string{"(no friction findings)"}},
 		{"patterns_table", []string{"friction", "patterns"}, []string{"COUNT", "fl1:x", "2026-09-14"}},
 	}

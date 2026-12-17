@@ -11,9 +11,9 @@ import (
 func seedFrictionListFixture(t *testing.T, d *DB) {
 	t.Helper()
 	ctx := t.Context()
-	for _, id := range []string{"claude:s1", "claude:s2", "claude:gone"} {
-		insertSession(t, d, id, "proj")
-	}
+	insertSession(t, d, "claude:s1", "proj", func(s *Session) { s.Machine = "worker" })
+	insertSession(t, d, "claude:s2", "other")
+	insertSession(t, d, "claude:gone", "proj")
 	at := time.Date(2026, 9, 14, 10, 0, 0, 0, time.UTC)
 	finding := func(sid, kind, detector, fp string, seq int, ord *int) FrictionFinding {
 		return FrictionFinding{
@@ -84,6 +84,10 @@ func TestListFrictionFindings(t *testing.T) {
 		},
 		{"kind", FrictionFindingFilter{Kind: "error"}, []findingKey{{"claude:s1", 1}}, ""},
 		{"session", FrictionFindingFilter{SessionID: "claude:s2"}, []findingKey{{"claude:s2", 0}}, ""},
+		{"project", FrictionFindingFilter{Project: "other"}, []findingKey{{"claude:s2", 0}}, ""},
+		{"project_page_one", FrictionFindingFilter{Project: "proj", Limit: 1}, []findingKey{{"claude:s1", 0}}, "1"},
+		{"project_page_two", FrictionFindingFilter{Project: "proj", Limit: 1, Cursor: "1"}, []findingKey{{"claude:s1", 1}}, ""},
+		{"unknown_project", FrictionFindingFilter{Project: "missing", Limit: 1}, []findingKey{}, ""},
 		{"fingerprint", FrictionFindingFilter{Fingerprint: "fl1:bbb"}, []findingKey{{"claude:s1", 1}}, ""},
 		{
 			"digest_date",
@@ -112,6 +116,8 @@ func TestListFrictionFindings(t *testing.T) {
 		rows, _, err := d.ListFrictionFindings(t.Context(), FrictionFindingFilter{SessionID: "claude:s1", Kind: "correction"})
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
+		assert.Equal(t, "proj", rows[0].Project)
+		assert.Equal(t, "worker", rows[0].Machine)
 		assert.Equal(t, "correction.coding", rows[0].Detector)
 		assert.Equal(t, "fl1:aaa", rows[0].Fingerprint)
 		require.NotNil(t, rows[0].MessageOrdinal)

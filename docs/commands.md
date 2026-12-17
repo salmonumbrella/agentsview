@@ -3038,7 +3038,7 @@ first:
 ```bash
 agentsview friction run [--date YYYY-MM-DD] [--rebuild] [--dry-run] [--format human|json | --json]
 agentsview friction digest [--date D | --from D --to D] [--format md|json | --json]
-agentsview friction findings [--date D] [--kind K] [--session ID] [--limit N] [--cursor C] [--format table|json | --json]
+agentsview friction findings [--date D] [--kind K] [--session ID] [--project NAME] [--limit N] [--cursor C] [--format table|json | --json]
 agentsview friction groups [--session ID] [--limit N] [--format table|json | --json] [--pg | --server URL]
 agentsview friction patterns [--kind K] [--since D] [--limit N] [--cursor C] [--format table|json | --json]
 agentsview friction file <fingerprint> [--dry-run] [--format human|json | --json]
@@ -3070,7 +3070,8 @@ agentsview friction unlink <fingerprint>
   server's Friction Log time zone is refused before anything is turned on.
 - `friction digest` prints the latest digest as Markdown unless you pass
   `--date` or a range; pass `--format json` to print the stored summary JSON.
-- `friction findings` lists stored findings, while `friction patterns` ranks
+- `friction findings` lists stored findings with each session's `project` and
+  `machine` in JSON (`--json`), while `friction patterns` ranks
   recurring patterns by occurrences and shows each pattern's Kata issue.
   `--kind` accepts `correction`, `error`, `workaround`, `deferral`, `pattern`,
   `frustration`, and `interruption`. The `RETRY` column points to the first
@@ -3080,6 +3081,10 @@ agentsview friction unlink <fingerprint>
   `edit_file` when the tool, retained inputs, and explicit outcomes match the
   failed-call and retry requirements. Both results must retain complete inline
   text. Old archives without this evidence can add it by reparsing the source.
+- Use `--project NAME` to filter findings by exact project name, or pass
+  `?project=NAME` to `GET /api/v1/friction/findings`. The filter and JSON fields
+  require daemon API version 80 or later. An unknown project returns an empty
+  page.
 - `friction groups` ranks current, stored tool failures by the number of calls.
   It reports each group's call and session counts and the location of its most
   recent failure. Use `--session` to count within one session and `--limit` to
