@@ -488,7 +488,7 @@ func runReplicaStatus(
 }
 
 // replicaStatusQueryTimeout bounds the replica's status query under
-// --max-stale, so a monitor gets a failure instead of a hung check.
+// --max-stale and --all, so a monitor or another target cannot be blocked.
 var replicaStatusQueryTimeout = time.Minute
 
 func runReplicaStatusTarget(
@@ -540,7 +540,7 @@ func runReplicaStatusTarget(
 		ctx, os.Interrupt,
 	)
 	defer stop()
-	if cfg.MaxStale > 0 {
+	if cfg.MaxStale > 0 || cfg.AllTargets {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, replicaStatusQueryTimeout)
 		defer cancel()

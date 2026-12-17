@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/storage"
 	"go.kenn.io/kit/consolewindow"
 )
 
@@ -252,22 +253,23 @@ func isSinglePathName(name string) bool {
 
 func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 	if slices.Contains(kind.Args, "--all") {
-		names := appCfg.PGTargetNames
-		if kind.Name == "clickhouse" {
-			names = appCfg.ClickHouseTargetNames
-		}
-		targets, _, err := names()
+		backend, err := replicaBackendNamed(kind.Name)
 		if err != nil {
 			return err
 		}
-		if len(targets) > 0 {
-			for _, name := range targets {
-				if err := validateServiceTargetURL(appCfg, kind, name); err != nil {
-					return fmt.Errorf("target %q: %w", name, err)
-				}
-			}
-			return nil
+		refs, err := storage.SelectTargets(backend, appCfg, "", true)
+		if err != nil {
+			return err
 		}
+		for _, ref := range refs {
+			if err := validateServiceTargetURL(appCfg, kind, ref.Name); err != nil {
+				return fmt.Errorf("target %q: %w", ref.Label(), err)
+			}
+			if _, err := resolveWatchTarget(backend, appCfg, ReplicaPushConfig{AllTargets: true}, ref); err != nil {
+				return fmt.Errorf("target %q: %w", ref.Label(), err)
+			}
+		}
+		return nil
 	}
 	return validateServiceTargetURL(appCfg, kind, "")
 }

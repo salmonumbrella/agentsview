@@ -866,3 +866,13 @@ func TestServiceInstallAllTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceInstallAllValidatesWatchTargets(t *testing.T) {
+	cfg, _ := watchAllFixture(t, pgReplica{})
+	other := cfg.PGTargets["personal"]
+	other.RawTenant = "tenant"
+	cfg.PGTargets["personal"] = other
+	err := validateServiceKindURL(cfg, withAll(pgServiceKind))
+	require.ErrorContains(t, err, "personal")
+	require.ErrorContains(t, err, "hosted-owned")
+}

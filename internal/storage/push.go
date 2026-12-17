@@ -209,7 +209,6 @@ func (e PushNotStartedError) Unwrap() error { return e.Err }
 // again. A client whose stream ends without it keeps its --full request.
 const PushPhaseRebuilt = "rebuilt"
 
-// PushPhaseWaitingForSync is the progress phase a daemon push reports when it
-// has waited a few seconds for a local sync to hand the archive writer back.
-// The push resumes once the sync finishes.
+// PushPhaseWaitingForSync is reported while a daemon push synchronizes the
+// local archive or waits for another local sync to release the writer.
 const PushPhaseWaitingForSync = "waiting_for_sync"

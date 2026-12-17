@@ -75,6 +75,8 @@ func replicaWatchHealthPath(dataDir, backend, name string) string {
 
 // Before per-target records, even a named watcher used the backend-wide file.
 // Only adopt that history when both the name and destination still match.
+var errWatchRecordMismatch = errors.New("watch record belongs to another target or destination")
+
 func loadTargetWatchRecord(dataDir, backend string, target storage.ConfiguredReplica) (replicaWatchRecord, error) {
 	path := replicaWatchHealthPath(dataDir, backend, target.Name)
 	rec, err := loadReplicaWatchRecord(path)
@@ -85,7 +87,7 @@ func loadTargetWatchRecord(dataDir, backend string, target storage.ConfiguredRep
 		}
 	}
 	if err == nil && !rec.matches(target) {
-		return replicaWatchRecord{}, fmt.Errorf("%s was written for another target or destination", path)
+		return replicaWatchRecord{}, fmt.Errorf("%s: %w", path, errWatchRecordMismatch)
 	}
 	return rec, err
 }
@@ -137,7 +139,7 @@ func newReplicaWatchHealth(
 			h.rec.LastFailureAt = started
 			h.rec.LastError = "the watcher exited during a push"
 		}
-	case !errors.Is(err, os.ErrNotExist):
+	case !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errWatchRecordMismatch):
 		log.Printf("warning: reading %s: %v", h.path, err)
 	}
 	h.rec.WatcherStartedAt = now().UTC()

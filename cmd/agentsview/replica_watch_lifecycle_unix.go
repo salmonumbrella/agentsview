@@ -4,12 +4,10 @@ package main
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
-	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -18,6 +16,7 @@ import (
 )
 
 const replicaWatchLifecycleTarget = "target"
+const replicaWatchLifecycleTargetPrefix = "target:"
 
 func installReplicaWatchLifecycle(
 	dataDir, backend, target string, targets []string,
@@ -26,12 +25,8 @@ func installReplicaWatchLifecycle(
 		Dir: dataDir, Prefix: backend + "-watch",
 	}
 	metadata := map[string]string{replicaWatchLifecycleTarget: target}
-	if len(targets) > 0 {
-		data, err := json.Marshal(targets)
-		if err != nil {
-			return nil, nil, err
-		}
-		metadata["targets"] = string(data)
+	for _, name := range targets {
+		metadata[replicaWatchLifecycleTargetPrefix+name] = "1"
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
@@ -95,11 +90,8 @@ func notifyReplicaWatchLifecycle(
 		if record.Service != service {
 			continue
 		}
-		if record.Metadata[replicaWatchLifecycleTarget] != target {
-			var targets []string
-			if json.Unmarshal([]byte(record.Metadata["targets"]), &targets) != nil || !slices.Contains(targets, target) {
-				continue
-			}
+		if record.Metadata[replicaWatchLifecycleTarget] != target && record.Metadata[replicaWatchLifecycleTargetPrefix+target] != "1" {
+			continue
 		}
 		if daemon.CompareRuntimeProcessIdentity(record) != daemon.ProcessIdentityMatch {
 			continue

@@ -496,6 +496,8 @@ func (s *Server) syncThenRunForPush(
 			return storage.PushNotStartedError{Err: err}
 		}
 	}
+	// Connection setup is complete; source sync is local prerequisite work.
+	onPhase(storage.PushPhaseWaitingForSync)
 	startDatabaseID, err := local.GetDatabaseID(ctx)
 	if err != nil {
 		return storage.PushNotStartedError{Err: err}
@@ -522,6 +524,9 @@ func (s *Server) syncThenRunForPush(
 	if err := engine.SettleForPush(ctx); err != nil {
 		return markArchiveRebuilt(ctx, local, startDatabaseID, storage.PushNotStartedError{Err: err})
 	}
+	// Announce preparation before entering destination work, which can be quiet
+	// until its first batch of progress.
+	onPhase("preparing")
 	pushErr := markArchiveRebuilt(ctx, local, startDatabaseID, work(forceFull))
 	if incomplete == nil {
 		return pushErr
@@ -732,7 +737,7 @@ func (s *Server) humaReplicaPush(
 			err := s.syncThenRunForPush(pushCtx, engine, local, pushSyncScope{
 				full: body.Full, noSourceSync: body.NoSourceSync,
 				batch: body.WatchBatch, recovery: body.WatchRecovery,
-			}, session.Open, reportPhase, func(forceFull bool) error {
+			}, func(context.Context) error { return session.Open(ctx) }, reportPhase, func(forceFull bool) error {
 				var err error
 				result, err = session.Push(pushCtx, storage.PushOptions{
 					Full:             forceFull,

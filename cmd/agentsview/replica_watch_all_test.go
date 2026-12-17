@@ -331,3 +331,43 @@ func TestReplicaWatchAllStatusIncludesOfflineHistory(t *testing.T) {
 	assert.Contains(t, personal, "Watcher last success:")
 	assert.NotContains(t, personal, "team unavailable")
 }
+
+func TestReplicaWatchStallDeadlineExcludesDaemonSync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		target := &pushTarget{push: func(ctx context.Context, _ pushReason, _ bool, progress func(storage.PushProgress)) error {
+			time.Sleep(10 * time.Minute)
+			progress(storage.PushProgress{Phase: storage.PushPhaseWaitingForSync})
+			time.Sleep(30 * time.Minute)
+			require.NoError(t, ctx.Err())
+			progress(storage.PushProgress{Phase: "preparing"})
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		start := time.Now()
+		err := target.attempt(t.Context(), reasonStartup, false, true)
+		assert.ErrorContains(t, err, "no push progress")
+		assert.Equal(t, 55*time.Minute, time.Since(start))
+	})
+}
+
+func TestReplicaWatchAllStatusBoundsEachQuery(t *testing.T) {
+	watchAllFixture(t, pgReplica{})
+	calls := 0
+	backend := statusStubReplica{status: func(ctx context.Context) error {
+		calls++
+		_, bounded := ctx.Deadline()
+		assert.True(t, bounded)
+		if calls == 1 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}}
+	var err error
+	out := captureStdout(t, func() {
+		err = runReplicaStatus(t.Context(), backend, "", ReplicaStatusConfig{AllTargets: true})
+	})
+	require.Error(t, err)
+	assert.Equal(t, 2, calls)
+	assert.Contains(t, out, "Target: personal")
+	assert.Contains(t, out, "PG sessions:")
+}

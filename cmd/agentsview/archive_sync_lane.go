@@ -279,6 +279,9 @@ func (l *archiveSyncLane) push(
 	if l.pushSlot != nil {
 		select {
 		case <-ctx.Done():
+			if reason == reasonShutdown {
+				log.Printf("%s: final push skipped: waiting for another target: %v", target.label, ctx.Err())
+			}
 			return ctx.Err()
 		case l.pushSlot <- struct{}{}:
 			defer func() { <-l.pushSlot }()
@@ -339,18 +342,40 @@ func (t *pushTarget) attempt(ctx context.Context, reason pushReason, full, share
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	stalled := fmt.Errorf("no push progress for %s", defaultWatchInterval)
-	timer := time.AfterFunc(defaultWatchInterval, func() { cancel(stalled) })
+	var mu stdsync.Mutex
+	var syncing, copying bool
+	deadline := time.Now().Add(defaultWatchInterval)
+	timer := time.AfterFunc(defaultWatchInterval, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !syncing && !time.Now().Before(deadline) {
+			cancel(stalled)
+		}
+	})
 	defer timer.Stop()
 	var last storage.PushProgress
 	err := t.push(ctx, reason, full, func(p storage.PushProgress) {
+		mu.Lock()
 		switch p.Phase {
-		case storage.PushPhaseWaiting, storage.PushPhaseWaitingForSync, storage.PushPhaseRebuilt:
+		case storage.PushPhaseWaitingForSync:
+			if !copying {
+				syncing = true
+				timer.Stop()
+			}
+			mu.Unlock()
+			return
+		case storage.PushPhaseWaiting, storage.PushPhaseRebuilt:
+			mu.Unlock()
 			return
 		}
-		if p != last {
+		if syncing || p != last {
+			syncing = false
+			copying = true
 			last = p
+			deadline = time.Now().Add(defaultWatchInterval)
 			timer.Reset(defaultWatchInterval)
 		}
+		mu.Unlock()
 		t.health.progress(p)
 	})
 	if err != nil && context.Cause(ctx) == stalled {

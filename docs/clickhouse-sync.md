@@ -256,7 +256,10 @@ With `--all --watch`, one watcher visits each due target in turn at startup,
 after changes and on the periodic pass. Each target keeps its own project
 filters, cursor and retry delay. A failed push leaves the other targets on their
 usual schedules. When several targets share the watcher, a push with no progress
-for 15 minutes is canceled so the next target can run.
+for 15 minutes is canceled so the next target can run. Local source
+synchronization is excluded from this deadline. A watcher reads its target set
+at startup; restart it after changing targets. With `--full`, a daemon-owned
+watcher requests a full source resync for each target.
 
 Operational details:
 
