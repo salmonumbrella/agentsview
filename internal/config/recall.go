@@ -677,9 +677,8 @@ func childTable(parent map[string]any, key string) map[string]any {
 // over the defaults in c.
 func (c *Config) mergeRecallExtractTOML(file RecallConfig, meta toml.MetaData) {
 	extract := &c.Recall.Extract
-	if file.Extract.Enabled {
-		extract.Enabled = true
-	}
+	extract.Enabled = extract.Enabled || file.Extract.Enabled
+	extract.SessionDigests = extract.SessionDigests || file.Extract.SessionDigests
 	if file.Extract.Model != "" {
 		extract.Model = file.Extract.Model
 	}

@@ -92,11 +92,13 @@ func TestSessionDigestSessionRejectionDoesNotStopExtraction(t *testing.T) {
 	for _, id := range []string{"rejected", "next"} {
 		got, err := d.SessionDigest(ctx, id)
 		require.NoError(t, err)
-		require.NotNil(t, got, id)
 		if id == "rejected" {
-			assert.Equal(t, "fallback", got.Source)
+			assert.Nil(t, got, "a rejected request must not store a fallback digest")
+		} else {
+			require.NotNil(t, got, id)
 		}
 	}
+	assert.Contains(t, m.digestRetries.failed, "rejected", "the rejected digest should be queued for retry")
 	var extractedRejected, extractedNext bool
 	for _, call := range calls.all() {
 		text := requestText(t, call, "user")
@@ -175,7 +177,7 @@ func TestSessionDigestCancellation(t *testing.T) {
 	m := newManager(t, d, server.URL, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err := m.modelDigest(ctx, []Message{{Role: "user", Content: "Build it."}})
+	_, _, _, err := m.modelDigest(ctx, []Message{{Role: "user", Content: "Build it."}})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -183,14 +185,16 @@ func TestSessionDigestOverBudgetFallsBack(t *testing.T) {
 	d := newTestArchive(t)
 	server, calls := modelServer(t, alwaysEntries(t))
 	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.Segmenter.MaxWindowChars = 100 })
-	source, body, err := m.modelDigest(t.Context(), []Message{
-		{Role: "user", Content: "Start."},
-		{Role: "assistant", Content: strings.Repeat("middle ", 30)},
-		{Role: "assistant", Content: "Finish."},
+	source, body, through, err := m.modelDigest(t.Context(), []Message{
+		{Ordinal: 2, Role: "system", Content: "ignored", IsSystem: true},
+		{Ordinal: 3, Role: "user", Content: "Start."},
+		{Ordinal: 4, Role: "assistant", Content: strings.Repeat("middle ", 30)},
+		{Ordinal: 5, Role: "assistant", Content: "Finish."},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "fallback", source)
 	assert.Equal(t, "Start.\nFinish.", body)
+	assert.Equal(t, 3, through, "a fallback covers only through the first visible user message")
 	assert.Empty(t, calls.all())
 }
 
@@ -229,7 +233,7 @@ func TestSessionDigestSourcesAndGrowth(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, next)
 			assert.NotEqual(t, got.TranscriptRevision, next.TranscriptRevision)
-			assert.Equal(t, 4, next.CoversThroughOrdinal)
+			assert.Zero(t, next.CoversThroughOrdinal, "a fallback covers only the first user message")
 			assert.Equal(t, "fallback", next.Source)
 			assert.Equal(t, "Build a release candidate.\nSigning is pending.", next.Body)
 			require.NoError(t, d.DeleteSession(ctx, "ship"))
