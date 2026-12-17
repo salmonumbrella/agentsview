@@ -56,6 +56,85 @@ func TestRecallHistoryTrashTombstoneSurvivesRestore(t *testing.T) {
 	assert.Equal(t, "current", page.Changes[len(page.Changes)-1].State)
 }
 
+func TestRecallHistoryBulkTrash(t *testing.T) {
+	for _, rollback := range []bool{false, true} {
+		name := "commit"
+		if rollback {
+			name = "rollback"
+		}
+		t.Run(name, func(t *testing.T) {
+			d := testDB(t)
+			ctx := t.Context()
+			_, err := d.EnsureExtractGeneration(ctx, ExtractGeneration{
+				Fingerprint: "gen", Model: "m", Segmenter: "turns-v1",
+			})
+			require.NoError(t, err)
+			for _, session := range []string{"first", "second", "untouched"} {
+				seedCoveredExtractSession(t, d, session, "gen")
+				_, err := d.InsertExtractedRecallEntries(ctx, []RecallEntry{{
+					ID: session + "-old", SourceSessionID: session, SourceRunID: "gen",
+					Type: "fact", ReviewState: "unreviewed_auto", Status: "accepted",
+					Title: session + " title", Body: session + " body",
+				}})
+				require.NoError(t, err)
+				_, err = d.UpsertExtractProgress(ctx, ExtractProgressUpsert{
+					SessionID: session, Fingerprint: "gen", ContentDigest: "changed",
+					UnitsTotal: 1, StampedAt: time.Now(),
+				})
+				require.NoError(t, err)
+				seedServableExtractEntry(t, d, "gen", session, session+"-new")
+			}
+			if rollback {
+				_, err = d.getWriter().Exec(ctx, `CREATE TRIGGER fail_bulk_trash
+					AFTER UPDATE OF deleted_at ON sessions WHEN NEW.id = 'second'
+					BEGIN SELECT RAISE(ABORT, 'forced failure'); END`)
+				require.NoError(t, err)
+			}
+			count, err := d.SoftDeleteSessions(ctx, []string{"first", "second"})
+			if rollback {
+				require.ErrorContains(t, err, "forced failure")
+				assert.Zero(t, count)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, 2, count)
+			}
+			for _, session := range []string{"first", "second", "untouched"} {
+				trashed := !rollback && session != "untouched"
+				var title, body string
+				require.NoError(t, d.getReader().QueryRow(ctx, `SELECT previous_title, previous_body
+					FROM recall_changes WHERE entry_id = ? AND kind = 'removed'`, session+"-old").Scan(&title, &body))
+				if trashed {
+					assert.Empty(t, title)
+					assert.Empty(t, body)
+				} else {
+					assert.Equal(t, session+" title", title)
+					assert.Equal(t, session+" body", body)
+				}
+				var tombstones int
+				require.NoError(t, d.getReader().QueryRow(ctx, `SELECT count(*) FROM recall_changes
+					WHERE session_id = ? AND entry_id = ? AND kind = 'trashed'
+					AND reason = 'privacy-retraction' AND previous_title = '' AND previous_body = ''
+					AND replaced_by = ''`, session, session+"-new").Scan(&tombstones))
+				if trashed {
+					assert.Equal(t, 1, tombstones)
+				} else {
+					assert.Zero(t, tombstones)
+				}
+				var deleted bool
+				require.NoError(t, d.getReader().QueryRow(ctx, `SELECT deleted_at IS NOT NULL FROM sessions WHERE id = ?`, session).Scan(&deleted))
+				assert.Equal(t, trashed, deleted)
+			}
+			var total int
+			require.NoError(t, d.getReader().QueryRow(ctx, `SELECT count(*) FROM recall_changes WHERE kind = 'trashed'`).Scan(&total))
+			if rollback {
+				assert.Zero(t, total)
+			} else {
+				assert.Equal(t, 2, total)
+			}
+		})
+	}
+}
+
 func TestRecallHistoryCursorRejectsUnknownMember(t *testing.T) {
 	cursor := base64.RawURLEncoding.EncodeToString([]byte(`{"Scope":"runs","Since":"","At":"2026-01-01T00:00:00.000Z","ID":1,"extra":true}`))
 	_, _, err := (RecallHistoryQuery{Cursor: cursor}).page("runs", "database")
