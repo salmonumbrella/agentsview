@@ -86,29 +86,30 @@ agentsview recall changes --since 2026-12-01T00:00:00Z --json
 
 Runs appear newest first. Each run reports its kind, status, timestamps,
 generation when applicable and counts of the changes still in history. `total`
-counts every event kind, including trash, promotion, updates and restores. A failed
-or interrupted run can have committed changes. Successful runs with no changes
-are omitted. When a writer takes over the archive, it marks abandoned runs
-interrupted.
+counts every event kind, including trash, promotion, updates and restores. A
+failed or interrupted run can have committed changes. Successful runs with no
+changes are omitted. When a writer takes over the archive, it marks abandoned
+runs interrupted.
 
 Changes appear oldest first. Within a run, `seq` gives commit order. The entry
 reference resolves when you read it. A `current` entry still exists and may be
 archived or untrusted. A `superseded` entry points to the superseding run when
-that history remains. An `unavailable` entry no longer exists or its ID was reused for a later entry. The state
-describes the referenced entry now; `removed` records a retirement even when
-that archived entry still exists and therefore reads `current`.
+that history remains. An `unavailable` entry no longer exists or its ID was
+reused for a later entry. The state describes the referenced entry now;
+`removed` records a retirement even when that archived entry still exists and
+therefore reads `current`.
 
-| Change       | Meaning                                                                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `created`    | An entry was stored, possibly staged for a later promotion.                                                                                                                                |
+| Change       | Meaning                                                                                                                                                                                                                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `created`    | An entry was stored, possibly staged for a later promotion.                                                                                                                                                                                                                                                                       |
 | `trashed`    | A session was trashed (`privacy-retraction`); this immediate tombstone does not imply its entries were deleted. Entries remain listed with `state=current` until reconciliation. A restore before reconciliation leaves them unchanged. Treat this event as advisory and check `state` or the full list before dropping an entry. |
-| `removed`    | `transcript-changed` replaces stale output, `generation-swap` archives older output, `ineligible` clears transiently ineligible output, and `privacy-retraction` withdraws private output. |
-| `promoted`   | A generation put an entry into service (`generation-swap`).                                                                                                                                |
-| `restored`   | Extraction restored previously revoked provenance (`evidence-unsupported`).                                                                                                                |
-| `updated`    | Extraction updated an entry's project context (`context-changed`).                                                                                                                         |
-| `reviewed`   | The owner approved the entry or archived it with `owner-rejected`.                                                                                                                         |
-| `superseded` | A `knowledge-update` names the replacement in `replaced_by`.                                                                                                                               |
-| `revoked`    | Sync could no longer verify the evidence (`evidence-unsupported`).                                                                                                                         |
+| `removed`    | `transcript-changed` replaces stale output, `generation-swap` archives older output, `ineligible` clears transiently ineligible output, and `privacy-retraction` withdraws private output.                                                                                                                                        |
+| `promoted`   | A generation put an entry into service (`generation-swap`).                                                                                                                                                                                                                                                                       |
+| `restored`   | Extraction restored previously revoked provenance (`evidence-unsupported`).                                                                                                                                                                                                                                                       |
+| `updated`    | Extraction updated an entry's project context (`context-changed`).                                                                                                                                                                                                                                                                |
+| `reviewed`   | The owner approved the entry or archived it with `owner-rejected`.                                                                                                                                                                                                                                                                |
+| `superseded` | A `knowledge-update` names the replacement in `replaced_by`.                                                                                                                                                                                                                                                                      |
+| `revoked`    | Sync could no longer verify the evidence (`evidence-unsupported`).                                                                                                                                                                                                                                                                |
 
 Non-private removals and supersessions can keep the previous title and body.
 Trashing a session or recording a secret finding erases that text from every
