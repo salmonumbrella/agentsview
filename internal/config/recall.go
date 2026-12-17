@@ -20,7 +20,20 @@ import (
 
 // RecallConfig holds recall subsystem settings.
 type RecallConfig struct {
-	Extract RecallExtractConfig `toml:"extract" json:"extract"`
+	HistoryRetention string              `toml:"history_retention" json:"history_retention,omitempty"`
+	Extract          RecallExtractConfig `toml:"extract" json:"extract"`
+}
+
+// HistoryAge is zero when history is retained indefinitely.
+func (c RecallConfig) HistoryAge() (time.Duration, error) {
+	if c.HistoryRetention == "" {
+		return 0, nil
+	}
+	age, err := time.ParseDuration(c.HistoryRetention)
+	if err != nil || age <= 0 {
+		return 0, fmt.Errorf("[recall] history_retention must be a positive duration, got %q", c.HistoryRetention)
+	}
+	return age, nil
 }
 
 // RecallExtractConfig configures model-backed recall extraction: which

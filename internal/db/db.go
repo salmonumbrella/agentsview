@@ -2670,6 +2670,8 @@ var readOnlyRequiredTables = []string{
 	"friction_filing_state",
 	"recall_entries",
 	"recall_evidence",
+	"recall_runs",
+	"recall_changes",
 	"recall_query_events",
 	"recall_query_exposures",
 	"recall_extract_generations",

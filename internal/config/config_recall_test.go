@@ -590,3 +590,18 @@ func TestDisplayEndpointHidesPathQueryAndFragment(t *testing.T) {
 		})
 	}
 }
+
+func TestRecallHistoryRetention(t *testing.T) {
+	cfg := loadMinimalWithConfig(t, map[string]any{})
+	age, err := cfg.Recall.HistoryAge()
+	require.NoError(t, err)
+	assert.Zero(t, age)
+	cfg = loadMinimalWithConfig(t, map[string]any{"recall": map[string]any{"history_retention": "2160h"}})
+	age, err = cfg.Recall.HistoryAge()
+	require.NoError(t, err)
+	assert.Equal(t, 2160.0, age.Hours())
+	for _, bad := range []string{"0s", "-1h", "90d"} {
+		err := loadMinimalErrWithConfig(t, map[string]any{"recall": map[string]any{"history_retention": bad}})
+		require.ErrorContains(t, err, "history_retention")
+	}
+}

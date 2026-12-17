@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/service"
 	syncpkg "go.kenn.io/agentsview/internal/sync"
 )
@@ -406,5 +407,25 @@ func TestSyncClassifiesOnlyNeverStartedConflict(t *testing.T) {
 				assert.Equal(t, http.StatusConflict, statusErr.statusCode)
 			}
 		})
+	}
+}
+
+func TestRecallHistoryVersionGate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/version", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"api_version":86}`)
+	}))
+	t.Cleanup(srv.Close)
+	for _, svc := range []service.SessionService{
+		NewHTTPBackend(srv.URL, "", false, ""),
+		NewHTTPBackendForServer(srv.URL, "", HTTPServerCapabilities{APIVersion: 86}),
+	} {
+		_, err := svc.ListRecallRuns(t.Context(), db.RecallHistoryQuery{})
+		require.ErrorContains(t, err, "version 86")
+		_, err = svc.GetRecallRun(t.Context(), 1, db.RecallHistoryQuery{})
+		require.ErrorContains(t, err, "version 86")
+		_, err = svc.ListRecallChanges(t.Context(), db.RecallHistoryQuery{})
+		require.ErrorContains(t, err, "version 86")
 	}
 }

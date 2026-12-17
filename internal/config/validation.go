@@ -54,6 +54,7 @@ func (c *Config) validateSections() error {
 		{ScopeServer, "accept_session_push", c.validateSessionPush},
 		// Sections with *_file secrets read them once they validate.
 		{ScopeVector, "[vector]", func() error { return resolveVectorSecrets(&c.Vector) }},
+		{ScopeRecall, "[recall]", func() error { _, err := c.Recall.HistoryAge(); return err }},
 		{ScopeRecall, "[recall.extract]", func() error { return resolveRecallExtractSecrets(&c.Recall.Extract) }},
 		{ScopeInsights, "[insights]", func() error { return resolveInsightsSecrets(&c.Insights) }},
 		{ScopeServer, "[image_text]", c.ImageText.Validate},

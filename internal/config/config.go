@@ -2579,6 +2579,7 @@ func (c *Config) applyConfigTOML(data string) error {
 	if file.Vector.Embed.BackstopInterval != "" {
 		c.Vector.Embed.BackstopInterval = file.Vector.Embed.BackstopInterval
 	}
+	c.Recall.HistoryRetention = file.Recall.HistoryRetention
 	c.mergeRecallExtractTOML(file.Recall, meta)
 	if meta.IsDefined("image_text") {
 		c.ImageText = file.ImageText

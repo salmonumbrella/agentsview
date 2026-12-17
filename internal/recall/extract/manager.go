@@ -239,11 +239,21 @@ func (m *Manager) TryPass(
 
 func (m *Manager) runPassLocked(
 	ctx context.Context, opts PassOptions,
-) (PassResult, error) {
-	var result PassResult
+) (result PassResult, runErr error) {
 	if m.cfg.DB.ArchiveContent().UsageOnly() {
 		return result, fmt.Errorf("%w: recall extraction is unavailable with archive_content=usage", db.ErrArchiveContentExcluded)
 	}
+	ctx, finish, err := m.cfg.DB.StartRecallRun(ctx, "extract", m.fingerprint)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		outcome := runErr
+		if outcome == nil && result.Failed > 0 {
+			outcome = errors.New("one or more sessions failed")
+		}
+		runErr = errors.Join(runErr, finish(outcome))
+	}()
 	passStart := time.Now()
 	if err := m.ensureGeneration(ctx); err != nil {
 		return result, err
@@ -792,6 +802,7 @@ func (m *Manager) extractSession(
 		} else {
 			created, err := m.cfg.DB.UpsertExtractProgress(
 				ctx, db.ExtractProgressUpsert{
+					SecretMatch:   secretMatches > 0,
 					SessionID:     sessionID,
 					Fingerprint:   m.fingerprint,
 					ContentDigest: digest,
@@ -812,7 +823,7 @@ func (m *Manager) extractSession(
 			// session from discovery outright) or re-stamps a genuinely
 			// clean transcript, and either way the retry settles.
 			if derr := m.discardSessionOutput(
-				ctx, sessionID, digest, cursor,
+				ctx, sessionID, digest, cursor, true,
 				fmt.Sprintf(
 					"transcript matches %d secret rule pattern(s) despite "+
 						"a current scan stamp; run 'agentsview secrets "+
@@ -1099,7 +1110,7 @@ func (m *Manager) discardIneligibleSession(
 	ctx context.Context, sessionID, digest string, cursor int,
 ) error {
 	return m.discardSessionOutput(
-		ctx, sessionID, digest, cursor,
+		ctx, sessionID, digest, cursor, false,
 		"session became ineligible during extraction",
 	)
 }
@@ -1120,7 +1131,7 @@ func boundedLastError(err error) string {
 
 func (m *Manager) discardSessionOutput(
 	ctx context.Context, sessionID, digest string, cursor int,
-	lastError string,
+	secretMatch bool, lastError string,
 ) error {
 	err := m.cfg.DB.DiscardExtractedSessionOutput(ctx, db.ExtractFailure{
 		SessionID:      sessionID,
@@ -1129,6 +1140,7 @@ func (m *Manager) discardSessionOutput(
 		ExpectedCursor: cursor,
 		LastError:      lastError,
 		Reopen:         true,
+		SecretMatch:    secretMatch,
 	})
 	if err != nil && !errors.Is(err, db.ErrStaleExtractProgress) {
 		return err

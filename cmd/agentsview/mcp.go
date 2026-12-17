@@ -311,6 +311,13 @@ func servingDocbankEnabled(cfg config.Config) bool {
 	return err == nil && service.SupportsFileReferences(servicehttp.NewHTTPBackendForServer(base, cfg.AuthToken, capabilities))
 }
 
+func (s *mcpDaemonService) SupportsRecallChanges() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	runtime := FindDaemonRuntime(context.Background(), s.cfg.DataDir, s.cfg.AuthToken)
+	return runtime == nil || (!runtime.ReadOnly && (runtime.API == 0 || runtime.API >= service.RecallChangesAPIVersion))
+}
+
 func (s *mcpDaemonService) SupportsRecallQueries() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -651,6 +658,24 @@ func (s *mcpDaemonService) UsagePairwiseComparison(
 ) (*service.UsagePairwiseComparisonResponse, error) {
 	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*service.UsagePairwiseComparisonResponse, error) {
 		return svc.UsagePairwiseComparison(ctx, req)
+	})
+}
+
+func (s *mcpDaemonService) ListRecallRuns(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallRuns, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*db.RecallRuns, error) {
+		return svc.ListRecallRuns(ctx, q)
+	})
+}
+
+func (s *mcpDaemonService) GetRecallRun(ctx context.Context, id int64, q db.RecallHistoryQuery) (*db.RecallRunDetail, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*db.RecallRunDetail, error) {
+		return svc.GetRecallRun(ctx, id, q)
+	})
+}
+
+func (s *mcpDaemonService) ListRecallChanges(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallChanges, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*db.RecallChanges, error) {
+		return svc.ListRecallChanges(ctx, q)
 	})
 }
 

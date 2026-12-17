@@ -193,7 +193,8 @@ func (db *DB) InsertRecallEntry(ctx context.Context, m RecallEntry) (string, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := insertRecallEntryTx(ctx, tx, m); err != nil {
+	run := recallRunFor(ctx, "import", "")
+	if err := insertRecallEntryTx(ctx, tx, m, &run); err != nil {
 		return "", err
 	}
 
@@ -249,6 +250,9 @@ func (db *DB) CopyRecallEntriesFrom(ctx context.Context, sourcePath string) erro
 	}
 	defer func() { _ = tx.Rollback() }()
 	var pendingRecallRevocations recallEvidenceRevocationEvents
+	if err := copyRecallHistoryTx(ctx, tx); err != nil {
+		return fmt.Errorf("copying recall history: %w", err)
+	}
 	if err := copyRecallQueryEventsFromAttachedTx(ctx, tx); err != nil {
 		return err
 	}
@@ -573,7 +577,11 @@ func supersedeRecallEntryTx(
 		return err
 	}
 
-	if err := insertRecallEntryTx(ctx, tx, replacement); err != nil {
+	run := recallRunFor(ctx, "review", "")
+	if err := insertRecallEntryTx(ctx, tx, replacement, &run); err != nil {
+		return err
+	}
+	if err := run.capture(ctx, tx, "superseded", "knowledge-update", replacement.ID, "recall_entries WHERE id=?", oldID); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `
@@ -621,7 +629,7 @@ func requireActiveRecallSupersessionTarget(
 	return nil
 }
 
-func insertRecallEntryTx(ctx context.Context, tx *sql.Tx, m RecallEntry) error {
+func insertRecallEntryTx(ctx context.Context, tx *sql.Tx, m RecallEntry, run *recallRun) error {
 	if err := normalizeRecallEntryReviewState(&m); err != nil {
 		return err
 	}
@@ -661,7 +669,7 @@ func insertRecallEntryTx(ctx context.Context, tx *sql.Tx, m RecallEntry) error {
 			return fmt.Errorf("inserting recall evidence: %w", err)
 		}
 	}
-	return nil
+	return run.capture(ctx, tx, "created", "", "", "recall_entries WHERE id=?", m.ID)
 }
 
 func validateRecallEvidenceOwnership(m RecallEntry) error {

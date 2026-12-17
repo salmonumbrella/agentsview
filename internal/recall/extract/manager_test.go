@@ -2387,6 +2387,11 @@ func TestManagerAbortsPassOnEndpointScopedRejection(t *testing.T) {
 		require.FailNowf(t, "test failed", "model calls = %d, want 1: every further request against "+
 			"a rejecting endpoint is doomed", calls)
 	}
+	runs, historyErr := d.ListRecallRuns(ctx, db.RecallHistoryQuery{})
+	require.NoError(t, historyErr)
+	require.Len(t, runs.Runs, 1)
+	assert.Equal(t, "failed", runs.Runs[0].Status)
+	assert.Zero(t, runs.Runs[0].Created)
 	// The visited session keeps its resumable row without burning the
 	// failure backoff: the endpoint, not the transcript, refused.
 	progress, found, perr := d.ExtractProgress(ctx, "sess-a", m.Fingerprint())
@@ -3125,6 +3130,10 @@ func TestManagerRunPassRefusesTranscriptMatchingSecretRules(t *testing.T) {
 	assert.Equal(t, 1, result.Failed)
 	assert.Zero(t, result.Sessions)
 	assert.Zero(t, result.Entries)
+	runs, err := d.ListRecallRuns(ctx, db.RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.NotEmpty(t, runs.Runs)
+	assert.Equal(t, "failed", runs.Runs[0].Status)
 
 	progress, found, err := d.ExtractProgress(ctx, "sess-1", m.Fingerprint())
 	require.NoError(t, err)
@@ -3150,6 +3159,12 @@ func TestManagerRunPassDiscardsEntriesWhenRevisitFindsSecrets(t *testing.T) {
 	require.Equal(t, 1, result.Sessions)
 	cleanCalls := log.count()
 	require.Positive(t, cleanCalls)
+	runs, err := d.ListRecallRuns(ctx, db.RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, runs.Runs, 1)
+	assert.Equal(t, "extract", runs.Runs[0].Kind)
+	assert.Equal(t, "completed", runs.Runs[0].Status)
+	assert.Equal(t, result.Entries, runs.Runs[0].Created)
 
 	secret := "ghp_" + "Vn3JdY6bF1cH5gAe0UqM9KxT2mQ7Rw4ZpL8s"
 	growSession(t, d, "sess-1",
@@ -3166,6 +3181,16 @@ func TestManagerRunPassDiscardsEntriesWhenRevisitFindsSecrets(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries,
 		"entries extracted before the secret appeared must be discarded")
+	history, err := d.ListRecallChanges(ctx, db.RecallHistoryQuery{})
+	require.NoError(t, err)
+	removals := 0
+	for _, change := range history.Changes {
+		if change.Kind == "removed" {
+			removals++
+			assert.Equal(t, "privacy-retraction", change.Reason)
+		}
+	}
+	assert.Positive(t, removals)
 
 	progress, found, err := d.ExtractProgress(ctx, "sess-1", m.Fingerprint())
 	require.NoError(t, err)

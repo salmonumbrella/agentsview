@@ -647,6 +647,9 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		jobs = append(jobs, imageTextJob(imageTextManager, idleTracker))
 	}
 	if !database.ReadOnly() {
+		if age, _ := cfg.Recall.HistoryAge(); age > 0 {
+			jobs = append(jobs, recallHistoryPruneJob(database, idleTracker, age))
+		}
 		jobs = append(jobs, conversationPruneJob(database, idleTracker), launchParentJob(cfg.DataDir, database, emitter, idleTracker))
 		if engine != nil && ingestion != nil && !cfg.NoSync && !archiveOnly {
 			jobs = append(jobs,
@@ -2257,6 +2260,11 @@ func openWriteDBWith(
 		return nil, nil, err
 	}
 	if !runningAsSyncWorker() {
+		if err := database.InterruptRecallRuns(ctx); err != nil {
+			database.Close()
+			_ = lock.Close()
+			return nil, nil, fmt.Errorf("recovering recall runs: %w", err)
+		}
 		if err := launchParentJob(cfg.DataDir, database, nil, nil).Run(ctx); err != nil {
 			log.Printf("replay launcher links: %v", err)
 		}

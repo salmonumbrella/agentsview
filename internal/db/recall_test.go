@@ -2776,6 +2776,12 @@ func TestCopyRecallEntriesFromRevokesChangedEvidence(t *testing.T) {
 	got := requireRecallEntry(t, dstDB, "m1")
 	assert.False(t, got.ProvenanceOK)
 	require.Len(t, got.Evidence, 1)
+	history, err := dstDB.ListRecallChanges(t.Context(), RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, history.Changes, 2)
+	assert.Equal(t, "created", history.Changes[0].Kind)
+	assert.Equal(t, "revoked", history.Changes[1].Kind)
+	assert.NotEqual(t, history.Changes[0].RunID, history.Changes[1].RunID)
 }
 
 func TestCopyRecallEntriesFromRevokesDroppedEvidenceSession(t *testing.T) {

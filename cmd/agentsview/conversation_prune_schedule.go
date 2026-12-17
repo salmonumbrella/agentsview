@@ -47,3 +47,21 @@ func conversationPruneJob(database *db.DB, idle *server.IdleTracker) poller.Job 
 		},
 	}
 }
+
+func recallHistoryPruneJob(database *db.DB, idle *server.IdleTracker, age time.Duration) poller.Job {
+	return poller.Job{
+		Name: "recall-history-prune", Interval: time.Hour, Jitter: 5 * time.Minute, RunAtStart: true,
+		Run: func(ctx context.Context) error {
+			done, ok := idle.BeginWork()
+			if !ok {
+				return nil
+			}
+			defer done()
+			err := database.PruneRecallHistory(ctx, time.Now().Add(-age))
+			if errors.Is(err, db.ErrWriterClosed) {
+				return nil
+			}
+			return err
+		},
+	}
+}

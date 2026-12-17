@@ -36,6 +36,24 @@ actions:
       x-go-type-import:
         path: go.kenn.io/agentsview/internal/db
         name: db
+  - target: $.components.schemas.DbRecallChanges
+    update:
+      x-go-type: db.RecallChanges
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/db
+        name: db
+  - target: $.components.schemas.DbRecallRunDetail
+    update:
+      x-go-type: db.RecallRunDetail
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/db
+        name: db
+  - target: $.components.schemas.DbRecallRuns
+    update:
+      x-go-type: db.RecallRuns
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/db
+        name: db
   - target: $.components.schemas.DbRecallEntry
     update:
       x-go-type: db.RecallEntry

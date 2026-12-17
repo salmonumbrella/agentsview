@@ -96,6 +96,8 @@ func WithModelGroups(groups ModelGroups) DirectBackendOption {
 // continuation cannot be replayed against a different archive or server.
 func newEvidenceSource() string { return rand.Text() }
 
+func (b *directBackend) SupportsRecallChanges() bool { return b.local != nil }
+
 func (b *directBackend) SupportsRecallQueries() bool { return b.local != nil }
 
 // LocalContentScan reports whether this service searches a local SQLite archive.
@@ -1636,6 +1638,27 @@ func RedactMessageSecrets(m db.Message) db.Message {
 	}
 	m.ToolCalls = toolCalls
 	return m
+}
+
+func (b *directBackend) ListRecallRuns(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallRuns, error) {
+	if b.local == nil {
+		return nil, db.ErrReadOnly
+	}
+	return b.local.ListRecallRuns(ctx, q)
+}
+
+func (b *directBackend) GetRecallRun(ctx context.Context, id int64, q db.RecallHistoryQuery) (*db.RecallRunDetail, error) {
+	if b.local == nil {
+		return nil, db.ErrReadOnly
+	}
+	return b.local.GetRecallRun(ctx, id, q)
+}
+
+func (b *directBackend) ListRecallChanges(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallChanges, error) {
+	if b.local == nil {
+		return nil, db.ErrReadOnly
+	}
+	return b.local.ListRecallChanges(ctx, q)
 }
 
 func (b *directBackend) ListRecallEntries(

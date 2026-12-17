@@ -2681,6 +2681,59 @@ components:
         - no_code_context_count
         - runaway_tool_loop_count
       type: object
+    DbRecallChange:
+      additionalProperties: false
+      properties:
+        changed_at:
+          type: string
+        entry_id:
+          type: string
+        id:
+          format: int64
+          type: integer
+        kind:
+          type: string
+        previous_body:
+          type: string
+        previous_title:
+          type: string
+        reason:
+          type: string
+        replaced_by:
+          type: string
+        run_id:
+          format: int64
+          type: integer
+        seq:
+          format: int64
+          type: integer
+        state:
+          type: string
+        superseded_by_run:
+          format: int64
+          type: integer
+      required:
+        - id
+        - run_id
+        - seq
+        - changed_at
+        - kind
+        - entry_id
+        - state
+      type: object
+    DbRecallChanges:
+      additionalProperties: false
+      properties:
+        changes:
+          items:
+            $ref: "#/components/schemas/DbRecallChange"
+          type: array
+        next_cursor:
+          type: string
+      required:
+        - changes
+        - next_cursor
+      type: object
     DbRecallEntry:
       additionalProperties: false
       properties:
@@ -2918,6 +2971,81 @@ components:
         - provenance_ok
         - created_at
         - updated_at
+      type: object
+    DbRecallRun:
+      additionalProperties: false
+      properties:
+        created:
+          format: int64
+          type: integer
+        finished_at:
+          type: string
+        generation:
+          type: string
+        id:
+          format: int64
+          type: integer
+        kind:
+          type: string
+        removed:
+          format: int64
+          type: integer
+        reviewed:
+          format: int64
+          type: integer
+        revoked:
+          format: int64
+          type: integer
+        started_at:
+          type: string
+        status:
+          type: string
+        superseded:
+          format: int64
+          type: integer
+        total:
+          format: int64
+          type: integer
+      required:
+        - id
+        - kind
+        - started_at
+        - status
+        - total
+        - created
+        - removed
+        - superseded
+        - revoked
+        - reviewed
+      type: object
+    DbRecallRunDetail:
+      additionalProperties: false
+      properties:
+        changes:
+          items:
+            $ref: "#/components/schemas/DbRecallChange"
+          type: array
+        next_cursor:
+          type: string
+        run:
+          $ref: "#/components/schemas/DbRecallRun"
+      required:
+        - run
+        - changes
+        - next_cursor
+      type: object
+    DbRecallRuns:
+      additionalProperties: false
+      properties:
+        next_cursor:
+          type: string
+        runs:
+          items:
+            $ref: "#/components/schemas/DbRecallRun"
+          type: array
+      required:
+        - runs
+        - next_cursor
       type: object
     DbRecentFileActivityResult:
       additionalProperties: false
@@ -20364,6 +20492,86 @@ paths:
       summary: Append a raw upload chunk
       tags:
         - RawSync
+  /api/v1/recall/changes:
+    get:
+      operationId: get-api-v1-recall-changes
+      parameters:
+        - in: query
+          name: since
+          schema:
+            type: string
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DbRecallChanges"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+      summary: List Recall changes
+      tags:
+        - Recall
   /api/v1/recall/entries:
     get:
       operationId: get-api-v1-recall-entries
@@ -21110,6 +21318,171 @@ paths:
                 $ref: "#/components/schemas/ApiErrorResponse"
           description: API error
       summary: Query recall entries
+      tags:
+        - Recall
+  /api/v1/recall/runs:
+    get:
+      operationId: get-api-v1-recall-runs
+      parameters:
+        - in: query
+          name: since
+          schema:
+            type: string
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DbRecallRuns"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+      summary: List Recall runs
+      tags:
+        - Recall
+  /api/v1/recall/runs/{id}:
+    get:
+      operationId: get-api-v1-recall-runs-id
+      parameters:
+        - in: query
+          name: since
+          schema:
+            type: string
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DbRecallRunDetail"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: API error
+      summary: Get a Recall run and its changes
       tags:
         - Recall
   /api/v1/recent-edits:

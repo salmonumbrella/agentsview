@@ -28,6 +28,7 @@ import (
 const (
 	ToolSearchSessions       = "search_sessions"
 	ToolQueryRecall          = "query_recall"
+	ToolListRecallChanges    = "list_recall_changes"
 	ToolListRecall           = "list_recall"
 	ToolListSessions         = "list_sessions"
 	ToolGetSessionOverview   = "get_session_overview"
@@ -223,6 +224,9 @@ func newServer(opts ServeOptions) *mcp.Server {
 			Annotations: readOnly,
 		}, t.searchSessions)
 
+		if service.SupportsRecallChanges(opts.Service) {
+			mcp.AddTool(s, &mcp.Tool{Name: ToolListRecallChanges, Description: "List Recall changes and deletion reasons since an inclusive RFC3339 timestamp, oldest first. Follow next_cursor with the same since value.", Annotations: readOnly}, t.listRecallChanges)
+		}
 		if service.SupportsRecallQueries(opts.Service) {
 			mcp.AddTool(s, &mcp.Tool{Name: ToolListRecall, Description: "List distilled recall entries without a query. Lists bounded by updated_since or created_since return the oldest change first and include every status.", Annotations: readOnly}, t.listRecall)
 			mcp.AddTool(s, &mcp.Tool{

@@ -283,6 +283,18 @@ func (s *stubGetService) UsagePairwiseComparison(context.Context, service.UsageP
 	panic("UsagePairwiseComparison not expected")
 }
 
+func (s *stubGetService) ListRecallRuns(context.Context, db.RecallHistoryQuery) (*db.RecallRuns, error) {
+	panic("ListRecallRuns not expected")
+}
+
+func (s *stubGetService) GetRecallRun(context.Context, int64, db.RecallHistoryQuery) (*db.RecallRunDetail, error) {
+	panic("GetRecallRun not expected")
+}
+
+func (s *stubGetService) ListRecallChanges(context.Context, db.RecallHistoryQuery) (*db.RecallChanges, error) {
+	panic("ListRecallChanges not expected")
+}
+
 func (s *stubGetService) ListRecallEntries(context.Context, service.RecallFilter) (*service.RecallList, error) {
 	panic("ListRecallEntries not expected")
 }

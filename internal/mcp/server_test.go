@@ -63,7 +63,7 @@ func TestNewServer_RegistersReadOnlyTools(t *testing.T) {
 	require.NotNil(t, srv)
 
 	tools := listCatalog(t, srv)
-	require.Len(t, tools.Tools, 27)
+	require.Len(t, tools.Tools, 28)
 	for _, tl := range tools.Tools {
 		require.NotNil(t, tl.Annotations, "tool %s missing annotations", tl.Name)
 		require.True(t, tl.Annotations.ReadOnlyHint,
@@ -222,10 +222,10 @@ func TestServer_GetMemoryStatus(t *testing.T) {
 	assert.Equal(t, service.MemoryPartial, status.Status)
 }
 
-// Measured catalogs: full 105,846 bytes, memory 25,800 bytes.
+// Measured catalogs: full 107,046 bytes, memory 25,800 bytes.
 // Increases need review and matching docs/mcp.md updates.
 const (
-	fullCatalogBudget   = 106_000
+	fullCatalogBudget   = 107_200
 	memoryCatalogBudget = 26_000
 )
 
@@ -830,4 +830,54 @@ func TestServerCollectionOffBudget(t *testing.T) {
 		assert.Contains(t, content, body)
 		assert.NotContains(t, content, "body_cursor")
 	})
+}
+
+func TestRecallHistoryToolCapability(t *testing.T) {
+	for _, version := range []int{0, 86, 87} {
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
+			var svc service.SessionService
+			if version == 0 {
+				svc = servicehttp.NewHTTPBackend("http://example.test", "", false, "")
+			} else {
+				svc = servicehttp.NewHTTPBackendForServer("http://example.test", "", servicehttp.HTTPServerCapabilities{APIVersion: version})
+			}
+			want := version == 0 || version >= 87
+			assert.Equal(t, want, service.SupportsRecallChanges(svc))
+			catalog := listCatalog(t, newServer(ServeOptions{Service: svc}))
+			names := map[string]bool{}
+			for _, tool := range catalog.Tools {
+				names[tool.Name] = true
+			}
+			assert.True(t, names["list_recall"])
+			assert.Equal(t, want, names["list_recall_changes"])
+		})
+	}
+}
+
+func TestRecallHistoryToolRetraction(t *testing.T) {
+	d := dbtest.OpenTestDB(t)
+	dbtest.SeedRecallHistory(t, d)
+	st, ct := newInMemoryPair(t, newServer(ServeOptions{Service: service.NewDirectBackend(d, nil)}))
+	t.Cleanup(func() { require.NoError(t, ct.Close()); require.NoError(t, st.Wait()) })
+	result, err := ct.CallTool(t.Context(), callParams("list_recall_changes", map[string]any{"since": "2020-01-01T00:00:00Z", "limit": -1}))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "negative limit")
+	read := func() string {
+		t.Helper()
+		result, err := ct.CallTool(t.Context(), callParams("list_recall_changes", map[string]any{"since": "2020-01-01T00:00:00Z"}))
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%v", result.Content)
+		raw, err := json.Marshal(result)
+		require.NoError(t, err)
+		return string(raw)
+	}
+	require.Contains(t, read(), "sensitive body")
+	dbtest.RetractRecallHistory(t, d)
+	out := read()
+	assert.Contains(t, out, "privacy-retraction")
+	assert.Contains(t, out, "transcript-changed")
+	assert.NotContains(t, out, "sensitive")
+	assert.NotContains(t, out, "previous_title")
+	assert.NotContains(t, out, "previous_body")
 }
