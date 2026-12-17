@@ -7,6 +7,13 @@ import (
 	"go.kenn.io/docbank/document/glmocr"
 )
 
+// ImageOccurrencesEnabled reports whether the local daemon maintains the
+// tool-result image index, independently of OCR extraction.
+func (c Config) ImageOccurrencesEnabled() bool {
+	return !c.HostedRawMode() && !c.ArchiveContent.OmitsToolContent() &&
+		(c.ImageText.Enabled || c.Integrations.Docbank.Enabled())
+}
+
 type ImageTextConfig struct {
 	Enabled  bool   `json:"enabled" toml:"enabled"`
 	Endpoint string `json:"endpoint" toml:"endpoint"`

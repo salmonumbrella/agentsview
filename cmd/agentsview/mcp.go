@@ -294,21 +294,31 @@ func newMCPDaemonService(cfg config.Config) service.SessionService {
 }
 
 func (s *mcpDaemonService) SupportsFileReferences() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return servingDocbankEnabled(s.cfg)
+	return s.servingFileCapability(service.SupportsFileReferences, func(cfg config.Config) bool {
+		return cfg.Integrations.Docbank.Enabled()
+	})
 }
 
-// servingDocbankEnabled answers from the daemon that serves MCP calls. Without
-// one, the daemon MCP will start reads the same config.
-func servingDocbankEnabled(cfg config.Config) bool {
-	runtime := FindDaemonRuntime(context.Background(), cfg.DataDir, cfg.AuthToken)
+func (s *mcpDaemonService) SupportsFileDigestLookup() bool {
+	return s.servingFileCapability(service.SupportsFileDigestLookup, func(config.Config) bool { return false })
+}
+
+// Use the serving daemon's capabilities. A daemon started on demand will
+// read the local configuration.
+func (s *mcpDaemonService) servingFileCapability(
+	supports func(service.SessionService) bool, configured func(config.Config) bool,
+) bool {
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+	ctx := context.Background()
+	runtime := FindDaemonRuntime(ctx, cfg.DataDir, cfg.AuthToken)
 	if runtime == nil {
-		return cfg.Integrations.Docbank.Enabled()
+		return configured(cfg)
 	}
 	base := urlFromDaemonRuntime(runtime)
-	capabilities, err := servicehttp.ProbeHTTPServerCapabilities(context.Background(), base, cfg.AuthToken)
-	return err == nil && service.SupportsFileReferences(servicehttp.NewHTTPBackendForServer(base, cfg.AuthToken, capabilities))
+	capabilities, err := servicehttp.ProbeHTTPServerCapabilities(ctx, base, cfg.AuthToken)
+	return err == nil && supports(servicehttp.NewHTTPBackendForServer(base, cfg.AuthToken, capabilities))
 }
 
 func (s *mcpDaemonService) SupportsRecallQueries() bool {
@@ -794,6 +804,12 @@ func (s *mcpDaemonService) CommitSessions(ctx context.Context, shas []string, or
 func (s *mcpDaemonService) FileReferences(ctx context.Context, id string) (service.FileReferencesResult, error) {
 	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (service.FileReferencesResult, error) {
 		return service.FileReferences(ctx, svc, id)
+	})
+}
+
+func (s *mcpDaemonService) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (db.FileDigestResult, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (db.FileDigestResult, error) {
+		return service.FileReferencesByDigest(ctx, svc, digest, offset, limit)
 	})
 }
 

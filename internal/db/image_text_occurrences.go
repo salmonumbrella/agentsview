@@ -5,7 +5,20 @@ import (
 	"fmt"
 )
 
-const imageTextBackfillKey = "image_text_occurrences_backfill_v2"
+const (
+	imageTextBackfillKey        = "image_text_occurrences_backfill_v2"
+	imageTextBackfillGeneration = 2
+)
+
+// ImageTextOccurrencesReady reports whether the current index was committed.
+func (db *DB) ImageTextOccurrencesReady(ctx context.Context) (bool, error) {
+	if err := db.requireImageTextStorage(); err != nil {
+		return false, err
+	}
+	var ready bool
+	err := db.getReader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stats WHERE key=? AND value=?)`, imageTextBackfillKey, imageTextBackfillGeneration).Scan(&ready)
+	return ready, err
+}
 
 func (db *DB) BackfillImageTextOccurrences(ctx context.Context) error {
 	db.mu.Lock()
@@ -16,7 +29,7 @@ func (db *DB) BackfillImageTextOccurrences(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var done int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stats WHERE key=? AND value!=0`, imageTextBackfillKey).Scan(&done); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stats WHERE key=? AND value=?`, imageTextBackfillKey, imageTextBackfillGeneration).Scan(&done); err != nil {
 		return err
 	}
 	if done != 0 {
@@ -25,7 +38,13 @@ func (db *DB) BackfillImageTextOccurrences(ctx context.Context) error {
 		}
 		return tx.Commit()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO stats(key,value) VALUES (?,1)`, imageTextBackfillKey); err != nil {
+	if err := markImageTextSessionsModifiedTx(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM image_text_occurrences`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO stats(key,value) VALUES (?,?)`, imageTextBackfillKey, imageTextBackfillGeneration); err != nil {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT session_id FROM tool_calls WHERE result_content LIKE '%image%' OR result_content LIKE '%data:%' UNION SELECT session_id FROM tool_result_events WHERE content LIKE '%image%' OR content LIKE '%data:%'`)
@@ -106,7 +125,7 @@ func refreshIncrementalImageTextOccurrencesTx(tx transactionQueries, sessionID s
 // refreshImageTextOccurrencesWhereTx replaces the matching tool results' occurrences and drops those of removed results.
 func refreshImageTextOccurrencesWhereTx(tx transactionQueries, sessionID, callFilter, eventFilter string, args ...any) error {
 	var enabled int
-	if err := tx.QueryRow(`SELECT count(*) FROM stats WHERE key=? AND value!=0`, imageTextBackfillKey).Scan(&enabled); err != nil {
+	if err := tx.QueryRow(`SELECT count(*) FROM stats WHERE key=? AND value=?`, imageTextBackfillKey, imageTextBackfillGeneration).Scan(&enabled); err != nil {
 		return err
 	}
 	if enabled == 0 {
@@ -136,13 +155,36 @@ func refreshImageTextOccurrencesWhereTx(tx transactionQueries, sessionID, callFi
 	return nil
 }
 
+// rankedToolCallsCTE must match ResolvedToolCallIndex in messages.go.
+func rankedToolCallsCTE(where string) string {
+	return `ranked_calls AS (
+		SELECT tc.id, tc.session_id, tc.message_id, tc.tool_use_id, tc.tool_name,
+		       m.ordinal, MAX(COALESCE(tc.call_index, 0), ROW_NUMBER() OVER (
+		           PARTITION BY tc.message_id ORDER BY tc.call_index, tc.id
+		       ) - 1) AS resolved_index
+		FROM tool_calls tc JOIN messages m ON m.id=tc.message_id
+		WHERE ` + where + `)`
+}
+
+const (
+	imageTextOccurrencesCallsSQL = `
+	SELECT tc.id, 0, COALESCE(source.result_content, '') FROM ranked_calls tc
+	JOIN tool_calls source ON source.id=tc.id
+	WHERE (source.result_content LIKE '%image%' OR source.result_content LIKE '%data:%')
+	AND NOT EXISTS (SELECT 1 FROM tool_result_events e
+		WHERE e.session_id=tc.session_id AND e.tool_call_message_ordinal=tc.ordinal
+		AND e.call_index=tc.resolved_index) `
+
+	imageTextOccurrencesEventsSQL = `
+	UNION ALL SELECT 0, e.id, e.content FROM tool_result_events e
+	WHERE e.session_id=? AND (e.content LIKE '%image%' OR e.content LIKE '%data:%') `
+)
+
 func imageTextOccurrencesQuery(tx transactionQueries, sessionID, callFilter, eventFilter string, args []any) ([]ImageTextOccurrence, error) {
 	queryArgs := append([]any{sessionID}, args...)
 	queryArgs = append(queryArgs, sessionID)
 	queryArgs = append(queryArgs, args...)
-	rows, err := tx.Query(`SELECT tc.id, 0, COALESCE(tc.result_content, '') FROM tool_calls tc
-		WHERE tc.session_id=? AND (tc.result_content LIKE '%image%' OR tc.result_content LIKE '%data:%') AND NOT EXISTS (SELECT 1 FROM tool_result_events e WHERE e.session_id=tc.session_id AND e.tool_use_id=tc.tool_use_id AND tc.tool_use_id<>'') `+callFilter+`
-		UNION ALL SELECT 0, e.id, e.content FROM tool_result_events e WHERE e.session_id=? AND (e.content LIKE '%image%' OR e.content LIKE '%data:%') `+eventFilter, queryArgs...)
+	rows, err := tx.Query(`WITH `+rankedToolCallsCTE("tc.session_id=?")+imageTextOccurrencesCallsSQL+callFilter+imageTextOccurrencesEventsSQL+eventFilter, queryArgs...)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,25 +15,23 @@ import (
 	"go.kenn.io/agentsview/internal/integrations/docbank"
 )
 
+const fileReferenceLimit = 50
+
 var (
+	ErrInvalidFileDigest       = errors.New("sha256 must be a 64-character hexadecimal digest")
+	ErrFileDigestUnsupported   = errors.New("file digest lookup requires a local image occurrence index")
 	ErrSessionNotFound         = errors.New("session not found")
 	ErrRawLookupUnsupported    = errors.New("server does not acknowledge raw session ID lookup")
 	ErrRawLookupAmbiguousEmpty = errors.New("server cannot distinguish an empty raw lookup from a trashed session")
 )
 
 type FileReferenceOccurrence struct {
-	MessageOrdinal int             `json:"message_ordinal"`
-	CallIndex      *int            `json:"call_index"`
-	ToolUseID      *string         `json:"tool_use_id"`
-	ToolName       *string         `json:"tool_name"`
-	EventIndex     *int            `json:"event_index"`
-	ImageIndex     int             `json:"image_index"`
-	MediaType      string          `json:"media_type"`
-	Size           *int64          `json:"size"`
-	SHA256         string          `json:"sha256"`
-	State          string          `json:"state" enum:"found,not_found,unavailable,limit_exceeded,bytes_not_kept"`
-	Matches        []docbank.Match `json:"matches"`
-	MatchTotal     int             `json:"match_total"`
+	db.FileReferencePosition
+	MediaType  string          `json:"media_type"`
+	Size       *int64          `json:"size"`
+	State      string          `json:"state" enum:"found,not_found,unavailable,limit_exceeded,bytes_not_kept"`
+	Matches    []docbank.Match `json:"matches"`
+	MatchTotal int             `json:"match_total"`
 }
 
 type FileReferencesResult struct {
@@ -61,17 +62,26 @@ func SupportsFileReferences(svc SessionService) bool {
 func (b *directBackend) SupportsFileReferences() bool { return b.docbank != nil }
 
 func WithDocbank(client *docbank.Client) DirectBackendOption {
-	return func(b *directBackend) { b.docbank = client }
+	return func(b *directBackend) {
+		b.docbank = client
+		b.imageOccurrences = client != nil
+	}
 }
 
-// WithConfiguredDocbank applies the same integration configuration to every local backend.
+// WithConfiguredDocbank configures forward lookup and the local image index.
+// Image text can maintain the index even without a Docbank client.
 // Invalid settings leave lookup off, so no caller can send the API key to an
 // endpoint that validation rejects. Config loading reports the error.
 func WithConfiguredDocbank(cfg config.Config) DirectBackendOption {
-	if !cfg.Integrations.Docbank.Enabled() {
-		return WithDocbank(nil)
+	var client *docbank.Client
+	if cfg.Integrations.Docbank.Enabled() {
+		client = docbank.New(cfg.Integrations.Docbank)
 	}
-	return WithDocbank(docbank.New(cfg.Integrations.Docbank))
+	enabled := cfg.ImageOccurrencesEnabled()
+	return func(b *directBackend) {
+		b.docbank = client
+		b.imageOccurrences = enabled
+	}
 }
 
 func (b *directBackend) FileReferences(ctx context.Context, id string) (FileReferencesResult, error) {
@@ -97,7 +107,7 @@ func (b *directBackend) FileReferences(ctx context.Context, id string) (FileRefe
 	digests := []string{}
 	seen := make(map[string]int)
 	for _, occurrence := range out.Occurrences {
-		if _, exists := seen[occurrence.SHA256]; !exists && occurrence.SHA256 != "" && len(digests) < 50 {
+		if _, exists := seen[occurrence.SHA256]; !exists && occurrence.SHA256 != "" && len(digests) < fileReferenceLimit {
 			seen[occurrence.SHA256] = len(digests)
 			digests = append(digests, occurrence.SHA256)
 		}
@@ -179,7 +189,11 @@ func retainedFileOccurrences(messages []db.Message) []FileReferenceOccurrence {
 	occurrences := []FileReferenceOccurrence{}
 	add := func(ordinal int, toolID, toolName *string, event, callIndex *int, images []db.RetainedImage) {
 		for _, image := range images {
-			occurrences = append(occurrences, FileReferenceOccurrence{MessageOrdinal: ordinal, ToolUseID: toolID, ToolName: toolName, EventIndex: event, CallIndex: callIndex, ImageIndex: image.Index, MediaType: image.MediaType, Size: image.Size, SHA256: image.SHA256, State: "unavailable", Matches: []docbank.Match{}})
+			occurrences = append(occurrences, FileReferenceOccurrence{
+				MessageOrdinal: ordinal, ToolUseID: toolID, ToolName: toolName,
+				EventIndex: event, CallIndex: callIndex, ImageIndex: image.Index, SHA256: image.SHA256,
+				MediaType: image.MediaType, Size: image.Size, State: "unavailable", Matches: []docbank.Match{},
+			})
 		}
 	}
 	for _, message := range messages {
@@ -192,4 +206,56 @@ func retainedFileOccurrences(messages []db.Message) []FileReferenceOccurrence {
 		}
 	}
 	return occurrences
+}
+
+type fileDigestProvider interface {
+	SupportsFileDigestLookup() bool
+	FileReferencesByDigest(context.Context, string, int, int) (db.FileDigestResult, error)
+}
+
+func SupportsFileDigestLookup(svc SessionService) bool {
+	provider, ok := svc.(fileDigestProvider)
+	return ok && provider.SupportsFileDigestLookup()
+}
+
+func FileReferencesByDigest(ctx context.Context, svc SessionService, digest string, offset, limit int) (db.FileDigestResult, error) {
+	provider, ok := svc.(fileDigestProvider)
+	if !ok {
+		return db.FileDigestResult{}, ErrFileDigestUnsupported
+	}
+	if len(digest) != sha256.Size*2 {
+		return db.FileDigestResult{}, ErrInvalidFileDigest
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return db.FileDigestResult{}, ErrInvalidFileDigest
+	}
+	if offset < 0 || limit < 0 {
+		return db.FileDigestResult{}, errors.New("offset and limit must be non-negative")
+	}
+	if limit == 0 || limit > fileReferenceLimit {
+		limit = fileReferenceLimit
+	}
+	return provider.FileReferencesByDigest(ctx, strings.ToLower(digest), offset, limit)
+}
+
+func (b *directBackend) SupportsFileDigestLookup() bool {
+	if b.local == nil || !b.imageOccurrences || b.local.ArchiveContent().OmitsToolContent() {
+		return false
+	}
+	ready, err := b.local.ImageTextOccurrencesReady(context.Background())
+	return err == nil && ready
+}
+
+func (b *directBackend) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (db.FileDigestResult, error) {
+	if b.local == nil || !b.imageOccurrences || b.local.ArchiveContent().OmitsToolContent() {
+		return db.FileDigestResult{}, ErrFileDigestUnsupported
+	}
+	ready, err := b.local.ImageTextOccurrencesReady(ctx)
+	if err != nil {
+		return db.FileDigestResult{}, err
+	}
+	if !ready {
+		return db.FileDigestResult{}, ErrFileDigestUnsupported
+	}
+	return b.local.FileReferencesByDigest(ctx, digest, offset, limit)
 }

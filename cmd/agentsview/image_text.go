@@ -22,15 +22,27 @@ func setupImageText(ctx context.Context, cfg config.Config, database *db.DB) (*i
 		return nil, err
 	}
 	if manager == nil {
-		return nil, database.ClearImageText(ctx)
+		return nil, maintainImagesWithoutOCR(ctx, cfg, database)
 	}
 	return manager, nil
+}
+
+// maintainImagesWithoutOCR runs after HTTP readiness when no OCR job owns
+// backfill. Docbank still needs the locations of retained tool-result images.
+func maintainImagesWithoutOCR(ctx context.Context, cfg config.Config, database *db.DB) error {
+	if !cfg.ImageOccurrencesEnabled() || database.ArchiveContent().OmitsToolContent() {
+		return database.ClearImageText(ctx)
+	}
+	if err := database.ClearImageTextCache(ctx); err != nil {
+		return err
+	}
+	return database.BackfillImageTextOccurrences(ctx)
 }
 
 // setupDaemonImageText configures image-text OCR without running synchronous
 // database deletes before HTTP readiness. When image text is disabled or
 // disallowed by archive content policy it returns nil; callers schedule
-// ClearImageText after HTTP listen (which is a read-only no-op when empty).
+// maintainImagesWithoutOCR after HTTP listen.
 func setupDaemonImageText(cfg config.Config, database *db.DB) (*imagetext.Manager, error) {
 	if cfg.HostedRawMode() {
 		return nil, nil

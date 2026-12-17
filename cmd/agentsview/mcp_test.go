@@ -614,6 +614,36 @@ func TestMCPDaemonFileReferencesUsesServingCapability(t *testing.T) {
 	}
 }
 
+func TestMCPDaemonFileDigestCapability(t *testing.T) {
+	ctx := t.Context()
+	cfg := config.Config{DataDir: runtimeTestDir(t), ImageText: config.ImageTextConfig{Enabled: true}}
+	forbidStartBackgroundServeForTransport(t, "discovery must not start a daemon")
+	svc := newMCPDaemonService(cfg)
+	assert.False(t, service.SupportsFileDigestLookup(svc))
+	assert.False(t, service.SupportsFileReferences(svc))
+
+	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	var enabled atomic.Bool
+	backend := daemonRouteTestServer(t, map[string]http.HandlerFunc{
+		"/api/v1/version": func(w http.ResponseWriter, _ *http.Request) {
+			assert.NoError(t, json.MarshalWrite(w, map[string]any{"api_version": 81, "file_digest_lookup": enabled.Load()}))
+		},
+		"/api/v1/file-references/by-digest/" + digest: func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "1", r.URL.Query().Get("limit"))
+			assert.Equal(t, "2", r.URL.Query().Get("offset"))
+			_, _ = w.Write([]byte(`{"total":2,"occurrences":[]}`))
+		},
+	})
+	host, port := splitTestServerURL(t, backend.URL)
+	writeDaemonRuntimeForTest(t, cfg.DataDir, host, port, "test", false)
+	assert.False(t, service.SupportsFileDigestLookup(svc))
+	enabled.Store(true)
+	assert.True(t, service.SupportsFileDigestLookup(svc))
+	result, err := service.FileReferencesByDigest(ctx, svc, digest, 2, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, result.Total)
+}
+
 func TestMCPDaemonServiceLateFailurePreservesReplacement(t *testing.T) {
 	dir := runtimeTestDir(t)
 	forbidStartBackgroundServeForTransport(t, "MCP must use the replacement daemon")

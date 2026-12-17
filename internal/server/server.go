@@ -50,6 +50,7 @@ import (
 
 // VersionInfo holds build-time version metadata.
 type VersionInfo struct {
+	FileDigestLookup           bool   `json:"file_digest_lookup,omitempty"`
 	DocbankEnabled             bool   `json:"docbank_enabled,omitempty"`
 	Version                    string `json:"version"`
 	Commit                     string `json:"commit"`
@@ -79,7 +80,7 @@ type VersionInfo struct {
 // Bump it when a client-visible contract cannot be decoded safely by an older
 // CLI or daemon.
 const (
-	APIVersion = 77
+	APIVersion = 81
 	// SyncPendingAPIVersion reports catch-up in sync status.
 	SyncPendingAPIVersion = 15
 	// UsageWaitAPIVersion supports bounded usage waits and safe refresh retries.

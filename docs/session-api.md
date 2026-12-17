@@ -1874,6 +1874,29 @@ CockroachDB retain the reference text but cannot resolve local assets. The raw
 secrets masked unless you pass `--reveal`, and keeps the original inline image
 payloads.
 
+## Find sessions by image digest
+
+Use `GET /api/v1/file-references/by-digest/{sha256}` to trace an image back to
+the sessions and tool calls that retained it. Supply all 64 hexadecimal digits
+of the SHA-256 hash of the image bytes. The lookup reads the local SQLite
+index without contacting Docbank. It covers inline and offloaded tool results
+and result events. It skips trashed sessions and Markdown images in message text.
+
+The response contains `occurrences` in session ID and transcript order, plus
+`total` for all matching occurrences before paging. One session can contribute
+several occurrences. Each has `session_id`, `message_ordinal`, `call_index`,
+`tool_use_id`, `tool_name`, `event_index`, `image_index`, and `sha256`.
+A direct tool result has `event_index: null`. Use `offset` to skip occurrences
+(default 0) and `limit` to set the page size (default and maximum 50).
+
+An unknown digest returns `{"occurrences":[],"total":0}`. A malformed digest
+returns HTTP 422. HTTP 501 means the backend has no index. Check
+`file_digest_lookup` on `GET /api/v1/version` for support. The local daemon
+builds the index in the background when it retains tool results and either
+[Docbank](/docs/configuration/#find-transcript-images-in-docbank) or
+[image text](/docs/configuration/#image-text) is enabled. On first enablement,
+the endpoint returns HTTP 501 until the initial scan finishes successfully. Replicas lack this index.
+
 ## Commit lookups
 
 Use `GET /api/v1/sessions/{id}/commits` to fetch `{"commits": [...]}` for one

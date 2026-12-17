@@ -53,7 +53,10 @@ const (
 	ToolListFrictionErrorGroups = "list_friction_error_groups"
 )
 
-const ToolGetSessionFileReferences = "get_session_file_references"
+const (
+	ToolGetSessionFileReferences = "get_session_file_references"
+	ToolFindSessionsByFileDigest = "find_sessions_by_file_digest"
+)
 
 const ToolGetCompactionSummaries = "get_compaction_summaries"
 
@@ -203,7 +206,7 @@ func newServer(opts ServeOptions) *mcp.Server {
 	}, t.compactionSummaries)
 
 	if !memoryOnly {
-		addFileReferencesTool(s, t, externalRead)
+		addFileReferencesTools(s, t, externalRead, readOnly)
 		mcp.AddTool(s, &mcp.Tool{
 			Name: ToolSearchSessions,
 			Description: "Full-text search across all recorded AI agent sessions (Claude Code, Codex, Gemini, " +
@@ -423,10 +426,16 @@ func newServer(opts ServeOptions) *mcp.Server {
 	return s
 }
 
-// addFileReferencesTool advertises the Docbank lookup only when the backend has Docbank configured.
-func addFileReferencesTool(s *mcp.Server, t *toolset, readOnly *mcp.ToolAnnotations) {
+func addFileReferencesTools(s *mcp.Server, t *toolset, externalRead, readOnly *mcp.ToolAnnotations) {
 	if service.SupportsFileReferences(t.svc) {
-		mcp.AddTool(s, &mcp.Tool{Name: ToolGetSessionFileReferences, Description: "Find exact bytes of session files and images in Docbank by SHA-256. Returns current, prior, and trashed versions, or explicit unavailable evidence.", Annotations: readOnly}, t.fileReferences)
+		mcp.AddTool(s, &mcp.Tool{Name: ToolGetSessionFileReferences, Description: "Find exact bytes of session files and images in Docbank by SHA-256. Returns current, prior, and trashed versions, or explicit unavailable evidence.", Annotations: externalRead}, t.fileReferences)
+	}
+	if service.SupportsFileDigestLookup(t.svc) {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:        ToolFindSessionsByFileDigest,
+			Description: "Find sessions and tool calls that retain an image by SHA-256. Returns matching tool results and events, without contacting Docbank.",
+			Annotations: readOnly,
+		}, t.findSessionsByFileDigest)
 	}
 }
 
