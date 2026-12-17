@@ -6,6 +6,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFileDigestOccurrenceDowngradeInvalidatesBackfill(t *testing.T) {
+	ctx := t.Context()
+	d := testDB(t)
+	insertSession(t, d, "example", "demo")
+	content := `[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}]`
+	require.NoError(t, d.InsertMessages(ctx, []Message{{SessionID: "example", Role: "assistant", ToolCalls: []ToolCall{{ToolName: "Read", ResultContent: content}}}}))
+	digest := RetainedToolResultImages(content)[0].SHA256
+	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
+	page, err := d.FileReferencesByDigest(ctx, digest, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, page.Total)
+	_, err = d.getWriter().ExecContext(ctx, `DELETE FROM image_text_occurrences; DELETE FROM stats WHERE key='image_text_occurrences_backfill_v2'`)
+	require.NoError(t, err)
+	ready, err := d.ImageTextOccurrencesReady(ctx)
+	require.NoError(t, err)
+	require.False(t, ready)
+	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
+	page, err = d.FileReferencesByDigest(ctx, digest, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, page.Total)
+}
+
 func TestFileDigestOccurrenceLegacyAndRepeatedIDs(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -25,7 +47,7 @@ func TestFileDigestOccurrenceLegacyAndRepeatedIDs(t *testing.T) {
 			_, err := d.getWriter().ExecContext(ctx, `UPDATE tool_calls SET call_index=? WHERE session_id='example'`, tc.index)
 			require.NoError(t, err)
 			// Old indexes can contain stale rows and lack the first call's result.
-			_, err = d.getWriter().ExecContext(ctx, `UPDATE stats SET key=? WHERE key=?`, oldImageTextBackfillKey, imageTextBackfillKey)
+			_, err = d.getWriter().ExecContext(ctx, `UPDATE stats SET value=1 WHERE key=?`, imageTextBackfillKey)
 			require.NoError(t, err)
 			_, err = d.getWriter().ExecContext(ctx, `UPDATE image_text_occurrences SET image_hash='stale'`)
 			require.NoError(t, err)

@@ -27,12 +27,17 @@ type FileDigestResult struct {
 	Total       int                    `json:"total"`
 }
 
-// FileReferencesByDigest counts and pages the same live archive snapshot.
-// Events identify their owning call by session, message and stored call index.
-// Tool use IDs can be absent or repeated.
-func (db *DB) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (FileDigestResult, error) {
-	const matches = `
-        WITH ranked_calls AS (SELECT tc.*, MAX(COALESCE(tc.call_index,0), ROW_NUMBER() OVER (PARTITION BY tc.message_id ORDER BY tc.call_index,tc.id)-1) AS resolved_index FROM tool_calls tc WHERE tc.message_id IN (SELECT t.message_id FROM image_text_occurrences o JOIN tool_calls t ON t.id=o.call_id WHERE o.image_hash=?1 UNION SELECT m.id FROM image_text_occurrences o JOIN tool_result_events e ON e.id=o.event_id JOIN messages m ON m.session_id=e.session_id AND m.ordinal=e.tool_call_message_ordinal WHERE o.image_hash=?1))
+const (
+	digestRankedCallsFilter = `tc.message_id IN (
+	SELECT t.message_id FROM image_text_occurrences o
+	JOIN tool_calls t ON t.id=o.call_id WHERE o.image_hash=?1
+	UNION
+	SELECT msg.id FROM image_text_occurrences o
+	JOIN tool_result_events e ON e.id=o.event_id
+	JOIN messages msg ON msg.session_id=e.session_id AND msg.ordinal=e.tool_call_message_ordinal
+	WHERE o.image_hash=?1)`
+
+	digestMatchesSQL = `
 		SELECT o.session_id, m.ordinal, tc.resolved_index AS call_index,
 		       COALESCE(tc.tool_use_id, '') AS tool_use_id, tc.tool_name,
 		       NULL AS event_index, o.image_index, o.rowid AS occurrence_id
@@ -51,6 +56,13 @@ func (db *DB) FileReferencesByDigest(ctx context.Context, digest string, offset,
 		JOIN ranked_calls tc ON tc.message_id=m.id AND tc.session_id=e.session_id
 			AND tc.resolved_index=e.call_index
 		WHERE o.image_hash=?1`
+)
+
+// FileReferencesByDigest counts and pages the same live archive snapshot.
+// Events identify their owning call by session, message and stored call index.
+// Tool use IDs can be absent or repeated.
+func (db *DB) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (FileDigestResult, error) {
+	matches := `WITH ` + rankedToolCallsCTE(digestRankedCallsFilter) + digestMatchesSQL
 	result := FileDigestResult{Occurrences: []FileDigestOccurrence{}}
 	if err := db.requireImageTextStorage(); err != nil {
 		return result, err

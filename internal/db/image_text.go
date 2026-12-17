@@ -141,7 +141,7 @@ func (db *DB) HasImageTextData(ctx context.Context) (bool, error) {
 	var has bool
 	err := db.getReader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM image_text_cache)
 		OR EXISTS(SELECT 1 FROM image_text_occurrences)
-		OR EXISTS(SELECT 1 FROM stats WHERE key IN (?,?))`, imageTextBackfillKey, oldImageTextBackfillKey).Scan(&has)
+		OR EXISTS(SELECT 1 FROM stats WHERE key=?)`, imageTextBackfillKey).Scan(&has)
 	return has, err
 }
 
@@ -182,7 +182,7 @@ func (db *DB) clearImageText(ctx context.Context, keepOccurrences bool) error {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM image_text_occurrences`); err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(ctx, `DELETE FROM stats WHERE key IN (?,?)`, imageTextBackfillKey, oldImageTextBackfillKey); err != nil {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM stats WHERE key=?`, imageTextBackfillKey); err != nil {
 					return err
 				}
 			}
@@ -209,7 +209,7 @@ func (db *DB) CopyImageTextFrom(ctx context.Context, sourcePath string) (bool, e
 	}
 	defer func() { _, _ = execWithoutCancel(ctx, conn, `DETACH DATABASE old_db`) }()
 	var enabled bool
-	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM old_db.stats WHERE key IN (?,?) AND value!=0)`, imageTextBackfillKey, oldImageTextBackfillKey).Scan(&enabled); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM old_db.stats WHERE key=? AND value!=0)`, imageTextBackfillKey).Scan(&enabled); err != nil {
 		return false, err
 	}
 	if _, err = conn.ExecContext(ctx, `INSERT OR IGNORE INTO image_text_cache(id,image_hash,processor,provider,model,revision,text,succeeded,failures,retry_at,updated_at) SELECT (SELECT COALESCE(MIN(id),0) FROM main.image_text_cache)-ROW_NUMBER() OVER (),image_hash,processor,provider,model,revision,text,succeeded,failures,retry_at,updated_at FROM old_db.image_text_cache c`); err != nil {
