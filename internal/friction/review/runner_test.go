@@ -497,8 +497,10 @@ func TestCorrectionGroupsPreserveDigestAndPatterns(t *testing.T) {
 	const day = "2026-09-15"
 	const reply = "No, use pnpm not npm."
 	for _, id := range []string{"one", "two"} {
-		seed(t, d, subject{id: id, ended: "2026-09-15T12:00:00Z", rules: "friction-v4",
-			findings: []db.FrictionFinding{correction(id, reply)}})
+		seed(t, d, subject{
+			id: id, ended: "2026-09-15T12:00:00Z", rules: "friction-v4",
+			findings: []db.FrictionFinding{correction(id, reply)},
+		})
 	}
 	_, err := r.BuildDate(ctx, day, review.BuildOptions{})
 	require.NoError(t, err)
