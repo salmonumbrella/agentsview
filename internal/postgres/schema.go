@@ -2870,6 +2870,7 @@ func pushSchemaCurrent(ctx context.Context, db *sql.DB) bool {
 		!pgHasTable(ctx, db, "recall_entries") ||
 		!pgHasTable(ctx, db, "recall_evidence") ||
 		!pgHasTable(ctx, db, "recall_push_state") ||
+		!pgHasTable(ctx, db, "recall_revision") ||
 		!pgHasTable(ctx, db, "friction_findings") {
 		return false
 	}

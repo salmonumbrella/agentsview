@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
 	"sync"
 
 	"go.kenn.io/agentsview/internal/config"
@@ -30,8 +29,9 @@ type vectorPushSource struct {
 	cfg     config.Config
 	adopted bool
 
-	mu sync.Mutex
-	ix *vector.Index
+	mu     sync.Mutex
+	ix     *vector.Index
+	recall *vector.Index
 }
 
 // newVectorPushSource returns a lazy vectors.db push adapter, or nil when
@@ -67,24 +67,26 @@ func closeVectorPushSource(src storage.VectorPushSource) {
 // absent ("nothing to push"); the pointer's own nil checks gate every
 // dereference. The caller must hold s.mu.
 func (s *vectorPushSource) openIndex(ctx context.Context) (*vector.Index, error) {
+	return s.openStore(ctx, vector.MessageIndexSpec(), &s.ix)
+}
+
+func (s *vectorPushSource) openStore(ctx context.Context, spec vector.IndexSpec, handle **vector.Index) (*vector.Index, error) {
 	if !s.cfg.Vector.Enabled {
 		return nil, nil
 	}
-	if s.ix != nil {
-		return s.ix, nil
+	if *handle != nil {
+		return *handle, nil
 	}
 	path := s.cfg.Vector.ResolvedDBPath(s.cfg.DataDir)
-	if _, err := os.Stat(path); err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("stat vectors.db: %w", err)
+	exists, err := vector.StoreExists(ctx, path, spec)
+	if err != nil || !exists {
+		return nil, err
 	}
-	ix, err := vector.Open(ctx, path, true, s.cfg.Vector.Embeddings.MaxInputChars)
+	ix, err := vector.OpenSpec(ctx, path, spec, true, s.cfg.Vector.Embeddings.MaxInputChars)
 	if err != nil {
 		return nil, fmt.Errorf("opening vectors.db: %w", err)
 	}
-	s.ix = ix
+	*handle = ix
 	return ix, nil
 }
 
@@ -94,11 +96,17 @@ func (s *vectorPushSource) openIndex(ctx context.Context) (*vector.Index, error)
 func (s *vectorPushSource) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ix == nil {
-		return nil
+	return s.closeStores()
+}
+
+func (s *vectorPushSource) closeStores() error {
+	var err error
+	for _, ix := range []*vector.Index{s.ix, s.recall} {
+		if ix != nil {
+			err = errors.Join(err, ix.Close())
+		}
 	}
-	err := s.ix.Close()
-	s.ix = nil
+	s.ix, s.recall = nil, nil
 	return err
 }
 
@@ -109,13 +117,48 @@ func (s *vectorPushSource) reconfigure(cfg config.Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg = cfg
-	if s.ix == nil {
-		return
-	}
-	if err := s.ix.Close(); err != nil {
+	if err := s.closeStores(); err != nil {
 		log.Printf("closing vectors.db push source: %v", err)
 	}
-	s.ix = nil
+}
+
+// BeginRecallExport never builds embeddings. A registered but incomplete
+// generation still needs a freshness record, including on its first push.
+func (s *vectorPushSource) BeginRecallExport(ctx context.Context) (storage.VectorExport, storage.VectorGenerationInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var info storage.VectorGenerationInfo
+	ix, err := s.openStore(ctx, vector.RecallIndexSpec(), &s.recall)
+	if err != nil || ix == nil {
+		return nil, info, err
+	}
+	corpus, err := ix.CorpusFingerprint(ctx)
+	if err != nil || corpus == "" {
+		return nil, info, err
+	}
+	gen := recallVectorGeneration(s.cfg.Vector.Embeddings, corpus)
+	exp, ok, err := ix.BeginExport(ctx, nil)
+	if err != nil && !errors.Is(err, vector.ErrExportNotReady) {
+		return nil, info, err
+	}
+	if ok {
+		if exp.Generation().Fingerprint == gen.Fingerprint() {
+			out := &vectorPushExport{export: exp, params: gen.Params}
+			return out, out.Generation(), nil
+		}
+		_ = exp.Close()
+	}
+	gens, err := ix.Generations(ctx)
+	if err != nil {
+		return nil, info, err
+	}
+	for _, g := range gens {
+		if g.State != "retired" && g.Fingerprint == gen.Fingerprint() {
+			info = storage.VectorGenerationInfo{Fingerprint: g.Fingerprint, Model: gen.Model, Dimension: gen.Dimensions, Params: gen.Params}
+			break
+		}
+	}
+	return nil, info, nil
 }
 
 func (s *vectorPushSource) BeginExport(
@@ -172,7 +215,7 @@ func (e *vectorPushExport) Generation() storage.VectorGenerationInfo {
 	exp := e.export.Generation()
 	return storage.VectorGenerationInfo{
 		Fingerprint: exp.Fingerprint, Model: exp.Model, Dimension: exp.Dimension,
-		Params: e.params,
+		Params: e.params, CorpusRevision: exp.CorpusRevision,
 	}
 }
 

@@ -377,6 +377,14 @@ func writeReplicaPushSummary(
 		fmt.Fprintf(w, "Removed %d stale session(s)\n", result.DeletedStale)
 	}
 	writeReplicaVectorPushSummary(w, displayName, result.Vectors)
+	if r := result.RecallVectors; r.GenerationID != 0 {
+		if r.Skipped {
+			fmt.Fprintln(w, "Recall vectors pending a complete index")
+		} else {
+			fmt.Fprintf(w, "Recall vectors: %d entries pushed, %d unchanged, %d chunks, %d deferred, %d conflicts\n",
+				r.DocsPushed, r.SessionsUnchanged, r.ChunksPushed, r.SessionsDeferred, r.Conflicts)
+		}
+	}
 }
 
 // writeReplicaVectorPushSummary prints the vector push phase outcome: a skip

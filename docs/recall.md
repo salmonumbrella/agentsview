@@ -221,7 +221,28 @@ Older publishers without PostgreSQL Recall support do not remove Recall data
 on a usage-only push. Upgrade every publisher before relying on removal; the
 next usage-only push from an upgraded publisher clears its remaining rows.
 
-The hub supports lexical search only. It matches whole tokens without stemming.
+For vector and hybrid search, [build the Recall index](#vector-and-hybrid-retrieval)
+on each workstation and push again. Restart `pg serve` with a matching
+[embedding recipe](/docs/semantic-search/#serving-semantic-search). Each
+workstation with the same embedding recipe and extraction corpus fingerprint
+contributes to one generation. A workstation that has never built an index
+contributes only to lexical results, including the lexical part of hybrid search.
+
+The hub checks every workstation in that generation before each query, even
+when a filter selects just one source. It compares the last pushed corpus and
+index revisions using the hub's `[vector] recall_max_revision_lag` (default
+256, zero requires an exact match). If any workstation exceeds the limit,
+both modes fail for the whole generation. The error names each stale workstation
+and its lag. An incomplete build blocks the generation with unknown lag.
+Finish or refresh the index on the named workstations and push again.
+
+Skipping vectors still advances the reported corpus revision for previously
+pushed generations. If several Recall generations match the embedding recipe,
+the hub refuses to choose. Inspect the workstation revisions with
+`agentsview replica pg vectors list`, remove obsolete generations with
+`agentsview replica pg vectors drop <id>`, and restart the hub.
+
+Lexical search remains available. It matches whole tokens without stemming.
 SQLite can also match word stems and uses BM25 to select up to 500 text
 candidates. The hub ranks all matching candidates, so results and scores can
 differ. Ranked hub searches return a single page.

@@ -1044,14 +1044,33 @@ func (db *DB) QueryRecallEntries(
 		return RecallPage{}, err
 	}
 	q = NormalizeRecallQuery(q)
-	switch q.Mode {
-	case RecallQueryModeVector:
-		return db.queryRecallEntriesVector(ctx, q)
-	case RecallQueryModeHybrid:
-		return db.queryRecallEntriesHybrid(ctx, q)
-	default:
+	if q.Mode == RecallQueryModeLexical {
 		return QueryRecallEntriesLexical(ctx, db, q)
 	}
+	searcher := db.getRecallVectorSearcher()
+	if searcher == nil {
+		if err := db.vectorUnavailableError(); err != nil {
+			return RecallPage{}, err
+		}
+		return RecallPage{}, NewSemanticUnavailableError(
+			"recall index is not available; run 'agentsview index embeddings build --store recall'",
+		)
+	}
+	return QueryRecallEntriesSemantic(ctx, db, searcher, q)
+}
+
+// RecallVectorSource hydrates semantic candidates with the same filters as lexical reads.
+type RecallVectorSource interface {
+	RecallCandidateSource
+	ListRecallEntriesByIDs(context.Context, RecallQuery, []string) ([]RecallEntry, error)
+}
+
+// QueryRecallEntriesSemantic ranks a validated, normalized vector or hybrid query.
+func QueryRecallEntriesSemantic(ctx context.Context, source RecallVectorSource, searcher RecallVectorSearcher, q RecallQuery) (RecallPage, error) {
+	if q.Mode == RecallQueryModeHybrid {
+		return queryRecallEntriesHybrid(ctx, source, searcher, q)
+	}
+	return queryRecallEntriesVector(ctx, source, searcher, q)
 }
 
 // RecallCandidateSource supplies filtered entries for lexical ranking.
@@ -1130,18 +1149,9 @@ func QueryRecallEntriesLexical(
 	return page, nil
 }
 
-func (db *DB) queryRecallEntriesVector(
-	ctx context.Context, q RecallQuery,
+func queryRecallEntriesVector(
+	ctx context.Context, source RecallVectorSource, searcher RecallVectorSearcher, q RecallQuery,
 ) (RecallPage, error) {
-	searcher := db.getRecallVectorSearcher()
-	if searcher == nil {
-		if err := db.vectorUnavailableError(); err != nil {
-			return RecallPage{}, err
-		}
-		return RecallPage{}, NewSemanticUnavailableError(
-			"recall index is not available; run 'agentsview index embeddings build --store recall'",
-		)
-	}
 	limit := RecallLimit(q.Limit)
 	ceiling := searcher.MaxRecallSearchCandidates()
 	k := clampRecallVectorCandidates(
@@ -1152,7 +1162,7 @@ func (db *DB) queryRecallEntriesVector(
 		if err != nil {
 			return RecallPage{}, err
 		}
-		page, err := db.recallPageFromVectorHits(ctx, q, hits, limit)
+		page, err := recallPageFromVectorHits(ctx, source, q, hits, limit)
 		if err != nil {
 			return RecallPage{}, err
 		}
@@ -1177,8 +1187,8 @@ func clampRecallVectorCandidates(k, ceiling int) int {
 	return ceiling
 }
 
-func (db *DB) recallPageFromVectorHits(
-	ctx context.Context, q RecallQuery, hits []RecallVectorHit, limit int,
+func recallPageFromVectorHits(
+	ctx context.Context, source RecallVectorSource, q RecallQuery, hits []RecallVectorHit, limit int,
 ) (RecallPage, error) {
 	if len(hits) == 0 {
 		return RecallPage{RecallEntries: []RecallResult{}}, nil
@@ -1195,7 +1205,7 @@ func (db *DB) recallPageFromVectorHits(
 		seen[hit.EntryID] = struct{}{}
 		ids = append(ids, hit.EntryID)
 	}
-	entries, err := db.listRecallEntriesByIDs(ctx, q, ids)
+	entries, err := source.ListRecallEntriesByIDs(ctx, q, ids)
 	if err != nil {
 		return RecallPage{}, err
 	}
@@ -1228,8 +1238,8 @@ func (db *DB) recallPageFromVectorHits(
 	return page, nil
 }
 
-func (db *DB) queryRecallEntriesHybrid(
-	ctx context.Context, q RecallQuery,
+func queryRecallEntriesHybrid(
+	ctx context.Context, source RecallVectorSource, searcher RecallVectorSearcher, q RecallQuery,
 ) (RecallPage, error) {
 	limit := RecallLimit(q.Limit)
 	candidateQuery := q
@@ -1237,12 +1247,12 @@ func (db *DB) queryRecallEntriesHybrid(
 	// The vector leg waits on query encoding, so the lexical leg reads after
 	// it and sees entries written meanwhile.
 	candidateQuery.Mode = RecallQueryModeVector
-	vector, err := db.queryRecallEntriesVector(ctx, candidateQuery)
+	vector, err := queryRecallEntriesVector(ctx, source, searcher, candidateQuery)
 	if err != nil {
 		return RecallPage{}, err
 	}
 	candidateQuery.Mode = RecallQueryModeLexical
-	lexical, err := QueryRecallEntriesLexical(ctx, db, candidateQuery)
+	lexical, err := QueryRecallEntriesLexical(ctx, source, candidateQuery)
 	if err != nil {
 		return RecallPage{}, err
 	}
@@ -1276,7 +1286,7 @@ func (db *DB) queryRecallEntriesHybrid(
 		for _, fused := range batch {
 			ids = append(ids, fused.Unit.Key)
 		}
-		current, err := db.listRecallEntriesByIDs(ctx, candidateQuery, ids)
+		current, err := source.ListRecallEntriesByIDs(ctx, candidateQuery, ids)
 		if err != nil {
 			return RecallPage{}, err
 		}
@@ -1306,7 +1316,7 @@ func recallResultRankedUnits(results []RecallResult) []RankedUnit {
 	return ranked
 }
 
-func (db *DB) listRecallEntriesByIDs(
+func (db *DB) ListRecallEntriesByIDs(
 	ctx context.Context, q RecallQuery, ids []string,
 ) ([]RecallEntry, error) {
 	if len(ids) == 0 {

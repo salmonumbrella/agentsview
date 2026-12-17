@@ -10,12 +10,17 @@ import (
 // replica generation (and one chunk table); Model and Dimension are recorded
 // for diagnostics and to size the vector column.
 type VectorGenerationInfo struct {
-	Fingerprint string
-	Model       string
-	Dimension   int
+	Fingerprint    string
+	Model          string
+	Dimension      int
+	CorpusRevision string // completed Recall index revision, empty until built
 	// Params is the generation's immutable input recipe; nil when the
 	// generation is unpublished or predates recipe publication.
 	Params map[string]string
+}
+
+func (g VectorGenerationInfo) IsRecall() bool {
+	return g.Params["doc_unit_scheme"] == "recall_entry_v2"
 }
 
 // VectorPushChunk is one embedded slice of a document. ChunkIndex is stable
@@ -47,6 +52,12 @@ type VectorPushDoc struct {
 // document and chunk reads on one SQLite snapshot.
 type VectorPushSource interface {
 	BeginExport(ctx context.Context, sessionIDs []string) (VectorExport, bool, error)
+}
+
+// RecallVectorPushSource is optional on a message source. A nil export with
+// a generation identifies an incomplete build that must block hub queries.
+type RecallVectorPushSource interface {
+	BeginRecallExport(ctx context.Context) (VectorExport, VectorGenerationInfo, error)
 }
 
 // VectorExportPreparer is an optional VectorPushSource hook for sources that

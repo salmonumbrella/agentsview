@@ -39,10 +39,12 @@ var (
 
 // Replicas that serve semantic search over pushed embeddings.
 var (
-	_ storage.VectorSearchProvider = postgresstore.Backend{}
-	_ storage.VectorSearchStore    = (*postgresstore.Store)(nil)
-	_ storage.VectorSearchProvider = clickhousestore.Backend{}
-	_ storage.VectorSearchStore    = (*clickhousestore.Store)(nil)
+	_ storage.VectorSearchProvider       = postgresstore.Backend{}
+	_ storage.VectorSearchStore          = (*postgresstore.Store)(nil)
+	_ storage.RecallVectorSearchProvider = postgresstore.Backend{}
+	_ storage.RecallVectorSearchStore    = (*postgresstore.Store)(nil)
+	_ storage.VectorSearchProvider       = clickhousestore.Backend{}
+	_ storage.VectorSearchStore          = (*clickhousestore.Store)(nil)
 )
 
 // The archive supplies push watermarks to replicas.

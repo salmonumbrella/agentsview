@@ -37,6 +37,7 @@ type ExportDoc struct {
 type ActiveExport struct {
 	Fingerprint, Model string
 	Dimension          int
+	CorpusRevision     string
 }
 
 // ErrExportNotReady marks a snapshot that contains a rebuild marker or
@@ -57,6 +58,13 @@ type Export struct {
 	gen  ActiveExport
 }
 
+// CorpusFingerprint identifies the extraction corpus used by the last
+// Recall mirror refresh, even while the first build is still filling.
+func (ix *Index) CorpusFingerprint(ctx context.Context) (string, error) {
+	value, _, err := ix.metaGet(ctx, corpusFingerprintMetaKey)
+	return value, err
+}
+
 // BeginExport opens one snapshot for the requested scope. The rebuild marker
 // is read before the snapshot opens; a rebuild that starts afterwards
 // invalidates stamps, which the in-snapshot coverage check then reports as
@@ -72,6 +80,14 @@ func (ix *Index) BeginExport(ctx context.Context, scope []string) (*Export, bool
 	}
 	if found && value == gen.Fingerprint {
 		return nil, false, fmt.Errorf("%w: active generation %q is being rebuilt in place", ErrExportNotReady, gen.Fingerprint)
+	}
+	// Build records completion after the vectors. Reading before Snapshot
+	// can understate coverage, but can never credit a later build.
+	if ix.spec.Name == RecallIndexSpec().Name {
+		gen.CorpusRevision, _, err = ix.metaGet(ctx, completedCorpusRevisionMetaKey+gen.Fingerprint)
+		if err != nil {
+			return nil, false, fmt.Errorf("reading completed corpus revision: %w", err)
+		}
 	}
 	snap, err := ix.readStore.Snapshot(ctx, gen.Fingerprint)
 	if err != nil {

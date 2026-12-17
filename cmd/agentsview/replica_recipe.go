@@ -8,6 +8,7 @@ import (
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/storage"
+	"go.kenn.io/agentsview/internal/vector"
 )
 
 // adoptReplicaVectorConfig returns cfg with the single embedding recipe
@@ -30,9 +31,21 @@ func adoptReplicaVectorConfig(
 	if err != nil {
 		return cfg, fmt.Errorf("reading published embedding recipes: %w", err)
 	}
+	// A Recall-only hub can adopt its embedding model. Once message
+	// recipes exist, keep their selection independent of Recall corpora.
 	var recipes []config.VectorEmbeddingsConfig
+	recall := make(map[string]config.VectorEmbeddingsConfig)
 	for _, gen := range gens {
 		if recipe, ok := decodeReplicaRecipe(gen); ok {
+			if gen.IsRecall() {
+				recall[vectorGeneration(recipe).Fingerprint()] = recipe
+			} else {
+				recipes = append(recipes, recipe)
+			}
+		}
+	}
+	if len(recipes) == 0 {
+		for _, recipe := range recall {
 			recipes = append(recipes, recipe)
 		}
 	}
@@ -82,6 +95,13 @@ func decodeReplicaRecipe(gen storage.VectorGenerationInfo) (config.VectorEmbeddi
 		RequestDimensions: gen.Params["request_dimensions"] == "true",
 	}
 	rebuilt := vectorGeneration(c)
+	if gen.IsRecall() {
+		corpus := gen.Params[vector.CorpusFingerprintParam]
+		if corpus == "" {
+			return config.VectorEmbeddingsConfig{}, false
+		}
+		rebuilt = recallVectorGeneration(c, corpus)
+	}
 	if rebuilt.Fingerprint() != gen.Fingerprint || !maps.Equal(rebuilt.Params, gen.Params) {
 		return config.VectorEmbeddingsConfig{}, false
 	}

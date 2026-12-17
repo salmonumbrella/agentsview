@@ -46,3 +46,13 @@ type VectorSearchProvider interface {
 		maxInputChars int, encode VectorQueryEncoder,
 	) (db.VectorSearcher, string, error)
 }
+
+// RecallVectorSearchProvider serves pushed Recall generations on an ordinary replica.
+type RecallVectorSearchProvider interface {
+	OpenRecallVectorSearcher(ctx context.Context, store ReplicaStore, gen VectorGenerationInfo, maxLag int, encode VectorQueryEncoder) (db.RecallVectorSearcher, string, error)
+}
+
+type RecallVectorSearchStore interface {
+	SetRecallVectorSearcher(db.RecallVectorSearcher)
+	SetRecallSemanticUnavailableReason(string)
+}

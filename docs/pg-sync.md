@@ -80,7 +80,10 @@ their evidence snippets, and review decisions for sessions the workstation owns
 on the hub. Entries whose sessions never reached the hub stay local. If an
 entry ID already belongs to another workstation, the push reports that ID and
 rolls back the affected session's Recall changes. A usage-only push removes
-the workstation's Recall entries and evidence from the hub.
+the workstation's Recall entries, evidence, and vectors from the hub.
+With vector pushes enabled, the hub also receives the active Recall index.
+The hub checks [each workstation's revision lag](/docs/recall/#read-from-a-postgresql-hub)
+before serving vector or hybrid Recall queries.
 Publishers from before PostgreSQL Recall support do not remove these rows on a
 usage-only push. Upgrade every publisher before relying on that removal; its
 next usage-only push clears the remaining rows it owns.
@@ -500,8 +503,8 @@ while a daemon owns the archive; run `agentsview daemon stop` first to build
 here. Watch mode builds in the background after each sync that commits changes
 with a 30-second debounce, and honors `[vector.embed] backstop_interval` to
 reconcile older imports. With `[vector.embed] recall = true`, it also keeps the
-local Recall embeddings current. Only session vectors reach PostgreSQL on the
-next interval push. Until the recipe's own generation is built, the watcher
+local Recall embeddings current. The next interval push copies both active
+indexes to PostgreSQL. Until the recipe's own generation is built, the watcher
 pushes no vectors, even if an older generation is still active locally. While
 another process holds `vectors.write.lock`, such as a direct
 `agentsview index embeddings build`, the watcher keeps pushing sessions, logs

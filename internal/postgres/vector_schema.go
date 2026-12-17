@@ -231,18 +231,26 @@ func vectorExtensionSchema(ctx context.Context, pg pgProjectIdentityExecer) (str
 func ensureVectorChunkTable(
 	ctx context.Context, pg pgProjectIdentityExecer, genID int64, dimension int,
 ) error {
+	return createVectorChunkTable(ctx, pg, genID, dimension, false)
+}
+
+func createVectorChunkTable(ctx context.Context, pg pgProjectIdentityExecer, genID int64, dimension int, recall bool) error {
 	extSchema, err := vectorExtensionSchema(ctx, pg)
 	if err != nil {
 		return err
 	}
 	table := vectorChunkTable(genID)
+	ref := ""
+	if recall {
+		ref = " REFERENCES recall_vector_documents(doc_key) ON DELETE CASCADE"
+	}
 	if _, err := pg.ExecContext(ctx, fmt.Sprintf(`
 CREATE TABLE IF NOT EXISTS %s (
-    doc_key     TEXT NOT NULL,
+    doc_key     TEXT NOT NULL%s,
     chunk_index INTEGER NOT NULL,
     embedding   %s.halfvec(%d) NOT NULL,
     PRIMARY KEY (doc_key, chunk_index)
-)`, table, extSchema, dimension)); err != nil {
+)`, table, ref, extSchema, dimension)); err != nil {
 		return fmt.Errorf("creating %s: %w", table, err)
 	}
 	if _, err := pg.ExecContext(ctx, fmt.Sprintf(

@@ -47,7 +47,7 @@ func replicaVectorUnavailableReason(
 // config the query encoder cannot be built from; the caller decides whether
 // that is fatal.
 //
-// No per-query staleness gate is needed: a pushed generation is keyed by its
+// Message search needs no per-query staleness gate: a pushed generation is keyed by its
 // immutable fingerprint, so a startup match cannot go stale while the process
 // runs. Changing the local embeddings config changes the fingerprint, which
 // requires restarting the serve (or re-running the CLI command), and that
@@ -60,16 +60,23 @@ func wireReplicaVectorSearch(
 	if !ok {
 		return nil
 	}
+	recallStore, _ := store.(storage.RecallVectorSearchStore)
+	setUnavailable := func(reason string) {
+		vectorStore.SetSemanticUnavailableReason(reason)
+		if recallStore != nil {
+			recallStore.SetRecallSemanticUnavailableReason(reason)
+		}
+	}
 	_, hosted := store.(*postgres.HostedStore)
 	hostedHint := "configure [vector] and [vector.embeddings] for the hosted target, then run 'agentsview replica pg hosted-provision provision' with the owner target"
 	provider, ok := backend.(storage.VectorSearchProvider)
 	if !ok {
-		vectorStore.SetSemanticUnavailableReason(fmt.Sprintf(
+		setUnavailable(fmt.Sprintf(
 			"semantic search is not supported by the %s backend", backend.DisplayName()))
 		return nil
 	}
 	if appCfg.ArchiveContent.UsageOnly() {
-		vectorStore.SetSemanticUnavailableReason(
+		setUnavailable(
 			"vector search is unavailable for usage-only archives")
 		return nil
 	}
@@ -81,7 +88,7 @@ func wireReplicaVectorSearch(
 				reason, _, _ = strings.Cut(reason, ";")
 				reason += "; " + hostedHint
 			}
-			vectorStore.SetSemanticUnavailableReason(reason)
+			setUnavailable(reason)
 			log.Printf("%s: %s", label, reason)
 			return nil
 		}
@@ -89,10 +96,10 @@ func wireReplicaVectorSearch(
 	}
 	if !appCfg.Vector.Enabled {
 		if hosted {
-			vectorStore.SetSemanticUnavailableReason("semantic search: " + hostedHint)
+			setUnavailable("semantic search: " + hostedHint)
 			return nil
 		}
-		vectorStore.SetSemanticUnavailableReason(fmt.Sprintf(
+		setUnavailable(fmt.Sprintf(
 			"semantic search: %s requires [vector] enabled with a matching "+
 				"[vector.embeddings] config and a generation pushed by "+
 				"'agentsview replica %s push'", backend.DisplayName(), backend.Name()))
@@ -106,6 +113,16 @@ func wireReplicaVectorSearch(
 	encode := enc.Encode
 	encodeQuery := func(ctx context.Context, text string) ([]float32, error) {
 		return kitvec.EncodeOne(ctx, encode, text)
+	}
+	if recallProvider, ok := backend.(storage.RecallVectorSearchProvider); ok && recallStore != nil {
+		gens, err := provider.VectorGenerations(ctx, store)
+		if err == nil {
+			err = wireReplicaRecallVectorSearch(ctx, appCfg.Vector, store, recallStore, recallProvider, gens, encodeQuery)
+		}
+		if err != nil {
+			log.Printf("%s: wiring Recall semantic search: %v", label, err)
+			recallStore.SetRecallSemanticUnavailableReason("could not open the Recall index on this hub")
+		}
 	}
 	info := storage.VectorGenerationInfo{Fingerprint: gen.Fingerprint(), Model: gen.Model}
 	searcher, unavailable, err := provider.OpenVectorSearcher(
@@ -133,6 +150,41 @@ func wireReplicaVectorSearch(
 	vectorStore.SetVectorSearcher(searcher)
 	log.Printf("%s: semantic search enabled (fingerprint %s, model %s)",
 		label, info.Fingerprint, gen.Model)
+	return nil
+}
+
+func wireReplicaRecallVectorSearch(ctx context.Context, cfg config.VectorConfig, store storage.ReplicaStore,
+	recallStore storage.RecallVectorSearchStore, provider storage.RecallVectorSearchProvider,
+	gens []storage.VectorGenerationInfo, encode storage.VectorQueryEncoder) error {
+	var matches []storage.VectorGenerationInfo
+	var present []string
+	want := vectorGeneration(cfg.Embeddings).Fingerprint()
+	for _, g := range gens {
+		if !g.IsRecall() {
+			continue
+		}
+		present = append(present, g.Fingerprint)
+		if recipe, ok := decodeReplicaRecipe(g); ok && vectorGeneration(recipe).Fingerprint() == want {
+			matches = append(matches, g)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		reason := "no matching Recall generation, push a built Recall index from a workstation"
+		if len(present) > 0 {
+			reason += " (present: " + strings.Join(present, ", ") + ")"
+		}
+		recallStore.SetRecallSemanticUnavailableReason(reason)
+	case 1:
+		searcher, reason, err := provider.OpenRecallVectorSearcher(ctx, store, matches[0], cfg.RecallMaxRevisionLag, encode)
+		if err != nil {
+			return err
+		}
+		recallStore.SetRecallSemanticUnavailableReason(reason)
+		recallStore.SetRecallVectorSearcher(searcher)
+	default:
+		recallStore.SetRecallSemanticUnavailableReason(fmt.Sprintf("%d compatible Recall generations, remove obsolete ones with 'agentsview replica pg vectors drop <id>'", len(matches)))
+	}
 	return nil
 }
 

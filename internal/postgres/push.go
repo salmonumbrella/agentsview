@@ -879,7 +879,7 @@ func (s *Sync) pushWithOptions(
 				}
 			}
 		}
-		if err := s.pushRecall(ctx, full, nil); err != nil {
+		if result.RecallVectors, err = s.pushRecallWithVectors(ctx, full, opts.FullVectors, nil); err != nil {
 			return result, err
 		}
 		result.Vectors, err = s.runVectorPushPhase(
@@ -1069,7 +1069,7 @@ func (s *Sync) pushWithOptions(
 			result.Errors,
 		)
 	}
-	if err := s.pushRecall(ctx, full, failedSessions); err != nil {
+	if result.RecallVectors, err = s.pushRecallWithVectors(ctx, full, opts.FullVectors, failedSessions); err != nil {
 		return result, err
 	}
 	result.Vectors, err = s.runVectorPushPhase(
