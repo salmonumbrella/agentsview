@@ -358,6 +358,7 @@ syncing while idle, set `sync_idle_after` to `"0"` and restart the server.
 | `[insights]`                        | Optional generated-insights endpoint and model, plus `default_agent`, the agent CLI new reports start with; local loopback HTTP is allowed, remote plaintext requires `allow_http = true`, and endpoint failures do not retry through a CLI — see [Recall](/docs/recall/#current-surface)                                                                                                                                                                                        |
 | `[friction]`                        | Opt-in Friction Log review; set `enabled = true` to review changed sessions in the background after each sync — see [Friction Log](#friction-log)                                                                                                                                                                                                                                                                                                                                |
 | `[kata]`                            | Optional Kata issue-tracker connection; off by default; HTTPS needs `token_env` or `token_file` — see [Kata](/docs/kata/)                                         |
+| `remote_collection_sources`         | Local `agent` and `dir` pairs available to remote collectors. Omit to keep the default selection or set to `[]` to deny all pulls. See [Limit remote collection](/docs/remote-access/#limit-remote-collection). |
 | `[[remote_hosts]]`                  | Remote machines synced by a bare `agentsview source sync` — see [CLI Reference](/docs/commands/#agentsview-sync)                                                                                                                                                                                                                                                                                                                                                                 |
 | `[agents.claude-ai]`                | Organizations Claude.ai Sync imports — see [Choose which organizations Sync imports](/docs/chat-import/#choose-which-organizations-sync-imports) |
 | `[agents.chatgpt]`                  | ChatGPT Projects and regular chat lists that ChatGPT Sync reads — see [Sync ChatGPT chats](/docs/chat-import/#sync-chatgpt-chats) |
@@ -646,6 +647,11 @@ keep their existing target selection. `export` and `token-use` read the local
 archive and print a notice to stderr when a remote is configured.
 
 ## Remote Hosts
+
+On the workstation that stores the sessions, set the top-level
+`remote_collection_sources` list to [limit remote collection](/docs/remote-access/#limit-remote-collection).
+Each pair must match a local `[[session_sources]]` entry. The workstation
+can still index all its configured sources.
 
 Add `[[remote_hosts]]` entries when you want a bare `agentsview source sync` to
 pull raw session files from other machines. Set `transport` to `"http"` (the

@@ -553,6 +553,9 @@ func (hs RemoteSync) prepare(
 	if err != nil {
 		return nil, err
 	}
+	if err := newMirrorRefresh(mirrorRoot).recover(); err != nil {
+		return nil, fmt.Errorf("recover mirror refresh: %w", err)
+	}
 	// Fetch origin metadata under the mirror lock and before reading the
 	// manifest so concurrent syncs serialize cursor reads and every snapshot at
 	// or before this revision corresponds to transcripts already on the
@@ -1019,8 +1022,21 @@ func (hs RemoteSync) prepareMirror(
 			FullImportReason: FullImportJournalRecovery, InvalidateAll: true,
 			ForceFullParseAll: true,
 		}
-		if replaceErr := prepared.replaceJournal(journalPath, journal); replaceErr != nil {
-			return nil, fmt.Errorf("persist mirror journal recovery marker: %w", replaceErr)
+	}
+	// With private exclusions the collector cannot know which missing
+	// scopes were revoked. Only replay files still explicitly advertised.
+	restricted := prepared.targets.collectionRestricted()
+	if restricted {
+		for agent, dirs := range journal.FileScopedDirs {
+			kept := slices.DeleteFunc(dirs, func(dir string) bool { return !slices.Contains(targets.fileScoped.Dirs[agent], dir) })
+			if len(kept) == 0 {
+				delete(journal.FileScopedDirs, agent)
+			} else {
+				journal.FileScopedDirs[agent] = kept
+			}
+		}
+		if len(journal.FileScopedDirs) == 0 {
+			journal.FileScopedDirs = nil
 		}
 	}
 	pendingFileScopedDirs := journal.FileScopedDirs
@@ -1041,6 +1057,9 @@ func (hs RemoteSync) prepareMirror(
 		if _, exact := fileScopedPaths[relativePath]; exact {
 			return true, nil
 		}
+		if restricted {
+			return false, nil
+		}
 		localPath, pathErr := safeLocalArchivePath(mirrorRoot, relativePath)
 		if pathErr != nil {
 			return false, pathErr
@@ -1056,7 +1075,7 @@ func (hs RemoteSync) prepareMirror(
 	// process. Full journals cannot retain path entries, so their host-wide flag
 	// selects replay while the saved provider roots protect and classify the
 	// sanitized snapshot if the current target response changed.
-	deferFileScopedRefresh := journal.FullImport && !journal.InvalidateAll
+	deferFileScopedRefresh := journal.FullImport && !journal.InvalidateAll && (!restricted || pendingFileScopedDirs != nil)
 	if !deferFileScopedRefresh {
 		for _, entry := range journal.Entries {
 			fileScoped, classifyErr := fileScopedChange(entry.Path)
@@ -1270,46 +1289,54 @@ func (hs RemoteSync) prepareMirror(
 	if !mutatesMirror && !hasPending && !pendingTitles {
 		return nil, nil
 	}
-	if err := prepared.replaceJournal(journalPath, journal); err != nil {
+	if mutatesMirror {
+		refresh := newMirrorRefresh(mirrorRoot)
+		err = refresh.apply(ctx, prepared, journal, func() error {
+			// Deletions precede extraction so remote file/directory type changes cannot
+			// wedge the mirror. File-scoped content is absent from the manifest and is
+			// re-populated by its separate full archive below.
+			if large {
+				if err := hs.applyLargeMirrorChange(
+					ctx, targets.dirScoped, delta, refresh,
+				); err != nil {
+					return err
+				}
+			} else {
+				if err := refresh.deleteFiles(deletions); err != nil {
+					return err
+				}
+				if err := RemoveMirrorTypeConflicts(refresh.next, fetch); err != nil {
+					return err
+				}
+				if len(fetch) > 0 {
+					full := len(fetch) == delta.Total
+					err := hs.downloadIntoMirror(
+						ctx, targets.dirScoped, fetch, full, refresh.next,
+					)
+					if err != nil && !full && isRemoteRefusal(err) {
+						err = hs.downloadIntoMirror(
+							ctx, targets.dirScoped, fetch, true, refresh.next,
+						)
+					}
+					if err != nil {
+						return err
+					}
+				}
+			}
+			if refreshFileScoped {
+				if err := hs.downloadIntoMirror(
+					ctx, targets.fileScoped, nil, true, refresh.next,
+				); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else if err := prepared.replaceJournal(journalPath, journal); err != nil {
 		return nil, fmt.Errorf("persist pending mirror changes: %w", err)
-	}
-	// Deletions precede extraction so remote file/directory type changes cannot
-	// wedge the mirror. File-scoped content is absent from the manifest and is
-	// re-populated by its separate full archive below.
-	if large {
-		if err := hs.applyLargeMirrorChange(
-			ctx, targets.dirScoped, delta, mirrorRoot,
-		); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := ApplyMirrorDeletions(mirrorRoot, deletions); err != nil {
-			return nil, err
-		}
-		if err := RemoveMirrorTypeConflicts(mirrorRoot, fetch); err != nil {
-			return nil, err
-		}
-		if len(fetch) > 0 {
-			full := len(fetch) == delta.Total
-			err := hs.downloadIntoMirror(
-				ctx, targets.dirScoped, fetch, full, mirrorRoot,
-			)
-			if err != nil && !full && isRemoteRefusal(err) {
-				err = hs.downloadIntoMirror(
-					ctx, targets.dirScoped, fetch, true, mirrorRoot,
-				)
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if refreshFileScoped {
-		if err := hs.downloadIntoMirror(
-			ctx, targets.fileScoped, nil, true, mirrorRoot,
-		); err != nil {
-			return nil, err
-		}
 	}
 	if journal.FullImport {
 		hs.reportProgressDetail(fmt.Sprintf(

@@ -133,7 +133,7 @@ func (s *Server) remoteSyncOriginMetadataHTTP(w http.ResponseWriter, r *http.Req
 		http.Error(w, "invalid origin metadata request", http.StatusBadRequest)
 		return
 	}
-	metadata, err := remotesync.ServeOriginMetadata(r.Context(), s.ingestionConfig(), localDB, req)
+	metadata, err := remotesync.ServeCollectorOriginMetadata(r.Context(), s.ingestionConfig(), localDB, req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

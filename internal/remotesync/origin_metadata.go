@@ -3,10 +3,12 @@ package remotesync
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/parser"
 	syncpkg "go.kenn.io/agentsview/internal/sync"
 )
 
@@ -25,6 +27,57 @@ type OriginMetadataResponse struct {
 	Revision   int64                            `json:"revision"`
 	Full       bool                             `json:"full,omitempty"`
 	Sessions   []db.RemoteOriginSessionIdentity `json:"sessions,omitempty"`
+}
+
+// ServeCollectorOriginMetadata scopes HTTP and SSH responses to the same
+// sources as the archive. Local identity exports still use ServeOriginMetadata.
+func ServeCollectorOriginMetadata(
+	ctx context.Context, cfg config.Config, database *db.DB, req OriginMetadataRequest,
+) (OriginMetadataResponse, error) {
+	resp, err := ServeOriginMetadata(ctx, cfg, database, req)
+	if err != nil || cfg.RemoteCollection == nil || len(resp.Sessions) == 0 {
+		return resp, err
+	}
+	targets, err := ResolveTargets(ctx, cfg)
+	if err != nil {
+		return OriginMetadataResponse{}, err
+	}
+	excluded := newForbiddenRootMatcher(targets.excludedRoots())
+	// Curated providers and Aider can have one target per session. Match
+	// these exactly instead of scanning the whole file list for each row.
+	files := make(map[string]bool)
+	var roots []string
+	for agent, dirs := range targets.Dirs {
+		switch {
+		case targets.isFileScoped(agent):
+			for _, file := range targets.Files[agent] {
+				files[filepath.Clean(file)] = true
+			}
+		case agent == parser.AgentAider:
+			for _, file := range dirs {
+				files[filepath.Clean(file)] = true
+			}
+		default:
+			roots = append(roots, dirs...)
+		}
+	}
+	for _, file := range targets.AllExtraFiles() {
+		files[filepath.Clean(file)] = true
+	}
+	resp.Sessions = slices.DeleteFunc(resp.Sessions, func(session db.RemoteOriginSessionIdentity) bool {
+		path := session.FilePath
+		if container, _, ok := parser.ParseVirtualSourcePath(path); ok {
+			path = container
+		}
+		if path == "" || (!files[filepath.Clean(path)] && !slices.ContainsFunc(roots, func(root string) bool {
+			return within(root, path)
+		})) {
+			return true
+		}
+		// A literal '#' can also be part of an excluded directory name.
+		return excluded.within(path) || (path != session.FilePath && excluded.within(session.FilePath))
+	})
+	return resp, nil
 }
 
 // ServeOriginMetadata returns originating-machine session identity snapshots

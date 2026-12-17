@@ -434,3 +434,55 @@ func TestZstdCheckedPassesStreamsThrough(t *testing.T) {
 		})
 	}
 }
+
+func TestSSHRemoteCollectionSources(t *testing.T) {
+	env := newSourceEnv(t)
+	installTestBinary(t, env.ssh.Home, env.build)
+	company := filepath.Join(env.ssh.Home, "company", "project-b", "work.jsonl")
+	writeSession(t, company, "company session")
+	configDir := filepath.Join(env.ssh.Home, ".agentsview")
+	require.NoError(t, os.MkdirAll(configDir, 0o700))
+	const sources = `
+[[session_sources]]
+agent = "claude"
+dir = "~/.claude/projects"
+
+[[session_sources]]
+agent = "claude"
+dir = "~/company"
+`
+	const personal = `remote_collection_sources = [{ agent = "claude", dir = "~/.claude/projects" }]`
+	configure := func(body string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(body), 0o600))
+	}
+	root := remotesync.MirrorDir(env.dataDir, sourceTestHost)
+	work := remotesync.RemappedDir(root, company)
+	home := remotesync.RemappedDir(root, env.sessionPath)
+	configure(sources)
+	_, err := env.run(t, env.source())
+	require.NoError(t, err)
+	require.FileExists(t, work)
+	require.FileExists(t, home)
+
+	configure(personal + sources)
+	_, err = env.run(t, env.source())
+	require.NoError(t, err)
+	assert.NoFileExists(t, work)
+	before, err := os.ReadFile(home)
+	require.NoError(t, err)
+
+	configure(personal)
+	_, err = env.run(t, env.source())
+	require.ErrorContains(t, err, "remote_collection_sources")
+	after, err := os.ReadFile(home)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	assert.NoFileExists(t, work)
+
+	configure("remote_collection_sources = []" + sources)
+	_, err = env.run(t, env.source())
+	require.NoError(t, err)
+	assert.NoFileExists(t, home)
+	assert.NoFileExists(t, work)
+}

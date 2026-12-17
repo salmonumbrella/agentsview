@@ -69,7 +69,7 @@ func extractTarStream(
 				continue
 			}
 		}
-		selfLink, err := extractEntry(tr, dst, hdr)
+		selfLink, err := extractEntry(ctx, tr, dst, hdr)
 		if err != nil {
 			return skipped, err
 		}
@@ -117,7 +117,7 @@ const tarEndMarkerSize = 1024
 // extractEntry writes a single tar entry under dst. It reports whether
 // the entry was a self-referential hardlink (skipped, no error).
 func extractEntry(
-	tr *tar.Reader, dst string, hdr *tar.Header,
+	ctx context.Context, tr *tar.Reader, dst string, hdr *tar.Header,
 ) (bool, error) {
 	target, err := safeJoin(dst, hdr.Name)
 	if err != nil {
@@ -128,7 +128,7 @@ func extractEntry(
 		return false, mkdirAll(target, hdr.Name)
 	case tar.TypeReg:
 		if offset, ok := hdr.PAXRecords[appendOffsetPAXKey]; ok {
-			return false, writeAppended(target, tr, hdr, offset)
+			return false, writeAppended(ctx, target, tr, hdr, offset)
 		}
 		return false, writeRegular(target, tr, hdr)
 	case tar.TypeSymlink:
@@ -186,8 +186,15 @@ func writeRegular(
 	if e := mkdirAll(filepath.Dir(target), hdr.Name); e != nil {
 		return e
 	}
+	// A staged file can be a hard link to the live mirror. Detach it
+	// before writing, including on full-archive retries and duplicate entries.
+	if info, err := os.Lstat(target); err == nil && info.Mode().IsRegular() {
+		if e := os.Remove(target); e != nil {
+			return fmt.Errorf("replace %q: %w", hdr.Name, e)
+		}
+	}
 	f, e := os.OpenFile(
-		target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, extractFilePerm,
+		target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, extractFilePerm,
 	)
 	if e != nil {
 		return fmt.Errorf("create %q: %w", hdr.Name, e)

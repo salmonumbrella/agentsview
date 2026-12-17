@@ -112,6 +112,18 @@ func TestRemoteSyncAppendsGrowingTranscripts(t *testing.T) {
 			_, err = sync.Run(t.Context())
 			require.NoError(t, err)
 
+			root := MirrorDir(sync.DataDir, sync.Host)
+			unchanged := RemappedDir(root, filepath.Join(remoteDir, "project-a", "other.jsonl"))
+			before, err := os.Stat(unchanged)
+			require.NoError(t, err)
+			// Probe the mirror filesystem itself. The copy fallback has no
+			// inode identity guarantee on volumes that cannot create links.
+			probe := root + ".link"
+			links := os.Link(unchanged, probe) == nil
+			if links {
+				require.NoError(t, os.Remove(probe))
+			}
+
 			second := tc.second(first)
 			require.NoError(t, os.WriteFile(session, []byte(second), 0o644))
 			later := time.Now().Add(time.Minute)
@@ -119,6 +131,11 @@ func TestRemoteSyncAppendsGrowingTranscripts(t *testing.T) {
 			_, err = sync.Run(t.Context())
 			require.NoError(t, err)
 
+			after, err := os.Stat(unchanged)
+			require.NoError(t, err)
+			if links {
+				assert.True(t, os.SameFile(before, after), "unchanged files keep their inode")
+			}
 			mirrored, err := os.ReadFile(remappedRemotePath(
 				MirrorDir(sync.DataDir, sync.Host), session,
 			))

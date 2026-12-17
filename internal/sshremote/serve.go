@@ -124,7 +124,7 @@ func serveOp(ctx context.Context, op Op, cfg config.Config, req serveRequest, ou
 		if req.OriginMetadata != nil {
 			metaReq = *req.OriginMetadata
 		}
-		metaResp, err := remotesync.ServeOriginMetadata(ctx, cfg, nil, metaReq)
+		metaResp, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, nil, metaReq)
 		if err != nil {
 			return err
 		}

@@ -531,3 +531,64 @@ func TestRemoteSyncOriginMetadataResendsWhenRemoteAddsDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://example.com/acme/sprockets.git", snaps["devbox~sess-second"].GitRemote)
 }
+
+func TestCollectorOriginMetadataScope(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	personal := filepath.Join(home, "personal")
+	company := filepath.Join(personal, "company")
+	aider := filepath.Join(home, "aider")
+	for _, dir := range []string{company, aider} {
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	history := filepath.Join(aider, parser.AiderHistoryFileName())
+	require.NoError(t, os.WriteFile(history, []byte("# aider\n"), 0o600))
+	database := dbtest.OpenTestDBAt(t, filepath.Join(home, "sessions.db"))
+	for id, path := range map[string]string{
+		"allowed":   filepath.Join(personal, "a.jsonl"),
+		"withheld":  filepath.Join(company, "b.jsonl"),
+		"missing":   "",
+		"aider:run": history + "#0",
+	} {
+		agent := "claude"
+		if id == "aider:run" {
+			agent = "aider"
+		}
+		require.NoError(t, database.UpsertSessionWithProjectIdentity(ctx, db.Session{
+			ID: id, FilePath: &path, Project: "widgets", Machine: "local", Agent: agent,
+		}, export.ProjectIdentityObservation{
+			SessionID: id, Project: "widgets", Machine: "local", RootPath: "/work/widgets",
+			GitRemote: "https://example.com/widgets.git", RemoteResolution: export.ProjectResolutionResolved,
+			ObservedAt: time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC),
+		}, "widgets"))
+	}
+	cfg := config.Config{
+		Host: "127.0.0.1", DataDir: home, AuthToken: "remote-token", RequireAuth: true,
+		AgentDirs: map[parser.AgentType][]string{
+			parser.AgentClaude: {personal, company}, parser.AgentAider: {aider},
+		},
+		RemoteCollection: map[parser.AgentType][]string{
+			parser.AgentClaude: {personal}, parser.AgentAider: {aider},
+		},
+	}
+	local, err := remotesync.ServeOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	require.Len(t, local.Sessions, 4)
+	ts := httptest.NewServer(server.New(cfg, database, nil).Handler())
+	t.Cleanup(ts.Close)
+	source := remotesync.HTTPSource{URL: ts.URL, Token: "remote-token"}
+	targets, err := source.Targets(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, targets.ForbiddenRoots)
+	remote, err := source.OriginMetadata(ctx, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	var ids []string
+	for _, session := range remote.Sessions {
+		ids = append(ids, session.SessionID)
+	}
+	assert.ElementsMatch(t, []string{"allowed", "aider:run"}, ids)
+	cfg.RemoteCollection = map[parser.AgentType][]string{}
+	none, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, none.Sessions)
+}

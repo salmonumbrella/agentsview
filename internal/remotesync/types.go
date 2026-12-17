@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -80,7 +81,10 @@ type TargetSet struct {
 	// CodexIndexFiles associates transcript roots with their home title indexes.
 	// The files are transported through ProviderExtraFiles.
 	CodexIndexFiles map[string][]string `json:"codex_index_files,omitempty"`
-	ForbiddenRoots  []string            `json:"forbidden_roots,omitempty"`
+	// An explicit empty list means the workstation enforces its own
+	// collection policy. Never serialize the private exclusion paths.
+	ForbiddenRoots []string `json:"forbidden_roots,omitzero"`
+	withheld       []string
 	// InstallationID is the serving archive's installation identity. The
 	// collector reports the host's sessions under it, so both archives name
 	// the same originating machine. Older remotes omit it.
@@ -88,6 +92,14 @@ type TargetSet struct {
 	// OriginMetadataSupported reports that the remote supports serving
 	// originating-machine session project identity snapshots.
 	OriginMetadataSupported bool `json:"origin_metadata_supported,omitempty"`
+}
+
+func (t TargetSet) excludedRoots() []string {
+	return slices.Concat(t.ForbiddenRoots, t.withheld)
+}
+
+func (t TargetSet) collectionRestricted() bool {
+	return t.ForbiddenRoots != nil && len(t.ForbiddenRoots) == 0
 }
 
 // AllExtraFiles returns shared and provider-owned curated files without
@@ -186,8 +198,9 @@ func (t TargetSet) IsEmpty() bool {
 // syncs incrementally via the mirror delta; the sanitized half is
 // fetched as a separate small full archive every sync.
 func (t TargetSet) SplitFileScoped() (dirScoped, fileScoped TargetSet) {
-	dirScoped.ForbiddenRoots = append([]string(nil), t.ForbiddenRoots...)
-	fileScoped.ForbiddenRoots = append([]string(nil), t.ForbiddenRoots...)
+	dirScoped.withheld, fileScoped.withheld = t.withheld, t.withheld
+	dirScoped.ForbiddenRoots = slices.Clone(t.ForbiddenRoots)
+	fileScoped.ForbiddenRoots = slices.Clone(t.ForbiddenRoots)
 	for agent, dirs := range t.Dirs {
 		if t.isFileScoped(agent) &&
 			!verbatimFileScopedAgent(agent) && !snapshotFileScopedAgent(agent) {
@@ -237,7 +250,7 @@ func (t TargetSet) SplitFileScoped() (dirScoped, fileScoped TargetSet) {
 // never delta-streamed. WriteArchiveFiles uses these roots while
 // retaining the TargetSet's agent ownership information.
 func (t TargetSet) DeltaAllowedRoots() []string {
-	forbidden := newForbiddenRootMatcher(t.ForbiddenRoots)
+	forbidden := newForbiddenRootMatcher(t.excludedRoots())
 	roots := make([]string, 0, len(t.Dirs)+len(t.Files)+len(t.AllExtraFiles()))
 	for agent, dirs := range t.Dirs {
 		if parser.RemoteSyncExcludedAgent(agent) {
