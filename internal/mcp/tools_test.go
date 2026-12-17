@@ -22,6 +22,7 @@ import (
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/secrets"
 	"go.kenn.io/agentsview/internal/server"
 	"go.kenn.io/agentsview/internal/service"
 	"go.kenn.io/agentsview/internal/servicehttp"
@@ -635,6 +636,32 @@ func TestGetSessionOverview(t *testing.T) {
 	// The very last message is surfaced.
 	assert.Equal(t, "closed", out.LastMessages[len(out.LastMessages)-1].Content)
 	assert.Equal(t, closed.Timestamp, out.LastMessageAt)
+}
+
+func TestGetSessionOverviewDigest(t *testing.T) {
+	ctx := t.Context()
+	ts, d := newTestToolset(t)
+	dbtest.SeedSession(t, d, "release", "proj", func(s *db.Session) {
+		s.UserMessageCount = 2
+		s.MessageCount = 2
+		ended := "2025-01-01T00:00:00Z"
+		s.EndedAt = &ended
+	})
+	require.NoError(t, d.InsertMessages(ctx, []db.Message{
+		dbtest.UserMsg("release", 0, "Build it."), dbtest.UserMsg("release", 1, "Save it."),
+	}))
+	require.NoError(t, d.ReplaceSessionSecretFindings(ctx, "release", nil, 0, secrets.RulesVersion()))
+	s, err := d.GetSessionFull(ctx, "release")
+	require.NoError(t, err)
+	require.NotNil(t, s)
+	require.NoError(t, d.StoreSessionDigest(ctx, s, 1, "model", "Build saved."))
+	_, out, err := ts.sessionOverview(ctx, nil, sessionOverviewIn{SessionID: "release"})
+	require.NoError(t, err)
+	require.NotNil(t, out.Digest)
+	assert.Equal(t, "Build saved.", out.Digest.Body)
+	assert.Equal(t, 1, out.Digest.CoversThroughOrdinal)
+	assert.Equal(t, "model", out.Digest.Source)
+	t.Logf("get_session_overview digest: %+v", out.Digest)
 }
 
 func TestGetSessionOverview_NotFound(t *testing.T) {

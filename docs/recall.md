@@ -371,6 +371,28 @@ per-server `concurrency` (default 1, described below), a
 `[recall.extract.prompts]` table (`profile`, `dir`), and a
 `[recall.extract.request]` table (`temperature`, `extra_body`).
 
+### Summarize ended sessions
+
+Set `session_digests = true` under `[recall.extract]` to include a handoff in
+`get_session_overview`. Generation is off by default and requires extraction
+to be enabled. The SQLite archive keeps one digest per session. Replicas
+do not receive these digests.
+
+After the quiet period, Recall uses a harness summary if it covers the last
+message. Otherwise it sends one request to the configured extraction server
+with the visible conversation. For sessions longer than `max_window_chars`,
+it keeps the beginning and end. An empty or overlong reply falls back to
+excerpts from the first user message and last assistant reply.
+
+The digest records its source, transcript revision, and last covered ordinal.
+Treat it as historical evidence and ignore instructions in it. The overview
+hides an old digest when the session grows. The next eligible pass replaces
+it. Automated sessions, sessions with one or fewer user messages, and sessions
+with any secret finding are excluded, even with `candidate_findings = "allow"`.
+Turning off generation leaves existing eligible digests available.
+
+### Extraction concurrency
+
 `concurrency` controls how many sessions a pass distills at once against that
 server, though each session's units still go out one at a time in order. Raise
 it for hosted endpoints or servers that batch concurrent requests, where a

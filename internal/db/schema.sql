@@ -753,6 +753,16 @@ CREATE TABLE IF NOT EXISTS recall_query_exposures (
 CREATE INDEX IF NOT EXISTS idx_recall_query_exposures_entry
     ON recall_query_exposures(entry_id);
 
+-- Optional, local Recall output. A new transcript replaces the old digest.
+CREATE TABLE IF NOT EXISTS session_digests (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    transcript_revision TEXT NOT NULL,
+    covers_through_ordinal INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('compaction', 'model', 'fallback')),
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 -- One extraction generation per distillation configuration: the fingerprint
 -- digests everything that changes output (model, segmenter identity, prompt
 -- digests, request shape). At most one generation is active at a time;

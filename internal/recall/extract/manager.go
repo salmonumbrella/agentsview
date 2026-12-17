@@ -40,11 +40,12 @@ var ErrPassRunning = errors.New("recall extraction pass is running")
 // parts (Identity, Segmenter, Prompts, Client.Request) are fingerprinted at
 // construction, so a Manager is bound to exactly one generation.
 type ManagerConfig struct {
-	DB        *db.DB
-	Client    *Client
-	Segmenter TurnsV1
-	Prompts   map[PromptRole]string
-	Identity  ModelIdentity
+	SessionDigests bool
+	DB             *db.DB
+	Client         *Client
+	Segmenter      TurnsV1
+	Prompts        map[PromptRole]string
+	Identity       ModelIdentity
 	// QuietPeriod excludes sessions that ended too recently from scans, so
 	// a session that resumes shortly after ending is not extracted mid-way.
 	QuietPeriod time.Duration
@@ -493,6 +494,7 @@ func (m *Manager) passSessions(
 		FailedRetryCutoff: now.Add(-m.cfg.FailureBackoff),
 		ScanVersions:      []string{secrets.RulesVersion()},
 		IncludeDone:       opts.Full,
+		MissingDigests:    m.cfg.SessionDigests,
 		ChangedSince:      m.watermark,
 		Limit:             opts.Limit,
 	}
@@ -902,6 +904,11 @@ func (m *Manager) extractSession(
 			},
 		)
 		if err != nil {
+			return outcome, err
+		}
+	}
+	if m.cfg.SessionDigests && session.UserMessageCount > 1 && m.settledPastQuietPeriod(sessionID, session) == nil {
+		if err := m.digestSession(ctx, session, rows, messages); err != nil {
 			return outcome, err
 		}
 	}

@@ -33,8 +33,9 @@ type RecallConfig struct {
 // transport only and deliberately outside that identity — moving the same
 // deployment to a new address must not orphan the corpus.
 type RecallExtractConfig struct {
-	Enabled bool   `toml:"enabled" json:"enabled"`
-	Model   string `toml:"model" json:"model"`
+	SessionDigests bool   `toml:"session_digests" json:"session_digests,omitempty"`
+	Enabled        bool   `toml:"enabled" json:"enabled"`
+	Model          string `toml:"model" json:"model"`
 	// Deployment labels which serving instance of Model produced the
 	// corpus, for setups where two deployments serve different weights
 	// under one model name. Optional.

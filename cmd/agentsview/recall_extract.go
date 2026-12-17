@@ -119,6 +119,7 @@ func buildExtractManager(
 	database.SetExtractProjectFilter(cfg.Projects, cfg.ExcludeProjects)
 	return extract.NewManager(extract.ManagerConfig{
 		DB:             database,
+		SessionDigests: cfg.Enabled && cfg.SessionDigests,
 		Client:         dist.Client,
 		Segmenter:      dist.Segmenter,
 		Prompts:        dist.Prompts,

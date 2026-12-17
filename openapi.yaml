@@ -3335,6 +3335,27 @@ components:
       required:
         - commits
       type: object
+    DbSessionDigest:
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+        covers_through_ordinal:
+          format: int64
+          type: integer
+        created_at:
+          type: string
+        source:
+          type: string
+        transcript_revision:
+          type: string
+      required:
+        - transcript_revision
+        - covers_through_ordinal
+        - source
+        - body
+        - created_at
+      type: object
     DbSessionExclusionCounts:
       additionalProperties: false
       properties:
@@ -8353,6 +8374,8 @@ components:
           type: string
         deleted_at:
           type: string
+        digest:
+          $ref: "#/components/schemas/DbSessionDigest"
         display_name:
           type: string
         edit_churn_count:

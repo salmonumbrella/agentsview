@@ -32929,6 +32929,18 @@ type DBSession = db.Session
 
 type DBSessionCommitList = db.SessionCommitList
 
+type DBSessionDigest struct {
+	Body                 string `json:"body" validate:"required"`
+	CoversThroughOrdinal int64  `json:"covers_through_ordinal"`
+	CreatedAt            string `json:"created_at" validate:"required"`
+	Source               string `json:"source" validate:"required"`
+	TranscriptRevision   string `json:"transcript_revision" validate:"required"`
+}
+
+func (d DBSessionDigest) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(d))
+}
+
 type DBSessionExclusionCounts = db.SessionExclusionCounts
 
 type DBSessionExternalParent = db.SessionExternalParent

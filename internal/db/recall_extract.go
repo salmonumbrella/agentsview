@@ -1219,6 +1219,7 @@ type ExtractCandidateQuery struct {
 	FailedRetryCutoff time.Time
 	ScanVersions      []string
 	IncludeDone       bool
+	MissingDigests    bool
 	// ChangedSince restricts *discovery* — sessions with no progress row
 	// under this generation yet — to those written at or after it, so a
 	// steady-state scan pass touches only recent writes instead of the whole
@@ -1400,6 +1401,29 @@ func extractCandidateSQL(q ExtractCandidateQuery) (string, []any, error) {
 		q.FailedRetryCutoff.UTC().Format(extractTimeLayout),
 	)
 	args = append(args, eligibleArgs...)
+	if q.MissingDigests {
+		// A switch-on must also find sessions whose extraction already finished.
+		// On subsequent passes only inspect sessions written since discovery.
+		digestEligible, digestArgs := extractEligibleSessionPredicate(
+			q.ScanVersions, q.QuietCutoff, false, q.projects, projectColumn)
+		sb.WriteString(`
+        UNION
+        SELECT s.id, s.ended_at FROM sessions s
+        CROSS JOIN recall_extract_progress p ON p.session_id = s.id
+            AND p.generation_fingerprint = ?
+        WHERE p.state = ? AND +s.user_message_count > 1
+            AND NOT EXISTS (
+                SELECT 1 FROM session_digests d
+                WHERE d.session_id = s.id AND d.transcript_revision = s.transcript_revision
+            )
+            AND ` + digestEligible)
+		args = append(args, q.Fingerprint, ExtractProgressDone)
+		args = append(args, digestArgs...)
+		if !q.ChangedSince.IsZero() {
+			sb.WriteString(" AND s.local_modified_at >= ?")
+			args = append(args, q.ChangedSince.UTC().Format(extractTimeLayout))
+		}
+	}
 	if q.IncludeDone {
 		// Done revisits drive from the sessions side so the planner can
 		// bound them with idx_sessions_local_modified; walking done progress
@@ -1876,6 +1900,9 @@ func (db *DB) ReconcileIneligibleExtractSessions(
 		ineligible += ` AND s.local_modified_at >= ?`
 		bound = append(bound, changedSince.UTC().Format(extractTimeLayout))
 	}
+	if err := db.reconcileSessionDigests(ctx, tx, changedSince); err != nil {
+		return 0, 0, err
+	}
 	rows, entries, err := retractExtractOutputTx(ctx, tx, "recall_entries", ineligible, bound...)
 	if err != nil {
 		return 0, 0, err
@@ -1889,6 +1916,9 @@ func (db *DB) ReconcileIneligibleExtractSessions(
 // retractExtractSessionOutputTx is for a session the caller already knows is
 // ineligible. Seek its entries directly instead of walking all generations.
 func retractExtractSessionOutputTx(ctx context.Context, tx *sql.Tx, sessionID string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM session_digests WHERE session_id = ?", sessionID); err != nil {
+		return err
+	}
 	_, _, err := retractExtractOutputTx(ctx, tx,
 		"recall_entries INDEXED BY idx_recall_entries_source_session", "?", sessionID)
 	return err
@@ -1948,6 +1978,9 @@ func (db *DB) DiscardExtractedSessionOutput(
 		return fmt.Errorf("begin extract discard: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM session_digests WHERE session_id = ?", failure.SessionID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM recall_entries
 		WHERE source_run_id = ? AND source_session_id = ?
