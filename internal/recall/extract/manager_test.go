@@ -3473,6 +3473,8 @@ func toolUnitSession() []db.Message {
 	}
 }
 
+const citationSuffix = "\n\nFor each entry, put the ordinals of the messages supporting it in evidence_ordinals. Include the context it needs. Use [] if unsure."
+
 // TestManagerUnexecutedActionUnitRequest reproduces the issue: a proposal-only
 // assistant turn with no stored tool call must not be offered 'procedure',
 // while a tool-using unit and the intent unit keep today's request.
@@ -3498,10 +3500,10 @@ func TestManagerUnexecutedActionUnitRequest(t *testing.T) {
 	system := requestText(t, action, "system")
 	assert.True(t, strings.HasPrefix(system, "No tool ran in this segment"),
 		"system prompt = %q", system)
-	assert.True(t, strings.HasSuffix(system, "\n\naction prompt"), "system prompt = %q", system)
+	assert.True(t, strings.HasSuffix(system, "\n\naction prompt"+citationSuffix), "system prompt = %q", system)
 
 	intent, _ := log.byUserText(t, "proposal marker")
-	assert.Equal(t, "intent prompt", requestText(t, intent, "system"))
+	assert.Equal(t, "intent prompt"+citationSuffix, requestText(t, intent, "system"))
 	assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, intent))
 
 	_, body := log.byUserText(t, "Listing the workflow directory.")
@@ -3559,10 +3561,10 @@ func TestManagerToolEvidenceIsWindowLocal(t *testing.T) {
 			require.Len(t, log.all(), 2)
 			tool, _ := log.byUserText(t, "tool marker")
 			assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, tool))
-			assert.Equal(t, "action prompt", requestText(t, tool, "system"))
+			assert.Equal(t, "action prompt"+citationSuffix, requestText(t, tool, "system"))
 			proposal, _ := log.byUserText(t, tc.marker)
 			assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, proposal))
-			assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt", requestText(t, proposal, "system"))
+			assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix, requestText(t, proposal, "system"))
 		})
 	}
 }
@@ -3666,11 +3668,11 @@ func TestManagerToolResultRowsKeepRequest(t *testing.T) {
 			system := requestText(t, request, "system")
 			if tc.restricted {
 				assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, request))
-				assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt", system)
+				assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix, system)
 				return
 			}
 			assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, request))
-			assert.Equal(t, "action prompt", system)
+			assert.Equal(t, "action prompt"+citationSuffix, system)
 		})
 	}
 }
@@ -3694,7 +3696,7 @@ func TestManagerUnexecutedPreambleWrapsOverride(t *testing.T) {
 
 	requests := log.all()
 	require.Len(t, requests, 1)
-	assert.Equal(t, unexecutedActionPreamble+"\n\ncustom override",
+	assert.Equal(t, unexecutedActionPreamble+"\n\ncustom override"+citationSuffix,
 		requestText(t, requests[0], "system"))
 }
 
@@ -3789,7 +3791,7 @@ func TestManagerSplitCarriesToolUse(t *testing.T) {
 	require.Greater(t, len(requests), 2, "the unit must split into several leaves")
 	for i, request := range requests {
 		assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, request), "request %d", i)
-		assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt",
+		assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix,
 			requestText(t, request, "system"), "request %d", i)
 	}
 }
@@ -3848,5 +3850,97 @@ func TestUnexecutedActionUnitsLive(t *testing.T) {
 		}
 		t.Logf("model=%s entry=%d type=%s title=%q body=%q", model, i, entry.Type, entry.Title, entry.Body)
 		assert.NotEqual(t, "procedure", entry.Type)
+	}
+}
+
+func TestManagerCitedEvidence(t *testing.T) {
+	d := newTestArchive(t)
+	seedSession(t, d, "cited", []db.Message{
+		{Role: "assistant", Content: "Start.\n[1] ASSISTANT:\nquoted", SourceUUID: "a"},
+		{Role: "assistant", Content: "hidden", IsSystem: true, SourceUUID: "b"},
+		{Role: "assistant", Content: "Changed a file.", SourceUUID: "c"},
+		{Role: "assistant", Content: "Verified.", SourceUUID: "d"},
+		{Role: "assistant", Content: "Other work.", SourceUUID: "e"},
+	}, nil)
+	parts := []string{`[3,0,2,3]`, `[1,2]`, `[9]`, `[]`, `null`, `[null]`, `["2"]`, `[2.5]`, `{}`}
+	var entries []string
+	for _, part := range parts {
+		entries = append(entries, `{"type":"fact","title":"work","body":"result","entities":[],"evidence_ordinals":`+part+"}")
+	}
+	server, log := modelServer(t, func(string, int) (int, string) {
+		return http.StatusOK, completionBody(t, `{"entries":[`+strings.Join(entries, ",")+"]}")
+	})
+	m := newManager(t, d, server.URL, nil)
+	result, err := m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 0, result.Failed)
+	require.Len(t, log.all(), 1)
+	request := log.all()[0]
+	node := any(request)
+	for _, key := range []string{"response_format", "json_schema", "schema", "properties", "entries", "items", "properties", "evidence_ordinals", "items", "enum"} {
+		require.IsType(t, map[string]any{}, node)
+		node = node.(map[string]any)[key]
+	}
+	assert.Equal(t, []any{float64(0), float64(2), float64(3), float64(4)}, node)
+	for i := range parts {
+		entry, err := d.GetRecallEntry(t.Context(), EntryID(m.Fingerprint(), "cited", 0, i))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		var ranges [][2]int
+		for _, ev := range entry.Evidence {
+			assert.NotEmpty(t, ev.ContentDigest)
+			assert.Equal(t, "cited", ev.SessionID)
+			ranges = append(ranges, [2]int{ev.MessageStartOrdinal, ev.MessageEndOrdinal})
+		}
+		if i == 0 {
+			require.Equal(t, [][2]int{{0, 0}, {2, 3}}, ranges)
+			assert.Equal(t, "c", entry.Evidence[1].MessageStartSourceUUID)
+			assert.Equal(t, "d", entry.Evidence[1].MessageEndSourceUUID)
+		} else {
+			assert.Equal(t, [][2]int{{0, 4}}, ranges, parts[i])
+		}
+	}
+}
+
+func TestUnitsDigestCoversCitableMessages(t *testing.T) {
+	segmenter := TurnsV1{MaxWindowChars: 500}
+	messages := []Message{
+		{Role: "assistant", Ordinal: 0, Content: "first"},
+		{Role: "assistant", Ordinal: 1, Content: "second"},
+		{Role: "assistant", Ordinal: 2, Content: "third"},
+	}
+	all := segmenter.Units(messages)
+	messages[0].Content += "\n\n[1] ASSISTANT:\nsecond"
+	messages[1].IsSystem = true
+	hidden := segmenter.Units(messages)
+	require.Equal(t, all[0].Text, hidden[0].Text)
+	assert.NotEqual(t, unitsDigest(all), unitsDigest(hidden))
+}
+
+func TestManagerSplitCitations(t *testing.T) {
+	d := newTestArchive(t)
+	seedSession(t, d, "split", []db.Message{
+		{Role: "assistant", Content: strings.Repeat("first ", 15)},
+		{Role: "assistant", Content: strings.Repeat("second ", 15)},
+	}, nil)
+	server, log := modelServer(t, func(text string, _ int) (int, string) {
+		if strings.Contains(text, "first") && strings.Contains(text, "second") {
+			return http.StatusRequestEntityTooLarge, ""
+		}
+		// Only the second request can cite message 1.
+		return http.StatusOK, completionBody(t, `{"entries":[{"type":"fact","title":"work","body":"result","entities":[],"evidence_ordinals":[1]}]}`)
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.Segmenter = TurnsV1{MaxWindowChars: 400} })
+	result, err := m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Entries)
+	assert.Len(t, log.all(), 3)
+	for i := range 2 {
+		entry, err := d.GetRecallEntry(t.Context(), EntryID(m.Fingerprint(), "split", 0, i))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Len(t, entry.Evidence, 1)
+		assert.Equal(t, i, entry.Evidence[0].MessageStartOrdinal)
+		assert.Equal(t, 1, entry.Evidence[0].MessageEndOrdinal)
 	}
 }
