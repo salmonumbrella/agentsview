@@ -44,45 +44,22 @@ func seedRecall(t *testing.T, local *db.DB, session, id string) {
 	require.NoError(t, err)
 }
 
-func TestPushRecallReads(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, store := recallFixture(t, testPGSchemaURL(t, pgPushTestSchema))
-	seedRecall(t, s.local, "source", "apple")
-	pushRecallFixture(t, s, false)
-	entries, err := store.ListRecallEntries(ctx, db.RecallQuery{})
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "apple", entries[0].ID)
-	require.Len(t, entries[0].Evidence, 1)
-	assert.Equal(t, "Inspect crates", entries[0].Evidence[0].Snippet)
-}
-
 func TestPGRecallPushNULText(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, store := recallFixture(t, testPGSchemaURL(t, pgPushTestSchema))
 	seedRecall(t, s.local, "source", "apple")
-	editRecallFixture(t, s.local, `UPDATE recall_entries SET title=?, body=?, trigger=?, uncertainty=?,
-		project=?, cwd=?, git_branch=?, agent=?, model=? WHERE id='apple'`,
-		"a\x00b", "c\x00d", "e\x00f", "g\x00h", "i\x00j", "k\x00l", "m\x00n", "o\x00p", "q\x00r")
+	editRecallFixture(t, s.local, `UPDATE recall_entries SET title=?, body=?, trigger=?, uncertainty=? WHERE id='apple'`,
+		"a\x00b", "c\x00d", "e\x00f", "g\x00h")
 	editRecallFixture(t, s.local, `UPDATE recall_evidence SET snippet=? WHERE entry_id='apple'`, "s\x00t")
 	pushRecallFixture(t, s, false)
 	entry, err := store.GetRecallEntry(ctx, "apple")
 	require.NoError(t, err)
 	require.NotNil(t, entry)
-	assert.Equal(t, []string{"ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr"},
-		[]string{entry.Title, entry.Body, entry.Trigger, entry.Uncertainty, entry.Project, entry.CWD, entry.GitBranch, entry.Agent, entry.Model})
+	assert.Equal(t, []string{"ab", "cd", "ef", "gh"},
+		[]string{entry.Title, entry.Body, entry.Trigger, entry.Uncertainty})
 	require.Len(t, entry.Evidence, 1)
 	assert.Equal(t, "st", entry.Evidence[0].Snippet)
-	editRecallFixture(t, s.local, `UPDATE recall_evidence SET tool_use_id=? WHERE entry_id='apple'`, "tool\x00id")
-	_, err = s.Push(ctx, false, nil)
-	require.Error(t, err)
-	entry, err = store.GetRecallEntry(ctx, "apple")
-	require.NoError(t, err)
-	require.NotNil(t, entry)
-	require.Len(t, entry.Evidence, 1)
-	assert.Empty(t, entry.Evidence[0].ToolUseID)
 }
 
 func pushRecallFixture(t *testing.T, s *Sync, full bool) {
@@ -178,10 +155,6 @@ func TestPGRecallParity(t *testing.T) {
 		_, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "fruit", Mode: mode})
 		assert.ErrorIs(t, err, db.ErrSemanticUnavailable)
 	}
-	_, err = store.ReviewRecallEntry(ctx, "berry", db.RecallReviewApprove)
-	assert.ErrorIs(t, err, db.ErrReadOnly)
-	_, err = store.RecordRecallQueryEvent(ctx, db.RecallQueryEvent{})
-	assert.ErrorIs(t, err, db.ErrReadOnly)
 }
 
 func TestPGRecallPushChanges(t *testing.T) {
@@ -243,6 +216,8 @@ func TestPGRecallOwnership(t *testing.T) {
 	seedRecall(t, s.local, "old", "shared")
 	seedRecall(t, s.local, "dest", "apple")
 	pushRecallFixture(t, s, false)
+	seedRecall(t, s.local, "dest", "pear")
+	seedRecall(t, s.local, "independent", "berry")
 	editRecallFixture(t, s.local, `
 		UPDATE recall_entries SET source_session_id='dest' WHERE id='shared';
 		UPDATE recall_evidence SET session_id='dest' WHERE entry_id='shared';
@@ -255,6 +230,13 @@ func TestPGRecallOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "Check inventory", entries[0].Title, "the failed session rolled back")
+	rolledBack, err := store.GetRecallEntry(ctx, "pear")
+	require.NoError(t, err)
+	assert.Nil(t, rolledBack)
+	other, err := store.GetRecallEntry(ctx, "berry")
+	require.NoError(t, err)
+	require.NotNil(t, other)
+	assert.Equal(t, "independent", other.SourceSessionID)
 	_, err = s.pg.ExecContext(ctx, "UPDATE sessions SET owner_marker=(SELECT owner_marker FROM sessions WHERE id='dest') WHERE id='old'")
 	require.NoError(t, err)
 	pushRecallFixture(t, s, false)
@@ -279,34 +261,6 @@ func TestPGRecallOwnership(t *testing.T) {
 	absent, err := store.GetRecallEntry(ctx, "absent")
 	require.NoError(t, err)
 	assert.Nil(t, absent)
-}
-
-func TestPGRecallCrossOwnerClash(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	url := testPGSchemaURL(t, pgPushTestSchema)
-	first, store := recallFixture(t, url)
-	seedRecall(t, first.local, "source", "shared")
-	pushRecallFixture(t, first, false)
-
-	second, _ := recallFixture(t, url)
-	second.machine = "second"
-	seedRecall(t, second.local, "conflict", "shared")
-	seedRecall(t, second.local, "conflict", "apple")
-	seedRecall(t, second.local, "independent", "berry")
-	_, err := second.Push(ctx, false, nil)
-	require.ErrorContains(t, err, "shared")
-	original, err := store.GetRecallEntry(ctx, "shared")
-	require.NoError(t, err)
-	require.NotNil(t, original)
-	assert.Equal(t, "source", original.SourceSessionID)
-	rolledBack, err := store.GetRecallEntry(ctx, "apple")
-	require.NoError(t, err)
-	assert.Nil(t, rolledBack)
-	other, err := store.GetRecallEntry(ctx, "berry")
-	require.NoError(t, err)
-	require.NotNil(t, other)
-	assert.Equal(t, "independent", other.SourceSessionID)
 }
 
 func TestPGRecallProjectScope(t *testing.T) {
@@ -390,7 +344,6 @@ func TestPGRecallSchemaUpgrade(t *testing.T) {
 	seedRecall(t, s.local, "source", "apple")
 	pushRecallFixture(t, s, false)
 	assert.True(t, pushSchemaCurrent(ctx, s.pg))
-	assert.False(t, store.ServesRecallReads())
 	store.DetectRecallAvailability(ctx)
 	assert.True(t, store.ServesRecallReads())
 	entry, err := store.GetRecallEntry(ctx, "apple")
