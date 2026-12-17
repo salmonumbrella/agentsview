@@ -206,6 +206,8 @@ type ordinalBlock struct {
 	toolUse bool
 }
 
+const blockSeparator = "\n\n"
+
 // packRun appends action units built from consecutive assistant blocks,
 // starting a new unit whenever adding a block would exceed maxChars. Length
 // is counted in code points so the boundary decisions match regardless of
@@ -224,14 +226,14 @@ func packRun(blocks []ordinalBlock, maxChars int, units []Unit) []Unit {
 		for _, block := range current {
 			if len(current) > 1 {
 				parts = append(parts, messageStart{block.ordinal, offset})
-				offset += len(block.text) + 2
+				offset += len(block.text) + len(blockSeparator)
 			}
 			texts = append(texts, block.text)
 			toolUse = toolUse || block.toolUse
 		}
 		units = append(units, Unit{
 			Role:         RoleAction,
-			Text:         strings.Join(texts, "\n\n"),
+			Text:         strings.Join(texts, blockSeparator),
 			OrdinalStart: current[0].ordinal,
 			OrdinalEnd:   current[len(current)-1].ordinal,
 			ToolUse:      toolUse,

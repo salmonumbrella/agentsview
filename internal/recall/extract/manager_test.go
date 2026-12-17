@@ -3473,8 +3473,6 @@ func toolUnitSession() []db.Message {
 	}
 }
 
-const citationSuffix = "\n\nFor each entry, put the ordinals of the messages supporting it in evidence_ordinals. Include the context it needs. Use [] if unsure."
-
 // TestManagerUnexecutedActionUnitRequest reproduces the issue: a proposal-only
 // assistant turn with no stored tool call must not be offered 'procedure',
 // while a tool-using unit and the intent unit keep today's request.
@@ -3500,10 +3498,11 @@ func TestManagerUnexecutedActionUnitRequest(t *testing.T) {
 	system := requestText(t, action, "system")
 	assert.True(t, strings.HasPrefix(system, "No tool ran in this segment"),
 		"system prompt = %q", system)
-	assert.True(t, strings.HasSuffix(system, "\n\naction prompt"+citationSuffix), "system prompt = %q", system)
+	assert.True(t, strings.HasSuffix(system, "\n\naction prompt"), "system prompt = %q", system)
 
 	intent, _ := log.byUserText(t, "proposal marker")
-	assert.Equal(t, "intent prompt"+citationSuffix, requestText(t, intent, "system"))
+	assert.Equal(t, "intent prompt", requestText(t, intent, "system"))
+	assert.NotContains(t, fmt.Sprint(intent["response_format"]), "evidence_ordinals")
 	assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, intent))
 
 	_, body := log.byUserText(t, "Listing the workflow directory.")
@@ -3561,10 +3560,14 @@ func TestManagerToolEvidenceIsWindowLocal(t *testing.T) {
 			require.Len(t, log.all(), 2)
 			tool, _ := log.byUserText(t, "tool marker")
 			assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, tool))
-			assert.Equal(t, "action prompt"+citationSuffix, requestText(t, tool, "system"))
+			assert.Equal(t, "action prompt", requestText(t, tool, "system"))
 			proposal, _ := log.byUserText(t, tc.marker)
 			assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, proposal))
-			assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix, requestText(t, proposal, "system"))
+			want := unexecutedActionPreamble + "\n\naction prompt"
+			if len(tc.proposals) > 1 {
+				want += citationSuffix
+			}
+			assert.Equal(t, want, requestText(t, proposal, "system"))
 		})
 	}
 }
@@ -3578,6 +3581,7 @@ func TestManagerToolResultRowsKeepRequest(t *testing.T) {
 		messages   []db.Message
 		marker     string
 		restricted bool
+		cited      bool
 	}{
 		{
 			name: "assistant tool-result row in the run",
@@ -3589,7 +3593,7 @@ func TestManagerToolResultRowsKeepRequest(t *testing.T) {
 					SourceSubtype: parser.SourceSubtypeToolResult,
 				},
 			},
-			marker: "I will add retries",
+			marker: "I will add retries", cited: true,
 		},
 		{
 			name: "assistant row with only the tool-use flag",
@@ -3619,7 +3623,7 @@ func TestManagerToolResultRowsKeepRequest(t *testing.T) {
 				},
 				{Role: "assistant", Content: "Tests pass."},
 			},
-			marker: "Tests pass.",
+			marker: "Tests pass.", cited: true,
 		},
 		{
 			name: "user tool-result row before the narration",
@@ -3668,11 +3672,15 @@ func TestManagerToolResultRowsKeepRequest(t *testing.T) {
 			system := requestText(t, request, "system")
 			if tc.restricted {
 				assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, request))
-				assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix, system)
+				assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt", system)
 				return
 			}
 			assert.Equal(t, allEntryTypesLiteral, requestEntryTypes(t, request))
-			assert.Equal(t, "action prompt"+citationSuffix, system)
+			want := "action prompt"
+			if tc.cited {
+				want += citationSuffix
+			}
+			assert.Equal(t, want, system)
 		})
 	}
 }
@@ -3696,7 +3704,7 @@ func TestManagerUnexecutedPreambleWrapsOverride(t *testing.T) {
 
 	requests := log.all()
 	require.Len(t, requests, 1)
-	assert.Equal(t, unexecutedActionPreamble+"\n\ncustom override"+citationSuffix,
+	assert.Equal(t, unexecutedActionPreamble+"\n\ncustom override",
 		requestText(t, requests[0], "system"))
 }
 
@@ -3791,7 +3799,7 @@ func TestManagerSplitCarriesToolUse(t *testing.T) {
 	require.Greater(t, len(requests), 2, "the unit must split into several leaves")
 	for i, request := range requests {
 		assert.Equal(t, unexecutedEntryTypesLiteral, requestEntryTypes(t, request), "request %d", i)
-		assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt"+citationSuffix,
+		assert.Equal(t, unexecutedActionPreamble+"\n\naction prompt",
 			requestText(t, request, "system"), "request %d", i)
 	}
 }
@@ -3943,4 +3951,37 @@ func TestManagerSplitCitations(t *testing.T) {
 		assert.Equal(t, i, entry.Evidence[0].MessageStartOrdinal)
 		assert.Equal(t, 1, entry.Evidence[0].MessageEndOrdinal)
 	}
+}
+
+func TestManagerSplitCitationsFragmentOrdinal(t *testing.T) {
+	d := newTestArchive(t)
+	seedSession(t, d, "fragments", []db.Message{
+		{Role: "assistant", Content: "first"},
+		{Role: "assistant", Content: strings.Repeat("second ", 60)},
+	}, nil)
+	server, log := modelServer(t, func(text string, _ int) (int, string) {
+		if utf8.RuneCountInString(text) > 100 {
+			return http.StatusRequestEntityTooLarge, ""
+		}
+		return http.StatusOK, completionBody(t, `{"entries":[]}`)
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.Segmenter = TurnsV1{MaxWindowChars: 600} })
+	result, err := m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	require.Zero(t, result.Failed)
+	found := false
+	for _, request := range log.all() {
+		user := requestText(t, request, "user")
+		if strings.Contains(user, "second") && !strings.Contains(user, "[1] ASSISTANT:") {
+			found = true
+			assert.Contains(t, requestText(t, request, "system"), "ordinal 1")
+			node := any(request)
+			for _, key := range []string{"response_format", "json_schema", "schema", "properties", "entries", "items", "properties", "evidence_ordinals", "items", "enum"} {
+				require.IsType(t, map[string]any{}, node)
+				node = node.(map[string]any)[key]
+			}
+			assert.Equal(t, []any{float64(1)}, node)
+		}
+	}
+	assert.True(t, found)
 }

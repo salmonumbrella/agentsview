@@ -1185,10 +1185,9 @@ func (m *Manager) distillSplit(
 	ctx context.Context, prompt string, unit Unit, types []string,
 ) ([]Entry, error) {
 	parts := unit.parts
-	if len(parts) == 0 {
-		parts = []messageStart{{ordinal: unit.OrdinalStart}}
+	if len(parts) > 1 {
+		prompt += citationSuffix
 	}
-	prompt += "\n\nFor each entry, put the ordinals of the messages supporting it in evidence_ordinals. Include the context it needs. Use [] if unsure."
 	calls := 0
 	return m.distillSplitBounded(ctx, prompt, unit.Text, types, parts, &calls)
 }
@@ -1222,8 +1221,12 @@ func (m *Manager) distillSplitBounded(
 	for i, part := range parts {
 		ordinals[i] = part.ordinal
 	}
+	requestPrompt := prompt
+	if len(parts) == 1 {
+		requestPrompt += fmt.Sprintf("\n\nThis text is from message ordinal %d.", parts[0].ordinal)
+	}
 	entries, _, err := m.cfg.Client.distillWithRecovery(
-		ctx, prompt, text, types, ordinals, m.cfg.MaxAttempts,
+		ctx, requestPrompt, text, types, ordinals, m.cfg.MaxAttempts,
 	)
 	if err == nil {
 		return entries, nil
@@ -1244,7 +1247,7 @@ func (m *Manager) distillSplitBounded(
 		half := len(parts) / 2
 		leftParts, rightParts = parts[:half], parts[half:]
 		cut := rightParts[0].offset - parts[0].offset
-		leftText, rightText = text[:cut-2], text[cut:]
+		leftText, rightText = text[:cut-len(blockSeparator)], text[cut:]
 	} else {
 		mid := len(runes) / 2
 		leftText, rightText = string(runes[:mid]), string(runes[mid:])

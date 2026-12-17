@@ -477,7 +477,7 @@ AgentsView joins consecutive citations into ranges and verifies each range
 against the archive. If the model omits citations, returns an empty list, or
 cites any message outside the text it received, the entry keeps the full
 extraction unit as evidence. A valid citation can still leave out context.
-This change builds a new extraction generation.
+Changes to extraction prompts or schema build a new extraction generation.
 
 If an anchored message disappears, becomes ambiguous, or changes its selected
 content, AgentsView revokes the entry's provenance. Revocation is sticky, so

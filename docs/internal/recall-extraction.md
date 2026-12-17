@@ -454,8 +454,9 @@ generation, staged `archived` under a building one — scoped to the project,
 with: title and body from the model (entity lists folded into the body as an
 `Entities:` line), an empty trigger, session context (project, cwd, git branch,
 agent), the source session id, the generation fingerprint as `source_run_id`,
-the segmenter name as `extractor_method`, and one evidence row spanning the
-unit's message-ordinal range. Generated entries remain outside trusted Recall
+the segmenter name as `extractor_method`, and evidence rows for cited contiguous
+message ranges, or the unit's range when citations are missing or invalid.
+Generated entries remain outside trusted Recall
 until a separate promotion decision.
 
 ## CLI and ownership
