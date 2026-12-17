@@ -22,8 +22,8 @@ default), meaning (`vector`), or both (`hybrid`).
 ## Current surface
 
 SQLite stores the local corpus. You can also
-[read entries from a PostgreSQL hub](#read-from-a-postgresql-hub).
-The local CLI supports these operations.
+[read entries from a PostgreSQL hub](#read-from-a-postgresql-hub). The local CLI
+supports these operations.
 
 - `recall list`, `get`, and `stats` to inspect entries and corpus state;
 - `recall query` for ranked lexical, vector, or hybrid retrieval;
@@ -211,10 +211,11 @@ Run `agentsview replica pg push` on each workstation. If `pg serve` was already
 running before the first push that installed the Recall tables, restart it so
 clients can discover Recall support.
 
-Use `--server` with `recall list`, `get`, `stats`, `query`, or `brief`. For example,
+Use `--server` with `recall list`, `get`, `stats`, `query`, or `brief`. For
+example,
 `agentsview recall --server http://127.0.0.1:8080 query "release checklist"`
-searches entries and their evidence across the workstations. MCP clients can
-use `list_recall` and `query_recall`. The hub serves the last pushed review
+searches entries and their evidence across the workstations. MCP clients can use
+`list_recall` and `query_recall`. The hub serves the last pushed review
 decisions. Extraction, imports, review, and the query ledger stay local.
 
 The hub supports lexical search only. It matches whole tokens without stemming.
@@ -337,9 +338,9 @@ automated, secret-bearing, and project-excluded sessions.
    that can't extract, such as an embedding model, fails here. Recall turns on
    only after this check passes.
 1. Turn on **Turn on Recall**. AgentsView saves `[recall.extract]`, restarts
-   itself, and the Recall page then shows extraction progress. Select **Refresh**
-   to update it. Where AgentsView can't restart itself,
-   Settings says to restart it the way you started it.
+   itself, and the Recall page then shows extraction progress. Select
+   **Refresh** to update it. Where AgentsView can't restart itself, Settings
+   says to restart it the way you started it.
 
 While Recall is on, change a field, check the model with **Test**, and select
 **Save** to apply it. Changing the model later builds a new generation of
@@ -575,7 +576,8 @@ and never delete or recreate the session archive as a Recall reset strategy.
 ## Experimental limits
 
 Recall remains an opt-in research feature. Automatic extraction never promotes
-entries into trusted Recall, and the session panel is inspection-only. ClickHouse
-and hosted raw sync do not serve Recall. The import workflow is experimental,
-and the measurement ledger has no pruning policy yet. Expect corpus rebuilds as
-the schema, scoring, extraction policy, and trust model evolve.
+entries into trusted Recall, and the session panel is inspection-only.
+ClickHouse and hosted raw sync do not serve Recall. The import workflow is
+experimental, and the measurement ledger has no pruning policy yet. Expect
+corpus rebuilds as the schema, scoring, extraction policy, and trust model
+evolve.

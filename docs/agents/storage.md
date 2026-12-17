@@ -1328,17 +1328,18 @@ transaction views use their existing reads.
 
 Ordinary PostgreSQL pushes reconcile Recall separately from transcripts because
 review and evidence changes can leave the session unchanged. Keep entry and
-evidence ordering stable for the per-session hash. Lock both the destination
-and any previous source sessions in ID order before rebinding an entry. Only
-move an ID between sessions owned by the same source. Usage-only pushes clear
-owned Recall data in the session transaction and sweep any remaining owned
-sessions, including those removed from SQLite.
+evidence ordering stable for the per-session hash. Lock both the destination and
+any previous source sessions in ID order before rebinding an entry. Only move an
+ID between sessions owned by the same source. Usage-only pushes clear owned
+Recall data in the session transaction and sweep any remaining owned sessions,
+including those removed from SQLite.
 
 The two stores share filters, pagination order, and lexical ranking. PostgreSQL
 uses whole-token matches because it lacks SQLite's Porter FTS5 index and BM25
-candidate selection. See [Recall on a hub](../recall.md#read-from-a-postgresql-hub)
-for the resulting search and paging limits. Keep these tables outside the hosted
-raw tenant schema.
+candidate selection. See
+[Recall on a hub](../recall.md#read-from-a-postgresql-hub) for the resulting
+search and paging limits. Keep these tables outside the hosted raw tenant
+schema.
 
 ### PostgreSQL push preparation indexes
 
