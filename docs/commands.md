@@ -3082,9 +3082,9 @@ agentsview friction unlink <fingerprint>
   failed-call and retry requirements. Both results must retain complete inline
   text. Old archives without this evidence can add it by reparsing the source.
 - Use `--project NAME` to filter findings by exact project name, or pass
-  `?project=NAME` to `GET /api/v1/friction/findings`. The filter and the
-  `project` and `machine` fields require daemon API version 80 or later.
-  An unknown project returns an empty page.
+  `?project=NAME` to `GET /api/v1/friction/findings`. The filter and JSON fields
+  require daemon API version 80 or later. An unknown project returns an empty
+  page.
 - Use `--skill NAME` or `?skill_name=NAME` to filter findings by exact skill
   name before paging. This filter requires daemon API version 83 or later.
   In JSON, `skill_name` is empty when no skill applies.

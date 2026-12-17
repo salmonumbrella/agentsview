@@ -117,7 +117,7 @@ client sees these tools:
 | `agentsview_skills`           | List and read the bundled conversation-history guide                                                      |
 | `search_docs`                 | Search the AgentsView guides bundled with this version                                                    |
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
-| `list_friction_findings`      | Page through findings with their project, machine, and attributed skill                                   |
+| `list_friction_findings`      | Page through individual findings with each session's project and machine                                  |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
 | `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
 
