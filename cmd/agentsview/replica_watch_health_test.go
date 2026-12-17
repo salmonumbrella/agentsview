@@ -503,8 +503,8 @@ func TestReplicaWatchProgressAvoidsStaleFailureAndFalseStall(t *testing.T) {
 func TestReplicaWatchHealthAdoptsLegacyNamedRecord(t *testing.T) {
 	dir := t.TempDir()
 	target := storage.ConfiguredReplica{
-		ReplicaTargetRef: storage.ReplicaTargetRef{Name: "team/one"},
-		Target:           storage.ReplicaTarget{URL: "postgres://127.0.0.1/archive"},
+		Name:   "team/one",
+		Target: storage.ReplicaTarget{URL: "postgres://127.0.0.1/archive"},
 	}
 	since := time.Now().UTC().Add(-time.Hour)
 	rec := replicaWatchRecord{
