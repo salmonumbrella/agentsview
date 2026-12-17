@@ -302,14 +302,20 @@ func (db *DB) ActivateExtractGeneration(
 	staleEntries := `recall_entries WHERE review_state = 'unreviewed_auto' AND status = 'archived'
 		AND source_run_id = ? AND ` + staleSessionFor("recall_entries.source_session_id")
 	staleProgress := `recall_extract_progress WHERE generation_fingerprint = ? AND ` + staleSessionFor("recall_extract_progress.session_id")
+	privateSession := `SELECT s.id FROM sessions s WHERE s.deleted_at IS NOT NULL
+		OR s.is_automated != 0 OR s.secret_leak_count > 0 OR EXISTS
+		(SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)`
 	// Take both sets before either delete. A digest reset can leave only progress.
-	if err := scrubRecallChangesTx(ctx, tx, "SELECT source_session_id FROM "+staleEntries, staleArgs...); err != nil {
+	if err := scrubRecallChangesTx(ctx, tx, "SELECT source_session_id FROM "+staleEntries+" AND source_session_id IN ("+privateSession+")", staleArgs...); err != nil {
 		return err
 	}
-	if err := scrubRecallChangesTx(ctx, tx, "SELECT session_id FROM "+staleProgress, staleArgs...); err != nil {
+	if err := scrubRecallChangesTx(ctx, tx, "SELECT session_id FROM "+staleProgress+" AND session_id IN ("+privateSession+")", staleArgs...); err != nil {
 		return err
 	}
-	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", staleEntries, staleArgs...); err != nil {
+	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", staleEntries+" AND source_session_id IN ("+privateSession+")", staleArgs...); err != nil {
+		return err
+	}
+	if err := run.capture(ctx, tx, "removed", "ineligible", "", staleEntries+" AND source_session_id NOT IN ("+privateSession+")", staleArgs...); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+staleEntries, staleArgs...); err != nil {
@@ -325,13 +331,16 @@ func (db *DB) ActivateExtractGeneration(
 	// Superseded entries stay archived: a reviewed replacement archived the
 	// obsolete entry with a superseded_by link, and promoting it back into
 	// service would serve both the obsolete entry and its replacement.
+	const promoting = `WHERE review_state = 'unreviewed_auto' AND status = 'archived'
+		  AND superseded_by_entry_id = '' AND source_run_id = ?`
+	if err := run.capture(ctx, tx, "promoted", "generation-swap", "", "recall_entries "+promoting, fingerprint); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE recall_entries
 		SET status = 'accepted',
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-		WHERE review_state = 'unreviewed_auto' AND status = 'archived'
-		  AND superseded_by_entry_id = ''
-		  AND source_run_id = ?`,
+		`+promoting,
 		fingerprint,
 	); err != nil {
 		return fmt.Errorf("promoting activated generation entries: %w", err)
@@ -615,7 +624,7 @@ func (db *DB) RetireExtractGeneration(
 	}
 	// A retired generation stops serving: its still-automatic entries are
 	// archived in the same transaction. Human-touched entries are kept.
-	run := recallRunFor(ctx, "retire", fingerprint)
+	run := recallRunFor(ctx, "activate", fingerprint)
 	const retiring = `WHERE review_state = 'unreviewed_auto' AND status = 'accepted'
 		  AND source_run_id = ?`
 	if err := run.capture(ctx, tx, "removed", "generation-swap", "", "recall_entries "+retiring, fingerprint); err != nil {
@@ -2042,16 +2051,20 @@ func (db *DB) DiscardExtractedSessionOutput(
 func syncExtractedEntryContextTx(
 	ctx context.Context, tx *sql.Tx, fingerprint string, session *Session,
 ) (int, error) {
+	const selection = `WHERE source_run_id = ? AND source_session_id = ?
+		AND review_state = ? AND (project != ? OR cwd != ? OR git_branch != ? OR agent != ?)`
+	args := []any{fingerprint, session.ID, corerecall.ReviewStateUnreviewedAuto,
+		session.Project, session.Cwd, session.GitBranch, session.Agent}
+	run := recallRunFor(ctx, "extract", fingerprint)
+	if err := run.capture(ctx, tx, "updated", "context-changed", "", "recall_entries "+selection, args...); err != nil {
+		return 0, err
+	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE recall_entries
 		SET project = ?, cwd = ?, git_branch = ?, agent = ?,
 			updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-		WHERE source_run_id = ? AND source_session_id = ?
-			AND review_state = ?
-			AND (project != ? OR cwd != ? OR git_branch != ? OR agent != ?)`,
-		session.Project, session.Cwd, session.GitBranch, session.Agent,
-		fingerprint, session.ID, corerecall.ReviewStateUnreviewedAuto,
-		session.Project, session.Cwd, session.GitBranch, session.Agent,
+		`+selection,
+		append([]any{session.Project, session.Cwd, session.GitBranch, session.Agent}, args...)...,
 	)
 	if err != nil {
 		return 0, fmt.Errorf(
@@ -2155,7 +2168,11 @@ func rebindExtractedSessionEvidenceTx(
 		entryIDs[row.entryID] = true
 	}
 	restored := 0
+	run := recallRunFor(ctx, "extract", fingerprint)
 	for entryID := range entryIDs {
+		if err := run.capture(ctx, tx, "restored", "evidence-unsupported", "", "recall_entries WHERE id = ? AND provenance_ok = 0", entryID); err != nil {
+			return 0, err
+		}
 		result, err := tx.ExecContext(ctx, `
 			UPDATE recall_entries
 			SET provenance_ok = 1,

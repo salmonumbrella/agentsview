@@ -600,6 +600,30 @@ BEGIN
     WHERE session_id = NEW.id AND (previous_title != '' OR previous_body != '');
 END;
 
+CREATE TRIGGER IF NOT EXISTS recall_history_trash_tombstones
+AFTER UPDATE OF deleted_at ON sessions
+WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+ AND EXISTS (SELECT 1 FROM recall_entries WHERE source_session_id = NEW.id
+     AND review_state = 'unreviewed_auto' AND source_run_id IN
+       (SELECT fingerprint FROM recall_extract_generations))
+BEGIN
+    INSERT INTO recall_runs(kind, status, finished_at)
+    VALUES ('reconcile', 'completed', strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+    INSERT INTO recall_changes(run_id, seq, kind, reason, entry_id, session_id)
+    SELECT last_insert_rowid(), row_number() OVER (ORDER BY id), 'removed',
+        'privacy-retraction', id, NEW.id FROM recall_entries
+    WHERE source_session_id = NEW.id AND review_state = 'unreviewed_auto'
+      AND source_run_id IN (SELECT fingerprint FROM recall_extract_generations);
+END;
+
+CREATE TRIGGER IF NOT EXISTS recall_history_secret_count
+AFTER UPDATE OF secret_leak_count ON sessions
+WHEN NEW.secret_leak_count > 0
+BEGIN
+    UPDATE recall_changes SET previous_title = '', previous_body = ''
+    WHERE session_id = NEW.id AND (previous_title != '' OR previous_body != '');
+END;
+
 CREATE INDEX IF NOT EXISTS idx_recall_entries_context
     ON recall_entries(project, cwd, git_branch, agent);
 CREATE INDEX IF NOT EXISTS idx_recall_entries_type_scope
@@ -1542,6 +1566,12 @@ CREATE TABLE IF NOT EXISTS secret_findings (
 
 CREATE INDEX IF NOT EXISTS idx_secret_findings_session
     ON secret_findings(session_id);
+CREATE TRIGGER IF NOT EXISTS recall_history_secret_finding
+AFTER INSERT ON secret_findings
+BEGIN
+    UPDATE recall_changes SET previous_title = '', previous_body = ''
+    WHERE session_id = NEW.session_id AND (previous_title != '' OR previous_body != '');
+END;
 CREATE INDEX IF NOT EXISTS idx_secret_findings_rule
     ON secret_findings(rule_name);
 

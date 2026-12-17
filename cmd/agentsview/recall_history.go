@@ -86,19 +86,19 @@ func recallHistoryCommand(use, short string) *cobra.Command {
 func printRecallHistory(out io.Writer, runs []db.RecallRun, changes []db.RecallChange, cursor string) {
 	for _, r := range runs {
 		fmt.Fprintf(out, "%d  %s  %s  %s  %s  created=%d removed=%d superseded=%d revoked=%d reviewed=%d\n",
-			r.ID, r.StartedAt, r.Kind, r.Status, r.Generation, r.Created, r.Removed, r.Superseded, r.Revoked, r.Reviewed)
+			r.ID, sanitizeTerminal(r.StartedAt), sanitizeTerminal(r.Kind), sanitizeTerminal(r.Status), sanitizeTerminal(r.Generation), r.Created, r.Removed, r.Superseded, r.Revoked, r.Reviewed)
 	}
 	for _, c := range changes {
-		fmt.Fprintf(out, "%s  run=%d  %s  %s  %s  %s", c.ChangedAt, c.RunID, c.Kind, c.EntryID, c.State, c.Reason)
+		fmt.Fprintf(out, "%s  run=%d  %s  %s  %s  %s", sanitizeTerminal(c.ChangedAt), c.RunID, sanitizeTerminal(c.Kind), sanitizeTerminal(c.EntryID), sanitizeTerminal(c.State), sanitizeTerminal(c.Reason))
 		if c.ReplacedBy != "" {
-			fmt.Fprintf(out, "  replaced_by=%s", c.ReplacedBy)
+			fmt.Fprintf(out, "  replaced_by=%s", sanitizeTerminal(c.ReplacedBy))
 		}
 		if c.SupersededByRun != 0 {
 			fmt.Fprintf(out, "  superseded_by_run=%d", c.SupersededByRun)
 		}
 		fmt.Fprintln(out)
 		if c.PreviousTitle != "" || c.PreviousBody != "" {
-			fmt.Fprintf(out, "  %s\n  %s\n", c.PreviousTitle, c.PreviousBody)
+			fmt.Fprintf(out, "  %s\n  %s\n", sanitizeTerminal(c.PreviousTitle), sanitizeTerminal(c.PreviousBody))
 		}
 	}
 	if cursor != "" {

@@ -3130,6 +3130,10 @@ func TestManagerRunPassRefusesTranscriptMatchingSecretRules(t *testing.T) {
 	assert.Equal(t, 1, result.Failed)
 	assert.Zero(t, result.Sessions)
 	assert.Zero(t, result.Entries)
+	runs, err := d.ListRecallRuns(ctx, db.RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.NotEmpty(t, runs.Runs)
+	assert.Equal(t, "failed", runs.Runs[0].Status)
 
 	progress, found, err := d.ExtractProgress(ctx, "sess-1", m.Fingerprint())
 	require.NoError(t, err)
@@ -3179,8 +3183,8 @@ func TestManagerRunPassDiscardsEntriesWhenRevisitFindsSecrets(t *testing.T) {
 		"entries extracted before the secret appeared must be discarded")
 	history, err := d.ListRecallChanges(ctx, db.RecallHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, history.Changes, 4)
-	for _, change := range history.Changes[2:] {
+	require.Len(t, history.Changes, 6)
+	for _, change := range history.Changes[4:] {
 		assert.Equal(t, "privacy-retraction", change.Reason)
 		assert.Empty(t, change.PreviousTitle)
 		assert.Empty(t, change.PreviousBody)

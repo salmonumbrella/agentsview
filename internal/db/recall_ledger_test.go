@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/base64"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,51 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRecallHistorySecretFindingScrubsImmediately(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	seedRecallRemoval(t, d)
+	require.NoError(t, d.ReplaceSessionSecretFindings(ctx, "source", nil, 1, "rules-v1"))
+	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	for _, change := range page.Changes {
+		assert.Empty(t, change.PreviousTitle)
+		assert.Empty(t, change.PreviousBody)
+		detail, err := d.GetRecallRun(ctx, change.RunID, RecallHistoryQuery{})
+		require.NoError(t, err)
+		for _, item := range detail.Changes {
+			assert.Empty(t, item.PreviousTitle)
+			assert.Empty(t, item.PreviousBody)
+		}
+	}
+}
+
+func TestRecallHistoryTrashTombstoneSurvivesRestore(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	seedRecallRemoval(t, d)
+	seedServableExtractEntry(t, d, "gen", "source", "new")
+	require.NoError(t, d.SoftDeleteSession(ctx, "source"))
+	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	last := page.Changes[len(page.Changes)-1]
+	assert.Equal(t, "new", last.EntryID)
+	assert.Equal(t, "removed", last.Kind)
+	assert.Equal(t, "privacy-retraction", last.Reason)
+	assert.Empty(t, last.PreviousBody)
+	_, err = d.getWriter().Exec(ctx, `UPDATE sessions SET deleted_at = NULL WHERE id = 'source'`)
+	require.NoError(t, err)
+	page, err = d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	assert.Equal(t, last.ID, page.Changes[len(page.Changes)-1].ID)
+}
+
+func TestRecallHistoryCursorRejectsUnknownMember(t *testing.T) {
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(`{"Scope":"runs","Since":"","At":"2026-01-01T00:00:00.000Z","ID":1,"extra":true}`))
+	_, _, err := (RecallHistoryQuery{Cursor: cursor}).page("runs")
+	require.ErrorIs(t, err, ErrInvalidRecallQuery)
+}
 
 func seedRecallRemoval(t *testing.T, d *DB) {
 	t.Helper()
@@ -102,7 +148,12 @@ func TestRecallHistoryRetractions(t *testing.T) {
 			require.NoError(t, err)
 			require.GreaterOrEqual(t, len(page.Changes), 4)
 			assert.Equal(t, "transcript-changed", page.Changes[1].Reason)
-			last := page.Changes[len(page.Changes)-1]
+			var last RecallChange
+			for _, change := range page.Changes {
+				if change.EntryID == "new" && change.Kind == "removed" {
+					last = change
+				}
+			}
 			assert.Equal(t, "new", last.EntryID)
 			assert.Equal(t, "removed", last.Kind)
 			assert.Equal(t, "privacy-retraction", last.Reason)
@@ -113,7 +164,7 @@ func TestRecallHistoryRetractions(t *testing.T) {
 				detail, err := d.GetRecallRun(ctx, c.RunID, RecallHistoryQuery{})
 				require.NoError(t, err)
 				require.NotNil(t, detail)
-				assert.Equal(t, []RecallChange{c}, detail.Changes)
+				assert.Contains(t, detail.Changes, c)
 			}
 		})
 	}
@@ -123,7 +174,7 @@ func TestRecallHistoryReviewAndPaging(t *testing.T) {
 	ctx := t.Context()
 	d := testDB(t)
 	seedExtractSession(t, d, "s")
-	entry := RecallEntry{ID: "a", SourceSessionID: "s", Type: "fact", ReviewState: "unreviewed_auto", ProvenanceOK: true}
+	entry := RecallEntry{ID: "a", SourceSessionID: "s", Type: "fact", ReviewState: "unreviewed_auto", ProvenanceOK: true, Title: "old title", Body: "old body"}
 	_, err := d.InsertRecallEntry(ctx, entry)
 	require.NoError(t, err)
 	_, err = d.ReviewRecallEntry(ctx, "a", RecallReviewApprove)
@@ -154,6 +205,8 @@ func TestRecallHistoryReviewAndPaging(t *testing.T) {
 	assert.Equal(t, "current", all[2].State)
 	assert.Equal(t, "superseded", all[3].Kind)
 	assert.Equal(t, "knowledge-update", all[3].Reason)
+	assert.Equal(t, "old title", all[3].PreviousTitle)
+	assert.Equal(t, "old body", all[3].PreviousBody)
 	assert.Equal(t, "b", all[3].ReplacedBy)
 	assert.Equal(t, "owner-rejected", all[4].Reason)
 	runs, err := d.ListRecallRuns(ctx, q)

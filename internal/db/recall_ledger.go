@@ -26,7 +26,7 @@ func recallRunFor(ctx context.Context, kind, generation string) recallRun {
 
 func (r *recallRun) open(ctx context.Context, tx *sql.Tx, status string) error {
 	switch r.kind {
-	case "extract", "activate", "retire", "review", "import", "reconcile", "sync":
+	case "extract", "activate", "review", "import", "reconcile", "sync":
 	default:
 		return fmt.Errorf("invalid recall run kind %q", r.kind)
 	}
@@ -86,22 +86,25 @@ func (db *DB) InterruptRecallRuns(ctx context.Context) error {
 	})
 }
 
-// capture selects the exact rows the caller mutates. Only digest resets
-// retain text. IDs and closed reason codes suffice for all other events.
+// capture selects the exact rows the caller mutates.
 func (r *recallRun) capture(
 	ctx context.Context, tx *sql.Tx, kind, reason, replacedBy, selection string, args ...any,
 ) error {
 	text := "'', ''"
 	switch {
 	case kind == "created" && reason == "",
+		kind == "promoted" && reason == "generation-swap",
+		kind == "restored" && reason == "evidence-unsupported",
+		kind == "updated" && reason == "context-changed",
 		kind == "reviewed" && (reason == "" || reason == "owner-rejected"),
-		kind == "superseded" && reason == "knowledge-update" && replacedBy != "",
 		kind == "revoked" && reason == "evidence-unsupported",
-		kind == "removed" && (reason == "privacy-retraction" || reason == "generation-swap"):
-	case kind == "removed" && reason == "transcript-changed":
+		kind == "removed" && reason == "privacy-retraction":
+	case kind == "superseded" && reason == "knowledge-update" && replacedBy != "",
+		kind == "removed" && (reason == "transcript-changed" || reason == "generation-swap" || reason == "ineligible"):
 		// A concurrent move to trash may have scrubbed history before this reset.
 		const visible = `EXISTS (SELECT 1 FROM sessions
-			WHERE id = recall_entries.source_session_id AND deleted_at IS NULL)`
+			WHERE id = recall_entries.source_session_id AND deleted_at IS NULL AND secret_leak_count = 0
+			AND NOT EXISTS (SELECT 1 FROM secret_findings WHERE session_id = sessions.id))`
 		text = "CASE WHEN " + visible + " THEN title ELSE '' END, CASE WHEN " + visible + " THEN body ELSE '' END"
 	default:
 		return fmt.Errorf("invalid Recall change %q with reason %q", kind, reason)
@@ -152,8 +155,12 @@ func copyRecallHistoryTx(ctx context.Context, tx *sql.Tx) error {
 		  (id, run_id, seq, changed_at, kind, entry_id, replaced_by, reason,
 		   previous_title, previous_body, session_id)
 		SELECT c.id, c.run_id, c.seq, c.changed_at, c.kind, c.entry_id, c.replaced_by, c.reason,
-		  CASE WHEN s.deleted_at IS NULL THEN c.previous_title ELSE '' END,
-		  CASE WHEN s.deleted_at IS NULL THEN c.previous_body ELSE '' END, s.id
+		  CASE WHEN s.deleted_at IS NULL AND s.secret_leak_count = 0 AND NOT EXISTS
+		    (SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)
+		    THEN c.previous_title ELSE '' END,
+		  CASE WHEN s.deleted_at IS NULL AND s.secret_leak_count = 0 AND NOT EXISTS
+		    (SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)
+		    THEN c.previous_body ELSE '' END, s.id
 		FROM old_db.recall_changes c
 		LEFT JOIN _codex_page_metadata m ON m.source_id = c.session_id
 		JOIN main.sessions s ON s.id = coalesce(m.target_id, c.session_id)`); err != nil {

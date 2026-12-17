@@ -247,7 +247,13 @@ func (m *Manager) runPassLocked(
 	if err != nil {
 		return result, err
 	}
-	defer func() { runErr = errors.Join(runErr, finish(runErr)) }()
+	defer func() {
+		outcome := runErr
+		if outcome == nil && result.Failed > 0 {
+			outcome = errors.New("one or more sessions failed")
+		}
+		runErr = errors.Join(runErr, finish(outcome))
+	}()
 	passStart := time.Now()
 	if err := m.ensureGeneration(ctx); err != nil {
 		return result, err

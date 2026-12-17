@@ -77,7 +77,7 @@ func (q RecallHistoryQuery) page(scope string) (historyCursor, int, error) {
 	}
 	if q.Cursor != "" {
 		b, err := base64.RawURLEncoding.DecodeString(q.Cursor)
-		if err != nil || json.Unmarshal(b, &cur) != nil || cur.Scope != scope || cur.Since != since || cur.ID <= 0 {
+		if err != nil || json.Unmarshal(b, &cur, json.RejectUnknownMembers(true)) != nil || cur.Scope != scope || cur.Since != since || cur.ID <= 0 {
 			return cur, 0, fmt.Errorf("%w: invalid history cursor", ErrInvalidRecallQuery)
 		}
 		if _, err := time.Parse(extractTimeLayout, cur.At); err != nil {

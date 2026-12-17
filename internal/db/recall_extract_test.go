@@ -81,12 +81,14 @@ func TestExtractGenerationActivateKeepsSingleActive(t *testing.T) {
 	assert.Equal(t, ExtractGenerationActive, states["fp-b"])
 	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, history.Changes, 3, "promotion must not duplicate creation")
-	removed := history.Changes[2]
+	require.Len(t, history.Changes, 5)
+	assert.Equal(t, "promoted", history.Changes[2].Kind)
+	removed := history.Changes[3]
 	assert.Equal(t, "e-fp-a", removed.EntryID)
 	assert.Equal(t, "generation-swap", removed.Reason)
-	assert.Empty(t, removed.PreviousTitle)
-	assert.Empty(t, removed.PreviousBody)
+	assert.Equal(t, "t", removed.PreviousTitle)
+	assert.Equal(t, "b", removed.PreviousBody)
+	assert.Equal(t, "promoted", history.Changes[4].Kind)
 	detail, err := d.GetRecallRun(ctx, removed.RunID, RecallHistoryQuery{})
 	require.NoError(t, err)
 	require.NotNil(t, detail)
@@ -1242,6 +1244,17 @@ func TestRefreshExtractedSessionCoverageSyncsContext(t *testing.T) {
 	assert.Equal(t, "/new", got.CWD)
 	assert.Equal(t, "feature", got.GitBranch)
 	assert.Equal(t, "codex", got.Agent)
+	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	var updated []RecallChange
+	for _, change := range history.Changes {
+		if change.Kind == "updated" {
+			updated = append(updated, change)
+		}
+	}
+	require.Len(t, updated, 1)
+	assert.Equal(t, "context-changed", updated[0].Reason)
+	assert.Equal(t, "e-auto", updated[0].EntryID)
 
 	// Human-touched entries and other generations or sessions stay as they
 	// were.
@@ -1256,6 +1269,9 @@ func TestRefreshExtractedSessionCoverageSyncsContext(t *testing.T) {
 	// An already-synchronized corpus refreshes without error.
 	_, err = d.RefreshExtractedSessionCoverage(ctx, refreshRequest(snapshot))
 	require.NoError(t, err)
+	after, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	assert.Len(t, after.Changes, len(history.Changes))
 }
 
 // TestRefreshExtractedSessionCoverageRefusesDrift pins the refresh guard: a
@@ -1897,6 +1913,15 @@ func TestActivateExtractGenerationSwitchesServedEntries(t *testing.T) {
 		"human-reviewed entries are not lifecycle-managed")
 	assert.Equal(t, "archived", status("e-rejected"),
 		"human-rejected entries are not lifecycle-managed")
+	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	last := history.Changes[len(history.Changes)-1]
+	assert.Equal(t, "promoted", last.Kind)
+	assert.Equal(t, "e-new-staged", last.EntryID)
+	retirement := history.Changes[len(history.Changes)-2]
+	assert.Equal(t, "removed", retirement.Kind)
+	assert.Equal(t, "current", retirement.State)
+	assert.Equal(t, "b", retirement.PreviousBody)
 }
 
 func TestRetireExtractGenerationArchivesServedEntries(t *testing.T) {
@@ -1925,13 +1950,14 @@ func TestRetireExtractGenerationArchivesServedEntries(t *testing.T) {
 		"retiring a generation must stop serving its entries")
 	runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, runs.Runs, 2)
-	assert.Equal(t, "retire", runs.Runs[0].Kind)
+	require.Len(t, runs.Runs, 3)
+	assert.Equal(t, "activate", runs.Runs[0].Kind)
 	assert.Equal(t, 1, runs.Runs[0].Removed)
 	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, history.Changes, 2)
-	assert.Equal(t, "generation-swap", history.Changes[1].Reason)
+	require.Len(t, history.Changes, 3)
+	assert.Equal(t, "generation-swap", history.Changes[2].Reason)
+	assert.Equal(t, "b", history.Changes[2].PreviousBody)
 }
 
 func TestActivateExtractGenerationWithOnlyHumanApprovedEntries(t *testing.T) {
@@ -2880,6 +2906,18 @@ func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
 			assert.Nil(t, fluxEntry,
 				"staged output of a session in transient flux must be "+
 					"deleted, not promoted or stranded archived")
+			history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+			require.NoError(t, err)
+			foundRemoval := false
+			for _, change := range history.Changes {
+				if change.EntryID == "e-flux" && change.Kind == "removed" {
+					foundRemoval = true
+					assert.Equal(t, "ineligible", change.Reason)
+					assert.Equal(t, "t", change.PreviousTitle)
+					assert.Equal(t, "b", change.PreviousBody)
+				}
+			}
+			assert.True(t, foundRemoval)
 			_, found, err := d.ExtractProgress(ctx, "sess-flux", "fp-a")
 			require.NoError(t, err)
 			assert.False(t, found,
@@ -3554,9 +3592,10 @@ func TestRefreshExtractedSessionCoverageRestoresProvenance(t *testing.T) {
 	assert.True(t, entries[0].ProvenanceOK)
 	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, history.Changes, 2)
+	require.Len(t, history.Changes, 4)
 	assert.Equal(t, "revoked", history.Changes[1].Kind)
 	assert.Equal(t, "current", history.Changes[1].State)
+	assert.Equal(t, "restored", history.Changes[3].Kind)
 	require.Len(t, entry.Evidence, 1)
 	evidence := entry.Evidence[0]
 	assert.NotEmpty(t, evidence.ContentDigest)

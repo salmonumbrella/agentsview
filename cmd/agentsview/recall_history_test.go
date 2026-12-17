@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -17,6 +18,17 @@ import (
 	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/server"
 )
+
+func TestPrintRecallHistorySanitizesTerminal(t *testing.T) {
+	var out bytes.Buffer
+	printRecallHistory(&out, nil, []db.RecallChange{{
+		EntryID: "entry\x1b[31m", PreviousTitle: "title\rspoof", PreviousBody: "body\x1b]52;payload",
+	}}, "")
+	assert.NotContains(t, out.String(), "\x1b")
+	assert.NotContains(t, out.String(), "\r")
+	assert.Contains(t, out.String(), "title")
+	assert.Contains(t, out.String(), "body")
+}
 
 func TestRecallHistoryReaders(t *testing.T) {
 	dir := t.TempDir()
