@@ -268,16 +268,19 @@ func (db *DB) ActivateExtractGeneration(
 	// transaction as the state flip: staged (archived) entries of the newly
 	// active generation are promoted, and other generations' still-automatic
 	// entries are archived. Human-touched entries are never moved.
+	run := recallRunFor(ctx, "activate", fingerprint)
+	const retiring = `WHERE review_state = 'unreviewed_auto' AND status = 'accepted'
+		  AND source_run_id != ?
+		  AND source_run_id IN
+		      (SELECT fingerprint FROM recall_extract_generations)`
+	if err := run.capture(ctx, tx, "removed", "generation-swap", "", "recall_entries "+retiring, fingerprint); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE recall_entries
 		SET status = 'archived',
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-		WHERE review_state = 'unreviewed_auto' AND status = 'accepted'
-		  AND source_run_id != ?
-		  AND source_run_id IN
-		      (SELECT fingerprint FROM recall_extract_generations)`,
-		fingerprint,
-	); err != nil {
+		`+retiring, fingerprint); err != nil {
 		return fmt.Errorf("archiving retired generation entries: %w", err)
 	}
 	// Promotion re-verifies full eligibility inside the activation
@@ -296,24 +299,24 @@ func (db *DB) ActivateExtractGeneration(
 			WHERE s.id = ` + idColumn + ` AND ` + eligible + `)`
 	}
 	staleArgs := append([]any{fingerprint}, eligibleArgs...)
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM recall_entries
-		WHERE review_state = 'unreviewed_auto' AND status = 'archived'
-		  AND source_run_id = ?
-		  AND `+
-		staleSessionFor("recall_entries.source_session_id"),
-		staleArgs...,
-	); err != nil {
+	staleEntries := `recall_entries WHERE review_state = 'unreviewed_auto' AND status = 'archived'
+		AND source_run_id = ? AND ` + staleSessionFor("recall_entries.source_session_id")
+	staleProgress := `recall_extract_progress WHERE generation_fingerprint = ? AND ` + staleSessionFor("recall_extract_progress.session_id")
+	// Take both sets before either delete. A digest reset can leave only progress.
+	if err := scrubRecallChangesTx(ctx, tx, "SELECT source_session_id FROM "+staleEntries, staleArgs...); err != nil {
+		return err
+	}
+	if err := scrubRecallChangesTx(ctx, tx, "SELECT session_id FROM "+staleProgress, staleArgs...); err != nil {
+		return err
+	}
+	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", staleEntries, staleArgs...); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+staleEntries, staleArgs...); err != nil {
 		return fmt.Errorf(
 			"clearing staged entries of ineligible sessions: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM recall_extract_progress
-		WHERE generation_fingerprint = ?
-		  AND `+
-		staleSessionFor("recall_extract_progress.session_id"),
-		staleArgs...,
-	); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+staleProgress, staleArgs...); err != nil {
 		return fmt.Errorf(
 			"clearing progress of ineligible sessions: %w", err)
 	}
@@ -612,14 +615,17 @@ func (db *DB) RetireExtractGeneration(
 	}
 	// A retired generation stops serving: its still-automatic entries are
 	// archived in the same transaction. Human-touched entries are kept.
+	run := recallRunFor(ctx, "retire", fingerprint)
+	const retiring = `WHERE review_state = 'unreviewed_auto' AND status = 'accepted'
+		  AND source_run_id = ?`
+	if err := run.capture(ctx, tx, "removed", "generation-swap", "", "recall_entries "+retiring, fingerprint); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE recall_entries
 		SET status = 'archived',
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-		WHERE review_state = 'unreviewed_auto' AND status = 'accepted'
-		  AND source_run_id = ?`,
-		fingerprint,
-	); err != nil {
+		`+retiring, fingerprint); err != nil {
 		return fmt.Errorf("archiving retired generation entries: %w", err)
 	}
 	return tx.Commit()
@@ -655,6 +661,9 @@ func (db *DB) extractGenerationByFingerprint(
 // reading the messages the digest describes, so a write landing during
 // derivation still compares as after the stamp and re-opens the session.
 type ExtractProgressUpsert struct {
+	// SecretMatch retracts stale output without retaining a snapshot between
+	// this digest reset and the separate guarded failure transition.
+	SecretMatch   bool
 	SessionID     string
 	Fingerprint   string
 	ContentDigest string
@@ -713,18 +722,29 @@ func (db *DB) UpsertExtractProgress(
 	// failure between the two can leave a done row claiming coverage for
 	// entries that no longer exist. Human-touched entries are never
 	// machine-deleted.
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM recall_entries
-		WHERE review_state = 'unreviewed_auto'
+	run := recallRunFor(ctx, "extract", fingerprint)
+	const stale = `WHERE review_state = 'unreviewed_auto'
 		  AND source_run_id = ?
 		  AND source_session_id = ?
 		  AND EXISTS (
 			SELECT 1 FROM recall_extract_progress p
 			WHERE p.session_id = ? AND p.generation_fingerprint = ?
 			  AND p.content_digest != ?
-		  )`,
-		fingerprint, sessionID, sessionID, fingerprint, contentDigest,
-	); err != nil {
+		  )`
+	reason := "transcript-changed"
+	if u.SecretMatch {
+		reason = "privacy-retraction"
+		if err := scrubRecallChangesTx(ctx, tx, "?", sessionID); err != nil {
+			return zero, err
+		}
+	}
+	args := []any{fingerprint, sessionID, sessionID, fingerprint, contentDigest}
+	if err := run.capture(ctx, tx, "removed", reason, "", "recall_entries "+stale, args...); err != nil {
+		return zero, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM recall_entries
+		`+stale, args...); err != nil {
 		return zero, fmt.Errorf(
 			"removing stale entries for session %s: %w", sessionID, err)
 	}
@@ -1539,6 +1559,10 @@ func insertExtractedRecallEntriesTx(
 	ctx context.Context, tx *sql.Tx, entries []RecallEntry,
 ) (int, error) {
 	inserted := 0
+	if len(entries) == 0 {
+		return 0, nil
+	}
+	run := recallRunFor(ctx, "extract", entries[0].SourceRunID)
 	for _, entry := range entries {
 		if entry.ID == "" {
 			return 0, errors.New("extracted recall entry id is required")
@@ -1555,7 +1579,7 @@ func insertExtractedRecallEntriesTx(
 				"checking extracted entry %s: %w", entry.ID, err,
 			)
 		}
-		if err := insertRecallEntryTx(ctx, tx, entry); err != nil {
+		if err := insertRecallEntryTx(ctx, tx, entry, &run); err != nil {
 			return 0, err
 		}
 		inserted++
@@ -1900,12 +1924,19 @@ func retractExtractOutputTx(
 	entryArgs := make([]any, 0, len(args)+1)
 	entryArgs = append(entryArgs, corerecall.ReviewStateUnreviewedAuto)
 	entryArgs = append(entryArgs, args...)
-	result, err := tx.ExecContext(ctx, `
-		DELETE FROM `+entryTable+`
+	if err := scrubRecallChangesTx(ctx, tx, sessionIDs, args...); err != nil {
+		return 0, 0, err
+	}
+	run := recallRunFor(ctx, "reconcile", "")
+	selection := entryTable + `
 		WHERE review_state = ?
 		  AND source_run_id IN
 		      (SELECT fingerprint FROM recall_extract_generations)
-		  AND source_session_id IN (`+sessionIDs+`)`, entryArgs...)
+		  AND source_session_id IN (` + sessionIDs + `)`
+	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", selection, entryArgs...); err != nil {
+		return 0, 0, err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM "+selection, entryArgs...)
 	if err != nil {
 		return 0, 0, fmt.Errorf("deleting ineligible entries: %w", err)
 	}
@@ -1948,13 +1979,16 @@ func (db *DB) DiscardExtractedSessionOutput(
 		return fmt.Errorf("begin extract discard: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	run := recallRunFor(ctx, "extract", failure.Fingerprint)
+	const discarded = `WHERE source_run_id = ? AND source_session_id = ?
+			AND review_state = ?`
+	args := []any{failure.Fingerprint, failure.SessionID, corerecall.ReviewStateUnreviewedAuto}
+	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", "recall_entries "+discarded, args...); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM recall_entries
-		WHERE source_run_id = ? AND source_session_id = ?
-			AND review_state = ?`,
-		failure.Fingerprint, failure.SessionID,
-		corerecall.ReviewStateUnreviewedAuto,
-	); err != nil {
+		`+discarded, args...); err != nil {
 		return fmt.Errorf(
 			"discarding entries for session %s: %w", failure.SessionID, err)
 	}
@@ -1987,6 +2021,9 @@ func (db *DB) DiscardExtractedSessionOutput(
 			"discarding session %s under digest %s at cursor %d: %w",
 			failure.SessionID, failure.ExpectedDigest,
 			failure.ExpectedCursor, ErrStaleExtractProgress)
+	}
+	if err := scrubRecallChangesTx(ctx, tx, "?", failure.SessionID); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit extract discard: %w", err)

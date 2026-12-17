@@ -52,6 +52,7 @@ func newRecallCommand() *cobra.Command {
 	addLocalReadFlag(cmd, cmd.PersistentFlags())
 
 	cmd.AddCommand(newRecallListCommand())
+	cmd.AddCommand(newRecallRunsCommand(), newRecallChangesCommand())
 	cmd.AddCommand(newRecallGetCommand())
 	cmd.AddCommand(newRecallQueryCommand())
 	cmd.AddCommand(newRecallStatsCommand())

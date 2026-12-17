@@ -237,7 +237,9 @@ func (db *DB) WriteSessionBatchContext(
 			)
 		}
 
-		var sessionRecallRevocations recallEvidenceRevocationEvents
+		// Carry the transaction's sync run into the savepoint. Publish the
+		// extended slice only on release so rollback also forgets a new run.
+		sessionRecallRevocations := pendingRecallRevocations
 		messagesWritten, copyID, err := db.writeSessionBatchPreservingPinsTx(ctx, tx, ctxTx, write, &sessionRecallRevocations)
 		switch {
 		case err == nil:
@@ -247,10 +249,7 @@ func (db *DB) WriteSessionBatchContext(
 					savepoint, err,
 				)
 			}
-			pendingRecallRevocations = append(
-				pendingRecallRevocations,
-				sessionRecallRevocations...,
-			)
+			pendingRecallRevocations = sessionRecallRevocations
 			result.WrittenSessions++
 			result.WrittenMessages += messagesWritten
 			result.WrittenIndexes = append(result.WrittenIndexes, i)

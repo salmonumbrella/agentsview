@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-15
+last_edited: 2026-12-16
 title: CLI Reference
 description: All AgentsView commands, flags, and environment variables
 ---
@@ -2756,6 +2756,9 @@ limitations, see [Recall (Experimental)](/docs/recall/).
 
 ```bash
 agentsview recall list [--updated-since <timestamp>] [--created-since <timestamp>] [--cursor <cursor>]
+agentsview recall runs [--since <timestamp>] [--limit <n>] [--cursor <cursor>]
+agentsview recall runs show <id> [--since <timestamp>] [--limit <n>] [--cursor <cursor>]
+agentsview recall changes [--since <timestamp>] [--limit <n>] [--cursor <cursor>]
 agentsview recall get <id>
 agentsview recall query <text>
 agentsview recall brief <task>
@@ -2775,6 +2778,11 @@ pass the returned `next_cursor` to `--cursor` for the next page. If Recall
 changes while you walk pages, restart from the first page with the same
 original time bounds. See [Recall](/docs/recall/) for following changes over
 time.
+
+Use [change history](/docs/recall/#change-history) to inspect committed
+changes and removal reasons. `runs` lists the newest runs first. `changes`
+starts with the oldest change at or after the inclusive RFC3339 bound.
+Use `--json` for structured output and `--cursor` to continue a page.
 
 Model-backed extraction requires an enabled `[recall.extract]` config section;
 see [Recall](/docs/recall/#automatic-extraction). `preview` replaces the

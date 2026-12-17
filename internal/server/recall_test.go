@@ -2003,3 +2003,11 @@ func TestListRecallEntriesTimeBounds(t *testing.T) {
 	assertErrorResponse(t, search,
 		"invalid recall query: cannot combine search text with time bounds; omit the search query")
 }
+
+func TestRecallHistoryUnavailableOnMirror(t *testing.T) {
+	te := setupHostOnly(t)
+	for _, path := range []string{"runs", "runs/1", "changes"} {
+		w := te.get(t, "/api/v1/recall/"+path)
+		assertStatus(t, w, http.StatusNotImplemented)
+	}
+}

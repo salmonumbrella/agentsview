@@ -24,6 +24,7 @@ default), meaning (`vector`), or both (`hybrid`).
 Right now, Recall runs locally on SQLite only. The CLI includes:
 
 - `recall list`, `get`, and `stats` to inspect entries and corpus state;
+- `recall runs` and `recall changes` to inspect change history
 - `recall query` for ranked lexical, vector, or hybrid retrieval;
 - `recall brief` to build a packed, trusted task briefing;
 - `recall extract` for opt-in model-backed extraction (see
@@ -37,9 +38,10 @@ for entries created at or after that time. Both bounds are inclusive to the
 millisecond, filtering `updated_since` against `updated_at` and `created_since`
 against `created_at`. When you pass both, an entry must satisfy both bounds.
 
-Time-bounded lists only return entries that still exist and do not report
-deletions. If you mirror Recall elsewhere, periodically reconcile your copy
-against a full listing and remove entries that are no longer present.
+To mirror Recall, combine the bounded list with
+[change history](#change-history). The list supplies current entries, including
+promotions, restored provenance and changes to project context. History explains
+removals, supersessions, reviews and evidence revocations.
 
 A bounded list returns the oldest change first and includes both archived and
 accepted entries unless you add a status filter, though `trusted_only` still
@@ -70,6 +72,63 @@ changes:
 An archive created before Recall tracked changes can return a bounded result as
 long as it fits on one page. If more entries match, narrow your bounds or
 filters until they fit on a single page.
+
+## Change history
+
+Use `recall runs` to find a pass, then inspect what it committed. A run ID
+identifies one operation. The same extraction generation can have many runs.
+
+```bash
+agentsview recall runs --limit 10
+agentsview recall runs show 42 --json
+agentsview recall changes --since 2026-12-01T00:00:00Z --json
+```
+
+Runs appear newest first. Each run reports its kind, status, timestamps,
+generation when applicable and counts of the changes still in history. A failed
+or interrupted run can have committed changes. Successful runs with no changes
+are omitted. When a writer takes over the archive, it marks abandoned runs
+interrupted.
+
+Changes appear oldest first. Within a run, `seq` gives commit order. The entry
+reference resolves when you read it. A `current` entry still exists and may be
+archived or untrusted. A `superseded` entry points to the superseding run when
+that history remains. An `unavailable` entry no longer exists.
+
+| Change       | Meaning                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `created`    | An entry was stored, possibly staged for a later promotion.                                                                                |
+| `removed`    | `transcript-changed` replaces stale output, `generation-swap` archives older output, and `privacy-retraction` withdraws ineligible output. |
+| `reviewed`   | The owner approved the entry or archived it with `owner-rejected`.                                                                         |
+| `superseded` | A `knowledge-update` names the replacement in `replaced_by`.                                                                               |
+| `revoked`    | Sync could no longer verify the evidence (`evidence-unsupported`).                                                                         |
+
+Only a transcript change can keep the previous title and body. Trashing or
+retracting a session erases that text from every earlier change for the session.
+Retractions keep the entry ID and reason. Permanently deleting the session
+removes its change rows too.
+
+Use `GET /api/v1/recall/runs`, `GET /api/v1/recall/runs/{id}` or
+`GET /api/v1/recall/changes` on a SQLite daemon with API 87 or later. MCP
+exposes `list_recall_changes`. All accept `since`, `limit` and `cursor`. `since`
+is an inclusive RFC3339 timestamp applied to run starts for the run list and to
+individual changes otherwise. Follow each `next_cursor` with the same bound
+until it is empty.
+
+Keep a separate checkpoint for changes. Save the final `changed_at` after
+processing all pages and deduplicate by change `id` at the boundary. Match
+entries by `entry_id`. Extraction can reuse an ID after a digest reset. Refresh
+the current entry from the bounded list after applying removals. Promotion,
+restored provenance and context updates appear only in that list. Periodically
+compare against a full listing and treat unexplained absences as retractions.
+Permanent deletion, pruning and changes before history began can all leave gaps.
+
+History is kept indefinitely by default. To keep 90 days, set
+`history_retention = "2160h"` under `[recall]`. Use a positive duration in
+hours, minutes or seconds. The daemon prunes hourly in batches and retains the
+creation record for each surviving entry.
+
+## Browse Recall
 
 The top-level **Recall** page has two tabs:
 
@@ -318,9 +377,9 @@ automated, secret-bearing, and project-excluded sessions.
    that can't extract, such as an embedding model, fails here. Recall turns on
    only after this check passes.
 1. Turn on **Turn on Recall**. AgentsView saves `[recall.extract]`, restarts
-   itself, and the Recall page then shows extraction progress. Select **Refresh**
-   to update it. Where AgentsView can't restart itself,
-   Settings says to restart it the way you started it.
+   itself, and the Recall page then shows extraction progress. Select
+   **Refresh** to update it. Where AgentsView can't restart itself, Settings
+   says to restart it the way you started it.
 
 While Recall is on, change a field, check the model with **Test**, and select
 **Save** to apply it. Changing the model later builds a new generation of

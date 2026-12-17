@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -32,6 +33,9 @@ func (s *Server) registerRecallRoutes() {
 		body                        reflect.Type
 		contentType                 string
 	}{
+		{http.MethodGet, "/runs", "List Recall runs", s.handleRecallRuns, reflect.TypeFor[db.RecallRuns](), "since cursor", "limit", "", nil, ""},
+		{http.MethodGet, "/runs/{id}", "Get a Recall run and its changes", s.handleRecallRuns, reflect.TypeFor[db.RecallRunDetail](), "since cursor", "limit", "", nil, ""},
+		{http.MethodGet, "/changes", "List Recall changes", s.handleRecallChanges, reflect.TypeFor[db.RecallChanges](), "since cursor", "limit", "", nil, ""},
 		{http.MethodGet, "/entries", "List recall entries", s.handleListRecallEntries, reflect.TypeFor[recallEntriesResponse](), "q project cwd git_branch agent type scope status review_state extractor_method source_session_id source_episode_id source_run_id supersedes_entry_id superseded_by_entry_id cursor updated_since created_since", "limit", "trusted_only", nil, ""},
 		{http.MethodGet, "/entries/{id}", "Get recall entry", s.handleGetRecallEntry, reflect.TypeFor[db.RecallEntry](), "", "", "", nil, ""},
 		{http.MethodPost, "/entries/{id}/review", "Review recall entry", s.handleReviewRecallEntry, reflect.TypeFor[db.RecallEntry](), "", "", "", reflect.TypeFor[reviewRecallEntryRequest](), "application/json"},
@@ -129,6 +133,62 @@ func (s *Server) handleRecallReviewError(w http.ResponseWriter, err error) {
 		errors.Is(err, db.ErrRecallReviewProvenance):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func (s *Server) recallHistoryRequest(w http.ResponseWriter, r *http.Request) (*db.DB, db.RecallHistoryQuery) {
+	local, ok := s.db.(*db.DB)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "Recall history requires a SQLite archive")
+		return nil, db.RecallHistoryQuery{}
+	}
+	limit, ok := parseIntParam(w, r, "limit")
+	if !ok {
+		return nil, db.RecallHistoryQuery{}
+	}
+	q := r.URL.Query()
+	return local, db.RecallHistoryQuery{Limit: limit, Since: q.Get("since"), Cursor: q.Get("cursor")}
+}
+
+func (s *Server) handleRecallRuns(w http.ResponseWriter, r *http.Request) {
+	local, q := s.recallHistoryRequest(w, r)
+	if local == nil {
+		return
+	}
+	if raw := r.PathValue("id"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid Recall run ID")
+			return
+		}
+		detail, err := local.GetRecallRun(r.Context(), id, q)
+		if err == nil && detail == nil {
+			writeError(w, http.StatusNotFound, "Recall run not found")
+			return
+		}
+		writeRecallHistory(w, detail, err)
+		return
+	}
+	runs, err := local.ListRecallRuns(r.Context(), q)
+	writeRecallHistory(w, runs, err)
+}
+
+func (s *Server) handleRecallChanges(w http.ResponseWriter, r *http.Request) {
+	local, q := s.recallHistoryRequest(w, r)
+	if local == nil {
+		return
+	}
+	page, err := local.ListRecallChanges(r.Context(), q)
+	writeRecallHistory(w, page, err)
+}
+
+func writeRecallHistory(w http.ResponseWriter, page any, err error) {
+	if err == nil {
+		writeJSON(w, http.StatusOK, page)
+		return
+	}
+	if !handleInvalidRecallQuery(w, err) && !handleContextError(w, err) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
 }

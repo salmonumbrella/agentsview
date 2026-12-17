@@ -120,6 +120,14 @@ func (db *DB) ReviewRecallEntry(
 		)
 	}
 
+	run := recallRunFor(ctx, "review", "")
+	reason := ""
+	if action == RecallReviewArchive {
+		reason = "owner-rejected"
+	}
+	if err := run.capture(ctx, tx, "reviewed", reason, "", "recall_entries WHERE id=?", id); err != nil {
+		return RecallEntry{}, err
+	}
 	entry, err := scanRecallEntryRow(tx.QueryRowContext(ctx,
 		"SELECT "+recallBaseCols+" FROM recall_entries WHERE id = ?", id))
 	if err != nil {

@@ -83,10 +83,17 @@ func (db *DB) ImportAcceptedRecallEntriesJSONL(
 
 func (db *DB) ImportAcceptedRecallEntriesJSONLWithOptions(
 	ctx context.Context, r io.Reader, opts RecallImportOptions,
-) (RecallImportResult, error) {
-	var result RecallImportResult
+) (result RecallImportResult, runErr error) {
 	if err := db.requireDerivedTextStorage("recall entries"); err != nil {
 		return result, err
+	}
+	if !opts.DryRun {
+		var finish func(error) error
+		ctx, finish, runErr = db.StartRecallRun(ctx, "import", "")
+		if runErr != nil {
+			return result, runErr
+		}
+		defer func() { runErr = errors.Join(runErr, finish(runErr)) }()
 	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -435,6 +442,7 @@ func (db *DB) importAcceptedRecallEntry(
 		}
 	}
 
+	run := recallRunFor(ctx, "import", "")
 	if recall.SupersedesEntryID != "" {
 		if recall.SupersedesEntryID == recall.ID {
 			return false, errors.New("replacement entry id must differ from superseded entry id")
@@ -445,7 +453,7 @@ func (db *DB) importAcceptedRecallEntry(
 		); err != nil {
 			return false, err
 		}
-	} else if err := insertRecallEntryTx(ctx, tx, recall); err != nil {
+	} else if err := insertRecallEntryTx(ctx, tx, recall, &run); err != nil {
 		return false, err
 	}
 

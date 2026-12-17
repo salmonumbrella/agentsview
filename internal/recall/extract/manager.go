@@ -239,11 +239,15 @@ func (m *Manager) TryPass(
 
 func (m *Manager) runPassLocked(
 	ctx context.Context, opts PassOptions,
-) (PassResult, error) {
-	var result PassResult
+) (result PassResult, runErr error) {
 	if m.cfg.DB.ArchiveContent().UsageOnly() {
 		return result, fmt.Errorf("%w: recall extraction is unavailable with archive_content=usage", db.ErrArchiveContentExcluded)
 	}
+	ctx, finish, err := m.cfg.DB.StartRecallRun(ctx, "extract", m.fingerprint)
+	if err != nil {
+		return result, err
+	}
+	defer func() { runErr = errors.Join(runErr, finish(runErr)) }()
 	passStart := time.Now()
 	if err := m.ensureGeneration(ctx); err != nil {
 		return result, err
@@ -792,6 +796,7 @@ func (m *Manager) extractSession(
 		} else {
 			created, err := m.cfg.DB.UpsertExtractProgress(
 				ctx, db.ExtractProgressUpsert{
+					SecretMatch:   secretMatches > 0,
 					SessionID:     sessionID,
 					Fingerprint:   m.fingerprint,
 					ContentDigest: digest,

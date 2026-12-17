@@ -334,6 +334,15 @@ func (t *toolset) queryRecall(
 	}, nil
 }
 
+func (t *toolset) listRecallChanges(ctx context.Context, _ *mcp.CallToolRequest, q db.RecallHistoryQuery) (*mcp.CallToolResult, db.RecallChanges, error) {
+	q.Limit = clampLimit(q.Limit, defaultListLimit, maxListLimit)
+	page, err := t.svc.ListRecallChanges(ctx, q)
+	if err != nil {
+		return nil, db.RecallChanges{}, err
+	}
+	return nil, *page, nil
+}
+
 type listRecallIn struct {
 	UpdatedSince    string `json:"updated_since,omitempty" jsonschema:"Include entries updated at or after this RFC3339 timestamp."`
 	CreatedSince    string `json:"created_since,omitempty" jsonschema:"Include entries created at or after this RFC3339 timestamp."`

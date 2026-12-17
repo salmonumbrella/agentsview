@@ -56,6 +56,7 @@ const (
 )
 
 type recallEvidenceRevocationEvent struct {
+	runID     int64
 	entryID   string
 	sessionID string
 	reason    recallEvidenceRevocationReason
@@ -847,7 +848,15 @@ func revokeRecallEvidenceEntryTx(
 		)
 	}
 	if affected == 1 {
+		run := recallRun{kind: "sync"}
+		if len(*pending) > 0 {
+			run.id = (*pending)[0].runID
+		}
+		if err := run.capture(ctx, tx, "revoked", "evidence-unsupported", "", "recall_entries WHERE id=?", entryID); err != nil {
+			return err
+		}
 		*pending = append(*pending, recallEvidenceRevocationEvent{
+			runID:     run.id,
 			entryID:   entryID,
 			sessionID: sessionID,
 			reason:    reason,

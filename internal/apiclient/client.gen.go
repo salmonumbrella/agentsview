@@ -1926,6 +1926,50 @@ func (o *PatchAPIV1RawSyncUploadsUploadIDRequestOptions) GetHeader() (map[string
 	return runtime.AsMap[string](o.Header)
 }
 
+// GetAPIV1RecallChangesRequestOptions is the options needed to make a request to GetAPIV1RecallChanges.
+type GetAPIV1RecallChangesRequestOptions struct {
+	Query *GetAPIV1RecallChangesQuery
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *GetAPIV1RecallChangesRequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *GetAPIV1RecallChangesRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *GetAPIV1RecallChangesRequestOptions) GetQuery() (map[string]any, error) {
+	return runtime.AsMap[any](o.Query)
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *GetAPIV1RecallChangesRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *GetAPIV1RecallChangesRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // GetAPIV1RecallEntriesRequestOptions is the options needed to make a request to GetAPIV1RecallEntries.
 type GetAPIV1RecallEntriesRequestOptions struct {
 	Query *GetAPIV1RecallEntriesQuery
@@ -2108,6 +2152,103 @@ func (o *PostAPIV1RecallQueryRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *PostAPIV1RecallQueryRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// GetAPIV1RecallRunsRequestOptions is the options needed to make a request to GetAPIV1RecallRuns.
+type GetAPIV1RecallRunsRequestOptions struct {
+	Query *GetAPIV1RecallRunsQuery
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *GetAPIV1RecallRunsRequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *GetAPIV1RecallRunsRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *GetAPIV1RecallRunsRequestOptions) GetQuery() (map[string]any, error) {
+	return runtime.AsMap[any](o.Query)
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *GetAPIV1RecallRunsRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *GetAPIV1RecallRunsRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// GetAPIV1RecallRunsIDRequestOptions is the options needed to make a request to GetAPIV1RecallRunsID.
+type GetAPIV1RecallRunsIDRequestOptions struct {
+	PathParams *GetAPIV1RecallRunsIDPath
+	Query      *GetAPIV1RecallRunsIDQuery
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *GetAPIV1RecallRunsIDRequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.PathParams != nil {
+		if v, ok := any(o.PathParams).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *GetAPIV1RecallRunsIDRequestOptions) GetPathParams() (map[string]any, error) {
+	return runtime.AsMap[any](o.PathParams)
+}
+
+// GetQuery returns the query params as a map.
+func (o *GetAPIV1RecallRunsIDRequestOptions) GetQuery() (map[string]any, error) {
+	return runtime.AsMap[any](o.Query)
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *GetAPIV1RecallRunsIDRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *GetAPIV1RecallRunsIDRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
@@ -6630,10 +6771,13 @@ type ClientInterface interface {
 	PostAPIV1RawSyncUploadsWithResponse(ctx context.Context, options *PostAPIV1RawSyncUploadsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1RawSyncUploadsResp, error)
 	HeadAPIV1RawSyncUploadsUploadIDWithResponse(ctx context.Context, options *HeadAPIV1RawSyncUploadsUploadIDRequestOptions, reqEditors ...runtime.RequestEditorFn) (*HeadAPIV1RawSyncUploadsUploadIDResp, error)
 	PatchAPIV1RawSyncUploadsUploadIDWithResponse(ctx context.Context, options *PatchAPIV1RawSyncUploadsUploadIDRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PatchAPIV1RawSyncUploadsUploadIDResp, error)
+	GetAPIV1RecallChangesWithResponse(ctx context.Context, options *GetAPIV1RecallChangesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallChangesResp, error)
 	GetAPIV1RecallEntriesWithResponse(ctx context.Context, options *GetAPIV1RecallEntriesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallEntriesResp, error)
 	GetAPIV1RecallEntriesIDWithResponse(ctx context.Context, options *GetAPIV1RecallEntriesIDRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallEntriesIDResp, error)
 	PostAPIV1RecallImportWithResponse(ctx context.Context, options *PostAPIV1RecallImportRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1RecallImportResp, error)
 	PostAPIV1RecallQueryWithResponse(ctx context.Context, options *PostAPIV1RecallQueryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1RecallQueryResp, error)
+	GetAPIV1RecallRunsWithResponse(ctx context.Context, options *GetAPIV1RecallRunsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallRunsResp, error)
+	GetAPIV1RecallRunsIDWithResponse(ctx context.Context, options *GetAPIV1RecallRunsIDRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallRunsIDResp, error)
 	GetAPIV1RecentEditsWithResponse(ctx context.Context, options *GetAPIV1RecentEditsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecentEditsResp, error)
 	PostAPIV1RemoteSyncArchiveWithResponse(ctx context.Context, options *PostAPIV1RemoteSyncArchiveRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1RemoteSyncArchiveResp, error)
 	PostAPIV1RemoteSyncManifestWithResponse(ctx context.Context, options *PostAPIV1RemoteSyncManifestRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1RemoteSyncManifestResp, error)
@@ -17058,6 +17202,197 @@ func (c *Client) PatchAPIV1RawSyncUploadsUploadIDWithResponse(ctx context.Contex
 	}
 }
 
+// GetAPIV1RecallChanges List Recall changes
+func (c *Client) GetAPIV1RecallChangesWithResponse(ctx context.Context, options *GetAPIV1RecallChangesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallChangesResp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/recall/changes",
+		Method:     "GET",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/recall/changes")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &GetAPIV1RecallChangesResp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 200:
+		out.JSON200 = new(GetAPIV1RecallChangesResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, nil
+	case 400:
+		out.JSON400 = new(GetAPIV1RecallChangesErrorResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON400); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 401:
+		out.JSON401 = new(GetAPIV1RecallChangesErrorResponseJSON)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON401); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 403:
+		out.JSON403 = new(GetAPIV1RecallChangesErrorResponseJSON403)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON403); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON403",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 404:
+		out.JSON404 = new(GetAPIV1RecallChangesErrorResponseJSON404)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON404); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON404",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 409:
+		out.JSON409 = new(GetAPIV1RecallChangesErrorResponseJSON409)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON409); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON409",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 500:
+		out.JSON500 = new(GetAPIV1RecallChangesErrorResponseJSON500)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON500); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON500",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 501:
+		out.JSON501 = new(GetAPIV1RecallChangesErrorResponseJSON501)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON501); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON501",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 503:
+		out.JSON503 = new(GetAPIV1RecallChangesErrorResponseJSON503)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON503); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON503",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 504:
+		out.JSON504 = new(GetAPIV1RecallChangesErrorResponseJSON504)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON504); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallChangesErrorResponseJSON504",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	default:
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
 // GetAPIV1RecallEntries List recall entries
 func (c *Client) GetAPIV1RecallEntriesWithResponse(ctx context.Context, options *GetAPIV1RecallEntriesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallEntriesResp, error) {
 	var err error
@@ -17813,6 +18148,388 @@ func (c *Client) PostAPIV1RecallQueryWithResponse(ctx context.Context, options *
 					ContentType:   resp.Headers.Get("Content-Type"),
 					ContentLength: len(bodyBytes),
 					TargetType:    "PostAPIV1RecallQueryErrorResponseJSON504",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	default:
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
+// GetAPIV1RecallRuns List Recall runs
+func (c *Client) GetAPIV1RecallRunsWithResponse(ctx context.Context, options *GetAPIV1RecallRunsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallRunsResp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/recall/runs",
+		Method:     "GET",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/recall/runs")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &GetAPIV1RecallRunsResp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 200:
+		out.JSON200 = new(GetAPIV1RecallRunsResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, nil
+	case 400:
+		out.JSON400 = new(GetAPIV1RecallRunsErrorResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON400); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 401:
+		out.JSON401 = new(GetAPIV1RecallRunsErrorResponseJSON)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON401); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 403:
+		out.JSON403 = new(GetAPIV1RecallRunsErrorResponseJSON403)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON403); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON403",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 404:
+		out.JSON404 = new(GetAPIV1RecallRunsErrorResponseJSON404)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON404); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON404",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 409:
+		out.JSON409 = new(GetAPIV1RecallRunsErrorResponseJSON409)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON409); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON409",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 500:
+		out.JSON500 = new(GetAPIV1RecallRunsErrorResponseJSON500)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON500); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON500",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 501:
+		out.JSON501 = new(GetAPIV1RecallRunsErrorResponseJSON501)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON501); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON501",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 503:
+		out.JSON503 = new(GetAPIV1RecallRunsErrorResponseJSON503)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON503); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON503",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 504:
+		out.JSON504 = new(GetAPIV1RecallRunsErrorResponseJSON504)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON504); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsErrorResponseJSON504",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	default:
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
+// GetAPIV1RecallRunsID Get a Recall run and its changes
+func (c *Client) GetAPIV1RecallRunsIDWithResponse(ctx context.Context, options *GetAPIV1RecallRunsIDRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1RecallRunsIDResp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/recall/runs/{id}",
+		Method:     "GET",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/recall/runs/{id}")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &GetAPIV1RecallRunsIDResp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 200:
+		out.JSON200 = new(GetAPIV1RecallRunsIDResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, nil
+	case 400:
+		out.JSON400 = new(GetAPIV1RecallRunsIDErrorResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON400); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 401:
+		out.JSON401 = new(GetAPIV1RecallRunsIDErrorResponseJSON)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON401); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 403:
+		out.JSON403 = new(GetAPIV1RecallRunsIDErrorResponseJSON403)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON403); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON403",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 404:
+		out.JSON404 = new(GetAPIV1RecallRunsIDErrorResponseJSON404)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON404); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON404",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 409:
+		out.JSON409 = new(GetAPIV1RecallRunsIDErrorResponseJSON409)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON409); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON409",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 500:
+		out.JSON500 = new(GetAPIV1RecallRunsIDErrorResponseJSON500)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON500); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON500",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 501:
+		out.JSON501 = new(GetAPIV1RecallRunsIDErrorResponseJSON501)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON501); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON501",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 503:
+		out.JSON503 = new(GetAPIV1RecallRunsIDErrorResponseJSON503)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON503); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON503",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 504:
+		out.JSON504 = new(GetAPIV1RecallRunsIDErrorResponseJSON504)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON504); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1RecallRunsIDErrorResponseJSON504",
 					Body:          bodyBytes,
 					Err:           err,
 				}
@@ -26034,6 +26751,14 @@ func (g GetAPIV1RecallEntriesIDPath) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(g))
 }
 
+type GetAPIV1RecallRunsIDPath struct {
+	ID string `json:"id" validate:"required"`
+}
+
+func (g GetAPIV1RecallRunsIDPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
 type GetAPIV1SessionsIDPath struct {
 	// ID Session ID
 	ID string `json:"id" validate:"required"`
@@ -26750,6 +27475,12 @@ func (g GetAPIV1ProjectsResolveQuery) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(g))
 }
 
+type GetAPIV1RecallChangesQuery struct {
+	Since  *string `json:"since,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
+	Limit  *int    `json:"limit,omitempty"`
+}
+
 type GetAPIV1RecallEntriesQuery struct {
 	Q                   *string `json:"q,omitempty"`
 	Project             *string `json:"project,omitempty"`
@@ -26778,6 +27509,18 @@ type PostAPIV1RecallImportQuery struct {
 	RequireExistingSessions  *bool `json:"require_existing_sessions,omitempty"`
 	AllowPlaceholderSessions *bool `json:"allow_placeholder_sessions,omitempty"`
 	AllowProductionImport    *bool `json:"allow_production_import,omitempty"`
+}
+
+type GetAPIV1RecallRunsQuery struct {
+	Since  *string `json:"since,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
+	Limit  *int    `json:"limit,omitempty"`
+}
+
+type GetAPIV1RecallRunsIDQuery struct {
+	Since  *string `json:"since,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
+	Limit  *int    `json:"limit,omitempty"`
 }
 
 type GetAPIV1RecentEditsQuery struct {
@@ -29067,6 +29810,26 @@ type PatchAPIV1RawSyncUploadsUploadIDErrorResponseJSON503 = APIErrorResponse
 
 type PatchAPIV1RawSyncUploadsUploadIDErrorResponseJSON504 = APIErrorResponse
 
+type GetAPIV1RecallChangesResponse = db.RecallChanges
+
+type GetAPIV1RecallChangesErrorResponse = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON403 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON404 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON409 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON500 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON501 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON503 = APIErrorResponse
+
+type GetAPIV1RecallChangesErrorResponseJSON504 = APIErrorResponse
+
 type GetAPIV1RecallEntriesResponse = RecallEntriesResponse
 
 type GetAPIV1RecallEntriesErrorResponse = APIErrorResponse
@@ -29146,6 +29909,46 @@ type PostAPIV1RecallQueryErrorResponseJSON501 = APIErrorResponse
 type PostAPIV1RecallQueryErrorResponseJSON503 = APIErrorResponse
 
 type PostAPIV1RecallQueryErrorResponseJSON504 = APIErrorResponse
+
+type GetAPIV1RecallRunsResponse = db.RecallRuns
+
+type GetAPIV1RecallRunsErrorResponse = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON403 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON404 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON409 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON500 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON501 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON503 = APIErrorResponse
+
+type GetAPIV1RecallRunsErrorResponseJSON504 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDResponse = db.RecallRunDetail
+
+type GetAPIV1RecallRunsIDErrorResponse = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON403 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON404 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON409 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON500 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON501 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON503 = APIErrorResponse
+
+type GetAPIV1RecallRunsIDErrorResponseJSON504 = APIErrorResponse
 
 type GetAPIV1RecentEditsResponse = db.RecentFileActivityResult
 
@@ -30913,6 +31716,22 @@ type PatchAPIV1RawSyncUploadsUploadIDResp struct {
 	JSON504      *PatchAPIV1RawSyncUploadsUploadIDErrorResponseJSON504
 }
 
+type GetAPIV1RecallChangesResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetAPIV1RecallChangesResponse
+	JSON400      *GetAPIV1RecallChangesErrorResponse
+	JSON401      *GetAPIV1RecallChangesErrorResponseJSON
+	JSON403      *GetAPIV1RecallChangesErrorResponseJSON403
+	JSON404      *GetAPIV1RecallChangesErrorResponseJSON404
+	JSON409      *GetAPIV1RecallChangesErrorResponseJSON409
+	JSON500      *GetAPIV1RecallChangesErrorResponseJSON500
+	JSON501      *GetAPIV1RecallChangesErrorResponseJSON501
+	JSON503      *GetAPIV1RecallChangesErrorResponseJSON503
+	JSON504      *GetAPIV1RecallChangesErrorResponseJSON504
+}
+
 type GetAPIV1RecallEntriesResp struct {
 	HTTPResponse *http.Response
 	Body         []byte
@@ -30975,6 +31794,38 @@ type PostAPIV1RecallQueryResp struct {
 	JSON501      *PostAPIV1RecallQueryErrorResponseJSON501
 	JSON503      *PostAPIV1RecallQueryErrorResponseJSON503
 	JSON504      *PostAPIV1RecallQueryErrorResponseJSON504
+}
+
+type GetAPIV1RecallRunsResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetAPIV1RecallRunsResponse
+	JSON400      *GetAPIV1RecallRunsErrorResponse
+	JSON401      *GetAPIV1RecallRunsErrorResponseJSON
+	JSON403      *GetAPIV1RecallRunsErrorResponseJSON403
+	JSON404      *GetAPIV1RecallRunsErrorResponseJSON404
+	JSON409      *GetAPIV1RecallRunsErrorResponseJSON409
+	JSON500      *GetAPIV1RecallRunsErrorResponseJSON500
+	JSON501      *GetAPIV1RecallRunsErrorResponseJSON501
+	JSON503      *GetAPIV1RecallRunsErrorResponseJSON503
+	JSON504      *GetAPIV1RecallRunsErrorResponseJSON504
+}
+
+type GetAPIV1RecallRunsIDResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetAPIV1RecallRunsIDResponse
+	JSON400      *GetAPIV1RecallRunsIDErrorResponse
+	JSON401      *GetAPIV1RecallRunsIDErrorResponseJSON
+	JSON403      *GetAPIV1RecallRunsIDErrorResponseJSON403
+	JSON404      *GetAPIV1RecallRunsIDErrorResponseJSON404
+	JSON409      *GetAPIV1RecallRunsIDErrorResponseJSON409
+	JSON500      *GetAPIV1RecallRunsIDErrorResponseJSON500
+	JSON501      *GetAPIV1RecallRunsIDErrorResponseJSON501
+	JSON503      *GetAPIV1RecallRunsIDErrorResponseJSON503
+	JSON504      *GetAPIV1RecallRunsIDErrorResponseJSON504
 }
 
 type GetAPIV1RecentEditsResp struct {
@@ -32792,6 +33643,27 @@ type DBQualitySignals struct {
 	Version                     int64 `json:"version"`
 }
 
+type DBRecallChange struct {
+	ChangedAt       string  `json:"changed_at" validate:"required"`
+	EntryID         string  `json:"entry_id" validate:"required"`
+	ID              int64   `json:"id"`
+	Kind            string  `json:"kind" validate:"required"`
+	PreviousBody    *string `json:"previous_body,omitempty"`
+	PreviousTitle   *string `json:"previous_title,omitempty"`
+	Reason          *string `json:"reason,omitempty"`
+	ReplacedBy      *string `json:"replaced_by,omitempty"`
+	RunID           int64   `json:"run_id"`
+	Seq             int64   `json:"seq"`
+	State           string  `json:"state" validate:"required"`
+	SupersededByRun *int64  `json:"superseded_by_run,omitempty"`
+}
+
+func (d DBRecallChange) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(d))
+}
+
+type DBRecallChanges = db.RecallChanges
+
 type DBRecallEntry = db.RecallEntry
 
 type DBRecallEvidence struct {
@@ -32827,6 +33699,28 @@ func (d DBRecallImportItem) Validate() error {
 type DBRecallImportResult = db.RecallImportResult
 
 type DBRecallResult = db.RecallResult
+
+type DBRecallRun struct {
+	Created    int64   `json:"created"`
+	FinishedAt *string `json:"finished_at,omitempty"`
+	Generation *string `json:"generation,omitempty"`
+	ID         int64   `json:"id"`
+	Kind       string  `json:"kind" validate:"required"`
+	Removed    int64   `json:"removed"`
+	Reviewed   int64   `json:"reviewed"`
+	Revoked    int64   `json:"revoked"`
+	StartedAt  string  `json:"started_at" validate:"required"`
+	Status     string  `json:"status" validate:"required"`
+	Superseded int64   `json:"superseded"`
+}
+
+func (d DBRecallRun) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(d))
+}
+
+type DBRecallRunDetail = db.RecallRunDetail
+
+type DBRecallRuns = db.RecallRuns
 
 type DBRecentFileActivityResult = db.RecentFileActivityResult
 

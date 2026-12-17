@@ -365,6 +365,8 @@ func TestOpenReadOnlyRejectsMissingReadTable(t *testing.T) {
 		{"model_pricing", "model_pattern"},
 		{"model_pricing_bands", "model_pattern"},
 		{"genai_pricing", "singleton"},
+		{"recall_runs", "id"},
+		{"recall_changes", "id"},
 		{"recall_query_events", "id"},
 		{"recall_query_exposures", "query_id"},
 		{"recall_extract_generations", "fingerprint"},

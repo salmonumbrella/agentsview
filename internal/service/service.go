@@ -33,6 +33,14 @@ func SupportsRecallQueries(svc SessionService) bool {
 	return ok && capability.SupportsRecallQueries()
 }
 
+// RecallChangesAPIVersion is the first daemon with Recall history routes.
+const RecallChangesAPIVersion = 87
+
+func SupportsRecallChanges(svc SessionService) bool {
+	capability, ok := svc.(interface{ SupportsRecallChanges() bool })
+	return ok && capability.SupportsRecallChanges()
+}
+
 // ErrAroundMutuallyExclusive is returned by Messages when Around is combined
 // with From or a non-default Direction: the two retrieval modes (symmetric
 // window vs. linear pagination) cannot both be requested. The HTTP handler
@@ -111,6 +119,9 @@ type SessionService interface {
 	SignalSessions(ctx context.Context, req SignalSessionsRequest) (*db.SignalSessionsResponse, error)
 	// TermTrends returns legacy term-frequency counts over time.
 	TermTrends(ctx context.Context, req TermTrendsRequest) (*db.TrendsTermsResponse, error)
+	ListRecallRuns(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallRuns, error)
+	GetRecallRun(ctx context.Context, id int64, q db.RecallHistoryQuery) (*db.RecallRunDetail, error)
+	ListRecallChanges(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallChanges, error)
 	ListRecallEntries(ctx context.Context, f RecallFilter) (*RecallList, error)
 	GetRecallEntry(ctx context.Context, id string) (*db.RecallEntry, error)
 	QueryRecallEntries(ctx context.Context, req RecallQuery) (*RecallQueryResult, error)

@@ -79,6 +79,19 @@ func TestExtractGenerationActivateKeepsSingleActive(t *testing.T) {
 	}
 	assert.Equal(t, ExtractGenerationRetired, states["fp-a"])
 	assert.Equal(t, ExtractGenerationActive, states["fp-b"])
+	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, history.Changes, 3, "promotion must not duplicate creation")
+	removed := history.Changes[2]
+	assert.Equal(t, "e-fp-a", removed.EntryID)
+	assert.Equal(t, "generation-swap", removed.Reason)
+	assert.Empty(t, removed.PreviousTitle)
+	assert.Empty(t, removed.PreviousBody)
+	detail, err := d.GetRecallRun(ctx, removed.RunID, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.NotNil(t, detail)
+	assert.Equal(t, "activate", detail.Run.Kind)
+	assert.Equal(t, "fp-b", detail.Run.Generation)
 
 	err = d.ActivateExtractGeneration(
 		ctx, "fp-missing", []string{"rules-v1"}, time.Now())
@@ -1910,6 +1923,15 @@ func TestRetireExtractGenerationArchivesServedEntries(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, "archived", got.Status,
 		"retiring a generation must stop serving its entries")
+	runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, runs.Runs, 2)
+	assert.Equal(t, "retire", runs.Runs[0].Kind)
+	assert.Equal(t, 1, runs.Runs[0].Removed)
+	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, history.Changes, 2)
+	assert.Equal(t, "generation-swap", history.Changes[1].Reason)
 }
 
 func TestActivateExtractGenerationWithOnlyHumanApprovedEntries(t *testing.T) {
@@ -3295,6 +3317,9 @@ func TestCommitExtractedUnitRefusesCursorMismatch(t *testing.T) {
 	entry, err := d.GetRecallEntry(ctx, "e-1")
 	require.NoError(t, err)
 	assert.Nil(t, entry, "a stale-cursor commit must roll back its entries")
+	runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	assert.Empty(t, runs.Runs)
 	progress, _, err := d.ExtractProgress(ctx, "sess-1", "fp-a")
 	require.NoError(t, err)
 	assert.Zero(t, progress.UnitCursor)
@@ -3497,12 +3522,15 @@ func TestRefreshExtractedSessionCoverageRestoresProvenance(t *testing.T) {
 	// The reconciler revoked provenance after an ignored-row change made
 	// the stored evidence digest stale.
 	_, err = d.getWriter().Exec(ctx,
-		"UPDATE recall_entries SET provenance_ok = 0 WHERE id = 'e-1'")
-	require.NoError(t, err)
-	_, err = d.getWriter().Exec(ctx,
 		"UPDATE recall_evidence SET content_digest = 'stale' "+
 			"WHERE entry_id = 'e-1'")
 	require.NoError(t, err)
+	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
+		var events recallEvidenceRevocationEvents
+		return reconcileRecallEvidenceForSessionTx(ctx, tx, "sess-1", &events)
+	}))
+	revoked := requireRecallEntry(t, d, "e-1")
+	require.False(t, revoked.ProvenanceOK)
 
 	// The snapshot still matches the stored session, so the refresh
 	// rebinds and restores in one guarded transaction.
@@ -3519,6 +3547,16 @@ func TestRefreshExtractedSessionCoverageRestoresProvenance(t *testing.T) {
 	require.NotNil(t, entry)
 	assert.True(t, entry.ProvenanceOK,
 		"a rebind against the current transcript must restore provenance")
+	entries, err := d.ListRecallEntries(ctx, RecallQuery{UpdatedSince: revoked.UpdatedAt})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "e-1", entries[0].ID)
+	assert.True(t, entries[0].ProvenanceOK)
+	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, history.Changes, 2)
+	assert.Equal(t, "revoked", history.Changes[1].Kind)
+	assert.Equal(t, "current", history.Changes[1].State)
 	require.Len(t, entry.Evidence, 1)
 	evidence := entry.Evidence[0]
 	assert.NotEmpty(t, evidence.ContentDigest)

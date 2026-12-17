@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-15
+last_edited: 2026-12-16
 title: MCP Server
 description: Connect assistant clients to your AgentsView session history with MCP
 ---
@@ -103,6 +103,7 @@ client sees these tools:
 | `get_usage_summary`           | Aggregate token and cost usage                                                                            |
 | `get_session_usage`           | Show one session's tokens and cost by model and by request                                                |
 | `list_recall`                 | List Recall entries, optionally changed or created since a time, when the backend supports Recall queries |
+| `list_recall_changes`         | List [Recall changes](/docs/recall/#change-history) and removal reasons since a timestamp                 |
 | `query_recall`                | Search extracted Recall entries when the backend supports Recall queries                                  |
 | `get_session_file_references` | Find retained image bytes in Docbank, including prior versions and trash                                  |
 | `get_tool_calls`              | List tool calls, inputs, result sizes, and optional result text                                           |
@@ -186,8 +187,8 @@ non-loopback address or `require_auth` is set, does not offer the tool, since
 its callers may be on another machine. The tool is not part of the `memory`
 profile.
 
-With Docbank and all optional tools, the full tool list is about 106 KB.
-`TestNewServer_CatalogFitsBudget` fails if it grows past 106 KB.
+With Docbank and all optional tools, the full tool list is about 107 KB.
+`TestNewServer_CatalogFitsBudget` fails if it grows past 107,200 bytes.
 
 Call `agentsview_skills` with `{}` to list the bundled guides, or with
 `{"name":"agentsview-finding-history"}` to read the conversation-history

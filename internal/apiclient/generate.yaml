@@ -43,6 +43,9 @@ filter:
       - get-api-v1-usage-summary
       - get-api-v1-usage-hourly
       - get-api-v1-usage-pairwise-comparison
+      - get-api-v1-recall-runs
+      - get-api-v1-recall-runs-id
+      - get-api-v1-recall-changes
       - get-api-v1-recall-entries
       - get-api-v1-recall-entries-id
       - post-api-v1-recall-query

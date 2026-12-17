@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -194,6 +195,10 @@ func probeHTTPServerCapabilities(ctx context.Context, api *apiclient.Client) (HT
 			fmt.Errorf("probing server capabilities: %w", err)
 	}
 	return HTTPServerCapabilities{SessionStatsAvailable: response.JSON200.SessionStatsAvailable, DocbankEnabled: response.JSON200.DocbankEnabled != nil && *response.JSON200.DocbankEnabled, ReadOnly: response.JSON200.ReadOnly != nil && *response.JSON200.ReadOnly, APIVersion: int(response.JSON200.APIVersion), NonRecordingRecall: response.HTTPResponse.Header.Get("X-Agentsview-Recall-Queries") == "non-recording", FrictionReadable: response.JSON200.FrictionReadable != nil && *response.JSON200.FrictionReadable}, nil
+}
+
+func (b *httpBackend) SupportsRecallChanges() bool {
+	return b.recallQueries && (b.apiVersion == 0 || b.apiVersion >= service.RecallChangesAPIVersion)
 }
 
 func (b *httpBackend) SupportsRecallQueries() bool { return b.recallQueries }
@@ -1482,6 +1487,73 @@ func (b *httpBackend) UsagePairwiseComparison(
 		return nil, err
 	}
 	return out, nil
+}
+
+func (b *httpBackend) ListRecallRuns(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallRuns, error) {
+	if err := b.requireAPIVersion(ctx, service.RecallChangesAPIVersion, "Recall history"); err != nil {
+		return nil, err
+	}
+	api, err := b.apiClient(b.client)
+	if err != nil {
+		return nil, err
+	}
+	response, err := api.GetAPIV1RecallRunsWithResponse(ctx, &apiclient.GetAPIV1RecallRunsRequestOptions{
+		Query: &apiclient.GetAPIV1RecallRunsQuery{Since: &q.Since, Limit: &q.Limit, Cursor: &q.Cursor},
+	})
+	if response == nil {
+		return nil, err
+	}
+	err = serviceResponseError(response.HTTPResponse, response.Body, err)
+	if errors.Is(err, errHTTPNotImplemented) {
+		return nil, db.ErrReadOnly
+	}
+	return response.JSON200, err
+}
+
+func (b *httpBackend) GetRecallRun(ctx context.Context, id int64, q db.RecallHistoryQuery) (*db.RecallRunDetail, error) {
+	if err := b.requireAPIVersion(ctx, service.RecallChangesAPIVersion, "Recall history"); err != nil {
+		return nil, err
+	}
+	api, err := b.apiClient(b.client)
+	if err != nil {
+		return nil, err
+	}
+	response, err := api.GetAPIV1RecallRunsIDWithResponse(ctx, &apiclient.GetAPIV1RecallRunsIDRequestOptions{
+		PathParams: &apiclient.GetAPIV1RecallRunsIDPath{ID: strconv.FormatInt(id, 10)},
+		Query:      &apiclient.GetAPIV1RecallRunsIDQuery{Since: &q.Since, Limit: &q.Limit, Cursor: &q.Cursor},
+	})
+	if response == nil {
+		return nil, err
+	}
+	err = serviceResponseError(response.HTTPResponse, response.Body, err)
+	if errors.Is(err, errHTTPNotFound) {
+		return nil, nil
+	}
+	if errors.Is(err, errHTTPNotImplemented) {
+		return nil, db.ErrReadOnly
+	}
+	return response.JSON200, err
+}
+
+func (b *httpBackend) ListRecallChanges(ctx context.Context, q db.RecallHistoryQuery) (*db.RecallChanges, error) {
+	if err := b.requireAPIVersion(ctx, service.RecallChangesAPIVersion, "Recall history"); err != nil {
+		return nil, err
+	}
+	api, err := b.apiClient(b.client)
+	if err != nil {
+		return nil, err
+	}
+	response, err := api.GetAPIV1RecallChangesWithResponse(ctx, &apiclient.GetAPIV1RecallChangesRequestOptions{
+		Query: &apiclient.GetAPIV1RecallChangesQuery{Since: &q.Since, Limit: &q.Limit, Cursor: &q.Cursor},
+	})
+	if response == nil {
+		return nil, err
+	}
+	err = serviceResponseError(response.HTTPResponse, response.Body, err)
+	if errors.Is(err, errHTTPNotImplemented) {
+		return nil, db.ErrReadOnly
+	}
+	return response.JSON200, err
 }
 
 func (b *httpBackend) ListRecallEntries(
