@@ -3087,8 +3087,7 @@ agentsview friction unlink <fingerprint>
   An unknown project returns an empty page.
 - Use `--skill NAME` or `?skill_name=NAME` to filter findings by exact skill
   name before paging. This filter requires daemon API version 83 or later.
-  In JSON, `skill_name` is empty when no skill applies. The CLI returns
-  `null` when an older daemon omits the field.
+  In JSON, `skill_name` is empty when no skill applies.
 - `friction groups` ranks current, stored tool failures by the number of calls.
   It reports each group's call and session counts and the location of its most
   recent failure. Use `--session` to count within one session and `--limit` to

@@ -161,9 +161,9 @@ accepts 1–100 and defaults to 20 when omitted or out of range.
 
 Each finding also includes `skill_name`, the latest skill recorded in the
 session at or before the finding. Compaction clears the skill. An empty string
-means no skill applies. If an older daemon omits the field, MCP returns `null`.
-To filter by exact skill name, use `agentsview friction findings --skill NAME`
-or the HTTP query parameter `skill_name` with daemon API version 83 or later.
+means no skill applies. To filter by exact skill name, use
+`agentsview friction findings --skill NAME` or the HTTP query parameter
+`skill_name` with daemon API version 83 or later.
 
 `list_friction_patterns` accepts `kind`, `since`, and `limit` (default 20, max
 100). Each returned pattern includes its linked [Kata](/docs/kata/) issue as

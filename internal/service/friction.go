@@ -94,7 +94,7 @@ type FrictionFindingView struct {
 	MessageOrdinal *int              `json:"message_ordinal"`
 	CallIndex      *int              `json:"call_index"`
 	ToolName       string            `json:"tool_name"`
-	SkillName      *string           `json:"skill_name"` // nil for older daemons, empty for no skill
+	SkillName      string            `json:"skill_name"`
 	Label          string            `json:"label"`
 	Text           string            `json:"text"`
 	Evidence       string            `json:"evidence"`

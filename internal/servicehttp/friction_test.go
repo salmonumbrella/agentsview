@@ -136,7 +136,7 @@ func TestHTTPFrictionService(t *testing.T) {
 	findings, err = fs.FrictionFindings(t.Context(), filter)
 	require.NoError(t, err)
 	require.Len(t, findings.Findings, 1)
-	assert.Equal(t, new("alpha"), findings.Findings[0].SkillName)
+	assert.Equal(t, "alpha", findings.Findings[0].SkillName)
 	assert.Contains(t, paths, "/api/v1/friction/findings?skill_name=alpha")
 
 	beforeSkills := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 82, FrictionReadable: true}).(service.FrictionService)
@@ -145,7 +145,6 @@ func TestHTTPFrictionService(t *testing.T) {
 	findings, err = beforeSkills.FrictionFindings(t.Context(), service.FrictionFindingFilter{})
 	require.NoError(t, err)
 	require.Len(t, findings.Findings, 1)
-	assert.Nil(t, findings.Findings[0].SkillName)
 
 	old := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 79, FrictionReadable: true}).(service.FrictionService)
 	_, err = old.FrictionFindings(t.Context(), service.FrictionFindingFilter{Project: "demo"})

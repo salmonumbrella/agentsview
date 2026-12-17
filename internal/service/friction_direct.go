@@ -127,7 +127,7 @@ func (b *directBackend) FrictionFindings(
 	for _, r := range rows {
 		page.Findings = append(page.Findings, FrictionFindingView{
 			SessionID: r.SessionID, Project: r.Project, Machine: r.Machine,
-			Kind: r.Kind, Detector: r.Detector, SkillName: new(r.SkillName),
+			Kind: r.Kind, Detector: r.Detector, SkillName: r.SkillName,
 			MessageOrdinal: r.MessageOrdinal, CallIndex: r.CallIndex, ToolName: r.ToolName,
 			Label: r.Label, Text: r.Text, Evidence: r.Evidence, Title: r.Title,
 			Fingerprint: r.Fingerprint, OccurredAt: r.OccurredAt, Seq: r.Seq,
