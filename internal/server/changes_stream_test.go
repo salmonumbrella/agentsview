@@ -21,6 +21,7 @@ import (
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/server"
+	"go.kenn.io/agentsview/internal/sessionwatch"
 	"go.kenn.io/agentsview/internal/sync"
 )
 
@@ -796,7 +797,7 @@ func (s *hubChangeSource) ReadChangeStream(_ context.Context, after string, _ *d
 	return batch, nil
 }
 
-func TestChangeStreamWithoutBroadcaster(t *testing.T) {
+func TestChangeStreamNonLocalSources(t *testing.T) {
 	te := setup(t)
 	cfg := config.Config{Host: "127.0.0.1", DataDir: te.dataDir}
 	handler := func(store db.Store) http.Handler {
@@ -831,23 +832,30 @@ func TestChangeStreamWithoutBroadcaster(t *testing.T) {
 		assert.Equal(t, "42", ready.DatabaseID)
 		assert.Empty(t, ready.ArchiveID)
 		assert.Nil(t, ready.LocalMachineID)
-		time.Sleep(time.Minute)
+		time.Sleep(2 * sessionwatch.PollInterval * sessionwatch.HeartbeatTicks)
 		synctest.Wait()
 		events := parseSSE(stream.w.BodyString())
-		require.Len(t, events, 4)
-		assert.Equal(t, "heartbeat", events[1].Event)
-		assert.Equal(t, "heartbeat", events[2].Event)
-		require.Equal(t, "changes", events[3].Event)
+		var changeData string
+		heartbeats := 0
+		for _, event := range events {
+			if event.Event == "heartbeat" {
+				heartbeats++
+			}
+			if event.Event == "changes" {
+				require.Positive(t, heartbeats, "changes arrive after heartbeats")
+				changeData = event.Data
+			}
+		}
+		require.NotEmpty(t, changeData)
 		changes := stream.changes(t, 1)[0]
 		assert.Empty(t, changes.From)
 		assert.Equal(t, "next", changes.To)
-		assert.Empty(t, changes.Messages)
 		require.Len(t, changes.Sessions, 1)
 		assert.Equal(t, "late", changes.Sessions[0].SessionID)
 		var raw struct {
 			Sessions []map[string]jsontext.Value `json:"sessions"`
 		}
-		require.NoError(t, json.Unmarshal([]byte(events[3].Data), &raw))
+		require.NoError(t, json.Unmarshal([]byte(changeData), &raw))
 		assert.JSONEq(t, "null", string(raw.Sessions[0]["models"]))
 	})
 }

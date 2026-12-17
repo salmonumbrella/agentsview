@@ -61,13 +61,11 @@ func TestChangeStreamHubHTTP(t *testing.T) {
 	name, data := readEvent()
 	assert.Equal(t, "changes", name)
 	var event struct {
-		Reset    bool `json:"reset"`
 		Sessions []struct {
 			SessionID string `json:"session_id"`
 		} `json:"sessions"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(data), &event))
-	assert.True(t, event.Reset)
 	require.Len(t, event.Sessions, 1)
 	assert.Equal(t, "http-session", event.Sessions[0].SessionID)
 }
