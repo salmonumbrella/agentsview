@@ -57,6 +57,18 @@ func (s *observingRecallQueryStore) RecordRecallQueryEvent(
 
 func (s *observingRecallQueryStore) ReadOnly() bool { return false }
 
+type coverageRecallStore struct{ db.Store }
+
+func (*coverageRecallStore) QueryRecallEntries(context.Context, db.RecallQuery) (db.RecallPage, error) {
+	return db.RecallPage{ExcludedWorkstations: []string{"south"}}, nil
+}
+
+func TestQueryRecallStoreReturnsCoverage(t *testing.T) {
+	result, err := service.QueryRecallStore(t.Context(), &coverageRecallStore{}, service.RecallQuery{Query: "warehouse", Mode: "vector", SkipRecording: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"south"}, result.ExcludedWorkstations)
+}
+
 type readOnlyRecallListStore struct {
 	db.Store
 	listCalls  int

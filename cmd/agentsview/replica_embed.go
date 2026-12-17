@@ -97,6 +97,13 @@ func (e *replicaEmbedder) resolve(ctx context.Context) error {
 	return nil
 }
 
+func (e *replicaEmbedder) BeginRecallExport(ctx context.Context, database *db.DB) (storage.VectorExport, storage.VectorGenerationInfo, error) {
+	if e.source == nil {
+		return nil, storage.VectorGenerationInfo{}, nil
+	}
+	return e.source.BeginRecallExport(ctx, database)
+}
+
 func (e *replicaEmbedder) Emit(_ string) {
 	e.emitterMu.RLock()
 	scheduler, recallNotify := e.scheduler, e.recallNotify

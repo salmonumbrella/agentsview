@@ -84,10 +84,11 @@ func QueryRecallStore(
 		page.RecallEntries = []db.RecallResult{}
 	}
 	resp := &RecallQueryResult{
-		Mode:          db.NormalizeRecallQuery(query).Mode,
-		RecallEntries: page.RecallEntries,
-		TrustedOnly:   req.TrustedOnly,
-		Summary:       BuildRecallQuerySummary(page.RecallEntries),
+		Mode:                 db.NormalizeRecallQuery(query).Mode,
+		RecallEntries:        page.RecallEntries,
+		ExcludedWorkstations: page.ExcludedWorkstations,
+		TrustedOnly:          req.TrustedOnly,
+		Summary:              BuildRecallQuerySummary(page.RecallEntries),
 	}
 	if len(page.RecallEntries) == 0 {
 		resp.MissReason = RecallMissReasonNoResults

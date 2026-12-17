@@ -146,4 +146,78 @@ func TestDecodeReplicaRecipeRoundTrip(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, c, got)
 	}
+	first := publishedRecall("m", "one")
+	first.Params["corpus_fingerprint"] = "altered"
+	_, ok := decodeReplicaRecipe(first)
+	assert.False(t, ok)
+}
+
+func publishedRecall(model, corpus string) storage.VectorGenerationInfo {
+	gen := recallVectorGeneration(publishedRecipeConfig(model), corpus)
+	return storage.VectorGenerationInfo{Fingerprint: gen.Fingerprint(), Model: model, Dimension: gen.Dimensions, Params: gen.Params}
+}
+
+type recallRecipeProvider struct {
+	recipeProvider
+	opened string
+	lag    int
+}
+
+func (p *recallRecipeProvider) OpenVectorSearcher(context.Context, storage.ReplicaStore, storage.VectorGenerationInfo, int, storage.VectorQueryEncoder) (db.VectorSearcher, string, error) {
+	return nil, "no message generation", nil
+}
+
+func (p *recallRecipeProvider) OpenRecallVectorSearcher(_ context.Context, _ storage.ReplicaStore, g storage.VectorGenerationInfo, lag int, _ storage.VectorQueryEncoder) (db.RecallVectorSearcher, string, error) {
+	p.opened, p.lag = g.Fingerprint, lag
+	return &struct{ db.RecallVectorSearcher }{}, "", nil
+}
+
+type recallRecipeStore struct {
+	storage.ReplicaStore
+	searcher db.RecallVectorSearcher
+	reason   string
+}
+
+func (*recallRecipeStore) SetVectorSearcher(db.VectorSearcher)                 {}
+func (*recallRecipeStore) SetSemanticUnavailableReason(string)                 {}
+func (s *recallRecipeStore) SetRecallVectorSearcher(v db.RecallVectorSearcher) { s.searcher = v }
+func (s *recallRecipeStore) SetRecallSemanticUnavailableReason(reason string)  { s.reason = reason }
+
+func TestReplicaRecallRecipeSelection(t *testing.T) {
+	msg := publishedRecipe()
+	first := publishedRecall(msg.Model, "one")
+	second := publishedRecall(msg.Model, "two")
+	other := publishedRecall("another-model", "three")
+	for _, tc := range []struct {
+		name     string
+		gens     []storage.VectorGenerationInfo
+		reason   string
+		contains []string
+	}{
+		{"Recall alone", []storage.VectorGenerationInfo{first}, "", nil},
+		{"shared model", []storage.VectorGenerationInfo{first, msg}, "", nil},
+		{"different model keeps message adoption", []storage.VectorGenerationInfo{other, msg}, other.Fingerprint, nil},
+		{"two corpora", []storage.VectorGenerationInfo{first, second}, "ambiguous Recall generations", []string{"pg vectors drop <id>", first.Model, first.Fingerprint, second.Fingerprint, "one", "two"}},
+		{"no Recall", []storage.VectorGenerationInfo{msg}, "no matching Recall generation", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := deploymentRecipeConfig()
+			cfg.Vector.RecallMaxRevisionLag = 7
+			p := &recallRecipeProvider{recipeProvider: recipeProvider{gens: tc.gens}}
+			store := &recallRecipeStore{}
+			require.NoError(t, wireReplicaVectorSearch(t.Context(), cfg, p, store, "pg serve", nil))
+			if tc.reason != "" {
+				assert.Contains(t, store.reason, tc.reason)
+				assert.Nil(t, store.searcher)
+				assert.Empty(t, p.opened)
+				for _, part := range tc.contains {
+					assert.Contains(t, store.reason, part)
+				}
+				return
+			}
+			require.NotNil(t, store.searcher)
+			assert.Equal(t, first.Fingerprint, p.opened)
+			assert.Equal(t, 7, p.lag)
+		})
+	}
 }

@@ -305,16 +305,17 @@ type RecallQuery struct {
 
 // RecallQueryResult mirrors POST /api/v1/recall/query response.
 type RecallQueryResult struct {
-	Mode           string              `json:"mode"`
-	QueryID        string              `json:"query_id"`
-	MissReason     string              `json:"miss_reason"`
-	RecallEntries  []db.RecallResult   `json:"entries"`
-	TrustedOnly    bool                `json:"trusted_only"`
-	Summary        *RecallQuerySummary `json:"summary,omitempty"`
-	Context        string              `json:"context,omitempty"`
-	ContextMeta    *RecallContextMeta  `json:"context_meta,omitempty"`
-	ContextEntries []db.RecallResult   `json:"context_entries,omitempty"`
-	ContextSummary *RecallQuerySummary `json:"context_summary,omitempty"`
+	ExcludedWorkstations []string            `json:"excluded_workstations,omitempty"`
+	Mode                 string              `json:"mode"`
+	QueryID              string              `json:"query_id"`
+	MissReason           string              `json:"miss_reason"`
+	RecallEntries        []db.RecallResult   `json:"entries"`
+	TrustedOnly          bool                `json:"trusted_only"`
+	Summary              *RecallQuerySummary `json:"summary,omitempty"`
+	Context              string              `json:"context,omitempty"`
+	ContextMeta          *RecallContextMeta  `json:"context_meta,omitempty"`
+	ContextEntries       []db.RecallResult   `json:"context_entries,omitempty"`
+	ContextSummary       *RecallQuerySummary `json:"context_summary,omitempty"`
 }
 
 // RecallQuerySummary is aggregate metadata for auditing one recall query result.

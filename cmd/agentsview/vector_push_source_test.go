@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"maps"
 	"runtime"
@@ -457,4 +458,67 @@ func TestVectorPushSourceConcurrentSetupReloadSnapshot(t *testing.T) {
 	close(start)
 	wg.Wait()
 	require.NoError(t, firstErr, "each real snapshot must retain the recipe captured with its index")
+}
+
+func TestRecallVectorPushExport(t *testing.T) {
+	ctx := t.Context()
+	cfg := enabledVectorConfig(t)
+	src := newVectorPushSource(cfg).(*vectorPushSource)
+	t.Cleanup(func() { require.NoError(t, src.Close()) })
+	database := openBranchPushTestDB(t)
+	exp, info, err := src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	assert.Nil(t, exp)
+	assert.Empty(t, info.Fingerprint)
+	cfg.Vector.Embed.Recall = true
+	src.reconfigure(cfg)
+	exp, info, err = src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	assert.Nil(t, exp)
+	assert.Equal(t, recallVectorGeneration(cfg.Vector.Embeddings, importedOnlyRecallCorpusFingerprint).Fingerprint(), info.Fingerprint)
+	cfg.Vector.Embed.Recall = false
+	src.reconfigure(cfg)
+	ix, err := vector.OpenSpec(ctx, cfg.Vector.ResolvedDBPath(cfg.DataDir), vector.RecallIndexSpec(), false, 8192)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ix.Close()) })
+	gen := recallVectorGeneration(cfg.Vector.Embeddings, importedOnlyRecallCorpusFingerprint)
+	units := fakePushUnitSource{units: []db.EmbeddableUnit{{SessionID: "apple", SourceUUID: "apple", Content: "Check inventory", Kind: "user"}}}
+	_, err = ix.Build(ctx, units, func(context.Context, []string) ([][]float32, error) { return nil, errors.New("interrupted") }, gen, vector.BuildOptions{CorpusRevision: "counter-v1:1"})
+	require.Error(t, err)
+	exp, info, err = src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	require.Nil(t, exp)
+	assert.Equal(t, gen.Fingerprint(), info.Fingerprint)
+	assert.Empty(t, info.CorpusRevision)
+	_, err = ix.Build(ctx, units, fakePushEncoder(), gen, vector.BuildOptions{CorpusRevision: "counter-v1:2"})
+	require.NoError(t, err)
+	exp, info, err = src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	require.NotNil(t, exp)
+	assert.Equal(t, importedOnlyRecallCorpusFingerprint, info.Params["corpus_fingerprint"])
+	assert.Equal(t, "recall_entry_v2", info.Params["doc_unit_scheme"])
+	_, err = ix.Build(ctx, units, fakePushEncoder(), gen, vector.BuildOptions{CorpusRevision: "counter-v1:3"})
+	require.NoError(t, err)
+	assert.Equal(t, "counter-v1:2", exp.Generation().CorpusRevision)
+	docs, _, err := exp.SessionDocs(ctx, "apple")
+	require.NoError(t, err)
+	require.Len(t, docs, 1)
+	assert.Equal(t, "apple", docs[0].SessionID)
+	assert.Len(t, docs[0].Chunks, 1)
+	_, ok, err := src.BeginExport(ctx, nil)
+	require.NoError(t, err)
+	assert.False(t, ok, "the message store does not exist")
+	require.NoError(t, exp.Close())
+	cfg.Vector.Embed.Recall = true
+	src.reconfigure(cfg)
+	_, err = database.EnsureExtractGeneration(ctx, db.ExtractGeneration{Fingerprint: "new-corpus", Model: "extractor", Segmenter: "turns"})
+	require.NoError(t, err)
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE recall_extract_generations SET state='active' WHERE fingerprint='new-corpus'")
+		return err
+	}))
+	exp, info, err = src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	assert.Nil(t, exp)
+	assert.Equal(t, recallVectorGeneration(cfg.Vector.Embeddings, "new-corpus").Fingerprint(), info.Fingerprint)
 }

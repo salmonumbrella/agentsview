@@ -58,6 +58,10 @@ func (v *vectorSearcher) queryExecutor() interface {
 func NewVectorSearcher(
 	pg *sql.DB, genID int64, dimension, maxInputChars int, encode storage.VectorQueryEncoder,
 ) db.VectorSearcher {
+	return newPGVectorSearcher(pg, genID, dimension, maxInputChars, encode)
+}
+
+func newPGVectorSearcher(pg *sql.DB, genID int64, dimension, maxInputChars int, encode storage.VectorQueryEncoder) *vectorSearcher {
 	return &vectorSearcher{
 		pg:            pg,
 		genID:         genID,
@@ -80,14 +84,9 @@ func NewVectorSearcher(
 func (v *vectorSearcher) PrepareSemanticSearch(
 	ctx context.Context, query string,
 ) (db.VectorSearchPage, int, error) {
-	vec, err := v.encode(ctx, query)
+	vec, err := v.encodeQuery(ctx, query)
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %w", db.ErrSemanticTransient, err)
-	}
-	if len(vec) != v.dimension {
-		return nil, 0, fmt.Errorf(
-			"query embedding has %d dimensions, generation expects %d",
-			len(vec), v.dimension)
+		return nil, 0, err
 	}
 	return func(ctx context.Context, limit int) ([]db.VectorHit, bool, error) {
 		chunks, err := v.knnChunks(ctx, vec, limit)
@@ -111,6 +110,17 @@ func (v *vectorSearcher) PrepareSemanticSearch(
 		hits, err := v.hydrateHits(ctx, docs)
 		return hits, exhausted, err
 	}, 0, nil
+}
+
+func (v *vectorSearcher) encodeQuery(ctx context.Context, query string) ([]float32, error) {
+	vec, err := v.encode(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", db.ErrSemanticTransient, err)
+	}
+	if len(vec) != v.dimension {
+		return nil, fmt.Errorf("query embedding has %d dimensions, generation expects %d", len(vec), v.dimension)
+	}
+	return vec, nil
 }
 
 // chunkHit is one chunk-level KNN neighbor: the document it belongs to, which

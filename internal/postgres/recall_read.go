@@ -65,15 +65,20 @@ func (s *Store) QueryRecallEntries(ctx context.Context, q db.RecallQuery) (db.Re
 		return db.RecallPage{}, err
 	}
 	q = db.NormalizeRecallQuery(q)
-	if q.Mode != db.RecallQueryModeLexical {
-		return db.RecallPage{}, db.NewSemanticUnavailableError("recall embeddings are not on this hub yet")
-	}
 	r, err := s.recallSnapshot(ctx)
 	if err != nil {
 		return db.RecallPage{}, err
 	}
 	defer func() { _ = r.Rollback() }()
-	return db.QueryRecallEntriesLexical(ctx, r, q)
+	if q.Mode == db.RecallQueryModeLexical {
+		return db.QueryRecallEntriesLexical(ctx, r, q)
+	}
+	return s.queryRecallSemantic(ctx, r, q)
+}
+
+func (r recallReader) ListRecallEntriesByIDs(ctx context.Context, q db.RecallQuery, ids []string) ([]db.RecallEntry, error) {
+	b := db.NewQueryBuilder(db.PostgresQueryDialect(), 0)
+	return b.ReadRecallEntries(ctx, r, b.RecallEntryWhere(q)+" AND id = ANY("+b.Add(ids)+")")
 }
 
 func (r recallReader) ListRecallEntries(ctx context.Context, q db.RecallQuery) ([]db.RecallEntry, error) {

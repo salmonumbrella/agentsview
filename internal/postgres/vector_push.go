@@ -860,7 +860,7 @@ func (s *Sync) registerVectorGeneration(
 	if err := s.publishGenerationRecipe(ctx, gen); err != nil {
 		return 0, err
 	}
-	if err := ensureVectorChunkTable(ctx, s.pg, genID, gen.Dimension); err != nil {
+	if err := createVectorChunkTable(ctx, s.pg, genID, gen.Dimension, gen.IsRecall()); err != nil {
 		return 0, err
 	}
 	return genID, nil
@@ -1106,7 +1106,7 @@ func writeSessionVectorsKeeping(ctx context.Context, tx *sql.Tx, scope vectorPus
 	}
 	var genIDs []int64
 	if changed {
-		genIDs, err = existingChunkGenerationsTx(ctx, tx)
+		genIDs, err = existingChunkGenerationsTx(ctx, tx, false)
 		if err != nil {
 			return vectorSessionOutcome{}, err
 		}
@@ -1246,6 +1246,10 @@ func replaceVectorChunks(ctx context.Context, tx *sql.Tx, store *pgvector.Chunks
 	if err != nil {
 		return 0, err
 	}
+	return writeVectorChunks(ctx, tx, store, keys, docs, loadChunks)
+}
+
+func writeVectorChunks(ctx context.Context, tx *sql.Tx, store *pgvector.Chunks[string], keys []string, docs []storage.VectorPushDoc, loadChunks func(string) ([]storage.VectorPushChunk, error)) (int, error) {
 	return store.ReplaceTx(ctx, tx, keys, func(yield func(pgvector.Chunk[string], error) bool) {
 		for _, doc := range docs {
 			chunks := doc.Chunks
@@ -1362,10 +1366,10 @@ func (s *Sync) existingChunkGenerations(
 	return existing, nil
 }
 
-// allVectorGenerationIDs lists every registered generation so eviction can
+// allVectorGenerationIDs lists every registered message generation so eviction can
 // check each generation's chunk table before removing a shared doc row.
 func (s *Sync) allVectorGenerationIDs(ctx context.Context) ([]int64, error) {
-	rows, err := s.pg.QueryContext(ctx, `SELECT id FROM vector_generations`)
+	rows, err := s.pg.QueryContext(ctx, `SELECT id FROM vector_generations g WHERE NOT `+recallGenerationSQL)
 	if err != nil {
 		return nil, fmt.Errorf("listing vector generations: %w", err)
 	}
@@ -1542,7 +1546,7 @@ func clearSessionVectorsTx(ctx context.Context, tx *sql.Tx, sessionID string) er
 	if !exists {
 		return nil
 	}
-	generations, err := existingChunkGenerationsTx(ctx, tx)
+	generations, err := existingChunkGenerationsTx(ctx, tx, false)
 	if err != nil {
 		return err
 	}

@@ -116,7 +116,7 @@ func vectorGenerationMachines(
 	ctx context.Context, pg *sql.DB, genID int64,
 ) ([]string, error) {
 	rows, err := pg.QueryContext(ctx,
-		`SELECT machine FROM vector_generation_machines
+		`SELECT machine, to_jsonb(m)->>'corpus_revision', to_jsonb(m)->>'index_revision' FROM vector_generation_machines m
 		  WHERE generation_id = $1 ORDER BY machine`, genID)
 	if err != nil {
 		return nil, fmt.Errorf("listing machines for generation %d: %w", genID, err)
@@ -126,10 +126,18 @@ func vectorGenerationMachines(
 	var machines []string
 	for rows.Next() {
 		var m string
-		if err := rows.Scan(&m); err != nil {
+		var corpus, index sql.NullString
+		if err := rows.Scan(&m, &corpus, &index); err != nil {
 			return nil, fmt.Errorf("scanning generation machine: %w", err)
 		}
 		display := vectorGenerationMachineDisplayName(m)
+		if corpus.Valid {
+			completed := index.String
+			if !index.Valid {
+				completed = "pending"
+			}
+			display += fmt.Sprintf(" (corpus=%s index=%s)", corpus.String, completed)
+		}
 		if len(machines) > 0 && machines[len(machines)-1] == display {
 			continue
 		}
@@ -156,9 +164,9 @@ func vectorGenerationMachineDisplayName(raw string) string {
 // generation intact. Dropping an id that does not exist, or dropping against a
 // database without the vector tables (SQLSTATE 42P01), returns a clear error.
 func DropVectorGeneration(ctx context.Context, pg *sql.DB, id int64) error {
-	var one int
+	var recall bool
 	err := pg.QueryRowContext(ctx,
-		`SELECT 1 FROM vector_generations WHERE id = $1`, id).Scan(&one)
+		`SELECT `+recallGenerationSQL+` FROM vector_generations g WHERE id = $1`, id).Scan(&recall)
 	if isUndefinedTable(err) {
 		return errors.New("no vector generations exist (pgvector not initialized for this target)")
 	}
@@ -178,12 +186,17 @@ func DropVectorGeneration(ctx context.Context, pg *sql.DB, id int64) error {
 	if err := dropVectorGenerationRows(ctx, tx, id); err != nil {
 		return err
 	}
-	remaining, err := existingChunkGenerationsTx(ctx, tx)
+	remaining, err := existingChunkGenerationsTx(ctx, tx, recall)
 	if err != nil {
 		return err
 	}
-	if err := pruneUnreferencedVectorDocs(ctx, tx, remaining); err != nil {
+	if err := pruneUnreferencedVectorDocs(ctx, tx, remaining, recall); err != nil {
 		return err
+	}
+	if recall {
+		if err := bumpRecallRevisionTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit drop generation tx: %w", err)
@@ -215,14 +228,18 @@ func dropVectorGenerationRows(ctx context.Context, tx *sql.Tx, id int64) error {
 	return nil
 }
 
+// Older message generations can predate the params column. Scope all
+// destructive chunk operations to their own document store.
+const recallGenerationSQL = `COALESCE(to_jsonb(g)->'params'->>'doc_unit_scheme' = 'recall_entry_v2', false)`
+
 // existingChunkGenerationsTx returns the ids of the still-registered
 // generations whose chunk table currently exists, probed with to_regclass. It
 // mirrors Sync.existingChunkGenerations but runs inside the drop transaction so
 // the orphan-doc prune never references a missing chunk table (which would
 // abort the transaction). The outer generation query is drained before the
 // per-generation probes, since a transaction serves one query at a time.
-func existingChunkGenerationsTx(ctx context.Context, tx *sql.Tx) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM vector_generations`)
+func existingChunkGenerationsTx(ctx context.Context, tx *sql.Tx, recall bool) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM vector_generations g WHERE `+recallGenerationSQL+" = $1", recall)
 	if err != nil {
 		return nil, fmt.Errorf("listing remaining generations: %w", err)
 	}
@@ -263,7 +280,7 @@ func existingChunkGenerationsTx(ctx context.Context, tx *sql.Tx) ([]int64, error
 // existing chunk tables (existingChunkGenerationsTx) so the NOT EXISTS probes
 // never reference a missing table.
 func pruneUnreferencedVectorDocs(
-	ctx context.Context, tx *sql.Tx, genIDs []int64,
+	ctx context.Context, tx *sql.Tx, genIDs []int64, recall bool,
 ) error {
 	var conds strings.Builder
 	for _, id := range genIDs {
@@ -271,7 +288,11 @@ func pruneUnreferencedVectorDocs(
 			" AND NOT EXISTS (SELECT 1 FROM %s c WHERE c.doc_key = d.doc_key)",
 			vectorChunkTable(id))
 	}
-	stmt := "DELETE FROM vector_documents d WHERE true" + conds.String()
+	table := "vector_documents"
+	if recall {
+		table = "recall_vector_documents"
+	}
+	stmt := "DELETE FROM " + table + " d WHERE true" + conds.String()
 	if _, err := tx.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("pruning unreferenced vector docs: %w", err)
 	}

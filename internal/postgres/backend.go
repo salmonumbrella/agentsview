@@ -315,6 +315,14 @@ func (Backend) OpenVectorSearcher(
 	ctx context.Context, store storage.ReplicaStore, gen storage.VectorGenerationInfo,
 	maxInputChars int, encode storage.VectorQueryEncoder,
 ) (db.VectorSearcher, string, error) {
+	searcher, reason, err := openPGVectorSearcher(ctx, store, gen, maxInputChars, encode)
+	if searcher == nil {
+		return nil, reason, err
+	}
+	return searcher, "", nil
+}
+
+func openPGVectorSearcher(ctx context.Context, store storage.ReplicaStore, gen storage.VectorGenerationInfo, maxInputChars int, encode storage.VectorQueryEncoder) (*vectorSearcher, string, error) {
 	pgStore, err := asStore(store)
 	if err != nil {
 		return nil, "", err
@@ -346,7 +354,7 @@ func (Backend) OpenVectorSearcher(
 			"PG generation %d matches fingerprint %s but its chunk table is "+
 				"missing (interrupted push?)", genID, gen.Fingerprint), nil
 	}
-	return NewVectorSearcher(pool, genID, dim, maxInputChars, encode), "", nil
+	return newPGVectorSearcher(pool, genID, dim, maxInputChars, encode), "", nil
 }
 
 // asStore unwraps the concrete PostgreSQL store a replica-neutral caller

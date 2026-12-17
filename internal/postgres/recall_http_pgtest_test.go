@@ -32,19 +32,7 @@ func TestPGRecallHTTP(t *testing.T) {
 		store, err := postgres.NewStore(ctx, url, pgE2ESchema, true)
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, store.Close()) })
-		ts := httptest.NewUnstartedServer(nil)
-		port := ts.Listener.Addr().(*net.TCPAddr).Port
-		app := server.New(config.Config{Host: "127.0.0.1", Port: port, DataDir: t.TempDir()}, store, nil)
-		ts.Config.Handler = app.Handler()
-		ts.Start()
-		t.Cleanup(ts.Close)
-		caps, err := servicehttp.ProbeHTTPServerCapabilities(ctx, ts.URL, "")
-		require.NoError(t, err)
-		assert.True(t, caps.ReadOnly)
-		assert.Equal(t, want, caps.NonRecordingRecall)
-		svc := servicehttp.NewHTTPBackendForServer(ts.URL, "", caps)
-		assert.Equal(t, want, service.SupportsRecallQueries(svc))
-		return svc
+		return recallHTTPClient(t, store, want)
 	}
 	svc := probe(true)
 	_, err = svc.ListRecallEntries(ctx, service.RecallFilter{TrustedOnly: true})
@@ -60,4 +48,32 @@ func TestPGRecallHTTP(t *testing.T) {
 	_, err = pg.ExecContext(ctx, "DROP TABLE recall_evidence,recall_entries,recall_push_state")
 	require.NoError(t, err)
 	probe(false)
+}
+
+func recallHTTPClient(t *testing.T, store *postgres.Store, want bool) service.SessionService {
+	t.Helper()
+	ctx := t.Context()
+	ts := httptest.NewUnstartedServer(nil)
+	port := ts.Listener.Addr().(*net.TCPAddr).Port
+	app := server.New(config.Config{Host: "127.0.0.1", Port: port, DataDir: t.TempDir()}, store, nil)
+	ts.Config.Handler = app.Handler()
+	ts.Start()
+	t.Cleanup(ts.Close)
+	caps, err := servicehttp.ProbeHTTPServerCapabilities(ctx, ts.URL, "")
+	require.NoError(t, err)
+	assert.True(t, caps.ReadOnly)
+	assert.Equal(t, want, caps.NonRecordingRecall)
+	svc := servicehttp.NewHTTPBackendForServer(ts.URL, "", caps)
+	assert.Equal(t, want, service.SupportsRecallQueries(svc))
+	return svc
+}
+
+func TestPGRecallStaleHTTP(t *testing.T) {
+	t.Parallel()
+	svc := recallHTTPClient(t, postgres.StaleRecallFixture(t), true)
+	for _, mode := range []string{"vector", "hybrid"} {
+		result, err := svc.QueryRecallEntries(t.Context(), service.RecallQuery{Query: "crates", Mode: mode})
+		assert.Nil(t, result)
+		require.ErrorIs(t, err, db.ErrSemanticUnavailable)
+	}
 }

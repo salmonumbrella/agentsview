@@ -13,6 +13,20 @@ const (
 	recallCorpusRevisionPrefix     = "counter-v1:"
 )
 
+// RecallRevisionFresh permits bounded counter lag. Other revision formats
+// (including legacy timestamp watermarks) must match exactly.
+func RecallRevisionFresh(completed, want string, maxLag int) bool {
+	if completed == want {
+		_, counter := parseRecallCorpusRevision(completed)
+		return counter || strings.HasPrefix(completed, "watermark-v1:")
+	}
+	if maxLag <= 0 {
+		return false
+	}
+	lag, ok := RecallCorpusRevisionLag(completed, want)
+	return ok && lag >= 0 && lag <= int64(maxLag)
+}
+
 // RecallCorpusRevisionLag reports how many revisions current is ahead of
 // completed when both are counter revisions from RecallCorpusRevision. The
 // lag is negative when completed is ahead. ok is false for any other format,

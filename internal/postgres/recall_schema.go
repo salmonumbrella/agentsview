@@ -1,8 +1,23 @@
 package postgres
 
+import (
+	"context"
+	"database/sql"
+)
+
+func bumpRecallRevisionTx(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "UPDATE recall_revision SET revision = revision + 1 WHERE singleton")
+	return err
+}
+
 // Preserve the archive's fixed-width UTC text for list bounds and cursors.
 // Evidence IDs are local to a workstation, so only the pair is unique.
 const recallDDL = `
+CREATE TABLE IF NOT EXISTS recall_revision (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    revision BIGINT NOT NULL
+);
+INSERT INTO recall_revision VALUES (true, 0) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS recall_entries (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL, scope TEXT NOT NULL, status TEXT NOT NULL, review_state TEXT NOT NULL,

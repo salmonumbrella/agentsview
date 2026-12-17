@@ -1253,7 +1253,12 @@ active local generation, the summary prints `Vectors: skipped (<reason>)`. When
 `--no-vectors`, `push_vectors = false`, or a disabled `[vector]` turns the phase
 off, the summary prints no `Vectors` line.
 
-To skip the vector phase for one run, pass `--no-vectors`. To turn it off
+A built [Recall index](/docs/recall/#read-from-a-postgresql-hub) travels
+separately from message vectors. PostgreSQL stores its chunks by generation
+and records both the completed index revision and the current corpus revision
+for each workstation. Skipping vectors leaves the last index revision unchanged.
+
+To skip both vector stores for one run, pass `--no-vectors`. To turn it off
 persistently, configure `[pg]` in `config.toml`:
 
 ```toml
@@ -1283,8 +1288,8 @@ semantic search at startup when three conditions hold on the serving host:
 Only a machine with `[vector]` configured publishes the recipe (model,
 dimension, chunking, affixes, and `request_dimensions`) alongside its
 generation, and only when the configured recipe reproduces that generation's
-fingerprint. Published recipes stay unchanged. An adopting host pushes vectors
-without publishing the adopted recipe.
+fingerprint. Published recipes stay unchanged. An adopting host pushes message
+vectors without republishing the adopted recipe.
 
 A serving host without `[vector]` can adopt a published recipe instead. Under
 [`AGENTSVIEW_MODE`](/docs/configuration/#container-deployment), set
@@ -1294,8 +1299,11 @@ published model. If the endpoint needs a key, also set either
 both. `pg serve` and `--pg` reads then use the single published recipe whose
 parameters rebuild its fingerprint. You cannot combine a `[vector]` section in
 `config.toml` with the `AGENTSVIEW_EMBEDDINGS_*` variables; startup stops if
-both are present. If PostgreSQL holds several published recipes, adoption
-refuses to guess and semantic search reports the count. To resolve that, stop
+both are present. Adoption considers message recipes first. A hub with only
+Recall recipes can adopt a single embedding model and input recipe. Different
+extraction corpora still count as separate generations for Recall queries.
+When several embedding recipes remain, adoption refuses to guess and semantic
+search reports the count. To resolve that, stop
 the hub's `pg push --watch --embed`, remove obsolete generations with
 `agentsview replica pg vectors drop <id>`, then start the watcher and restart
 `pg serve`. Generations pushed before recipe publication have no recipe until a

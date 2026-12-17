@@ -578,15 +578,7 @@ func (a recallSearcherAdapter) ValidateRecallSnapshot(
 // most that many revisions. Revisions that are not counters, such as legacy
 // timestamp watermarks, must still match exactly.
 func (a recallSearcherAdapter) revisionFresh(completed, want string) bool {
-	if completed == want {
-		return true
-	}
-	maxLag := a.cfg.Vector.RecallMaxRevisionLag
-	if maxLag <= 0 {
-		return false
-	}
-	lag, ok := db.RecallCorpusRevisionLag(completed, want)
-	return ok && lag >= 0 && lag <= int64(maxLag)
+	return db.RecallRevisionFresh(completed, want, a.cfg.Vector.RecallMaxRevisionLag)
 }
 
 func (a recallSearcherAdapter) MaxRecallSearchCandidates() int {

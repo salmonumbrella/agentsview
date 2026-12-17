@@ -181,6 +181,9 @@ func (s *Sync) pushRecallSession(ctx context.Context, owner vectorOwnerIdentity,
 	if err != nil {
 		return err
 	}
+	if err := bumpRecallRevisionTx(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -235,15 +238,24 @@ func upsertRecallEntry(ctx context.Context, tx *sql.Tx, m db.RecallEntry, owned 
 // Usage-only projection must remove derived text in the session transaction,
 // even if a later push phase fails. Older schemas may lack these tables.
 func clearSessionRecallTx(ctx context.Context, tx *sql.Tx, session string) error {
-	var entries, state bool
+	var entries, state, revision bool
 	err := tx.QueryRowContext(ctx, `SELECT to_regclass('recall_entries') IS NOT NULL,
-		to_regclass('recall_push_state') IS NOT NULL`).Scan(&entries, &state)
+		to_regclass('recall_push_state') IS NOT NULL,
+		to_regclass('recall_revision') IS NOT NULL`).Scan(&entries, &state, &revision)
 	if err != nil {
 		return err
 	}
 	if entries {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM recall_entries WHERE source_session_id = $1", session); err != nil {
+		res, err := tx.ExecContext(ctx, "DELETE FROM recall_entries WHERE source_session_id = $1", session)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if revision && n > 0 {
+			if err := bumpRecallRevisionTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 	}
 	if state {

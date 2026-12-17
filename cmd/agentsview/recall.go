@@ -442,6 +442,9 @@ func newRecallQueryCommand() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			printRecallEntryTrustedOnlyHuman(out, result.TrustedOnly)
+			if len(result.ExcludedWorkstations) > 0 {
+				fmt.Fprintf(out, "Excluded from vector coverage: %s\n", sanitizeTerminal(strings.Join(result.ExcludedWorkstations, ", ")))
+			}
 			if req.IncludeContext && (result.Context != "" || result.ContextMeta != nil) {
 				if result.Context != "" {
 					fmt.Fprintln(out, sanitizeTerminal(result.Context))
@@ -556,17 +559,18 @@ func recallCountNoun(count int) string {
 }
 
 type recallBriefResult struct {
-	QueryID        string                      `json:"query_id"`
-	MissReason     string                      `json:"miss_reason"`
-	Task           string                      `json:"task"`
-	TrustedOnly    bool                        `json:"trusted_only"`
-	Context        string                      `json:"context"`
-	ContextMeta    *service.RecallContextMeta  `json:"context_meta,omitempty"`
-	Summary        *service.RecallQuerySummary `json:"summary,omitempty"`
-	ContextSummary *service.RecallQuerySummary `json:"context_summary,omitempty"`
-	EntryIDs       []string                    `json:"entry_ids"`
-	ContextEntries []db.RecallResult           `json:"context_entries,omitempty"`
-	RecallEntries  []db.RecallResult           `json:"entries"`
+	ExcludedWorkstations []string                    `json:"excluded_workstations,omitempty"`
+	QueryID              string                      `json:"query_id"`
+	MissReason           string                      `json:"miss_reason"`
+	Task                 string                      `json:"task"`
+	TrustedOnly          bool                        `json:"trusted_only"`
+	Context              string                      `json:"context"`
+	ContextMeta          *service.RecallContextMeta  `json:"context_meta,omitempty"`
+	Summary              *service.RecallQuerySummary `json:"summary,omitempty"`
+	ContextSummary       *service.RecallQuerySummary `json:"context_summary,omitempty"`
+	EntryIDs             []string                    `json:"entry_ids"`
+	ContextEntries       []db.RecallResult           `json:"context_entries,omitempty"`
+	RecallEntries        []db.RecallResult           `json:"entries"`
 }
 
 func newRecallBriefCommand() *cobra.Command {
@@ -609,20 +613,24 @@ func newRecallBriefCommand() *cobra.Command {
 				summary = service.BuildRecallQuerySummary(result.RecallEntries)
 			}
 			brief := recallBriefResult{
-				QueryID:        result.QueryID,
-				MissReason:     result.MissReason,
-				Task:           req.Query,
-				TrustedOnly:    req.TrustedOnly,
-				Context:        result.Context,
-				ContextMeta:    result.ContextMeta,
-				Summary:        summary,
-				ContextSummary: result.ContextSummary,
-				EntryIDs:       recallBriefIDs(result),
-				ContextEntries: result.ContextEntries,
-				RecallEntries:  result.RecallEntries,
+				ExcludedWorkstations: result.ExcludedWorkstations,
+				QueryID:              result.QueryID,
+				MissReason:           result.MissReason,
+				Task:                 req.Query,
+				TrustedOnly:          req.TrustedOnly,
+				Context:              result.Context,
+				ContextMeta:          result.ContextMeta,
+				Summary:              summary,
+				ContextSummary:       result.ContextSummary,
+				EntryIDs:             recallBriefIDs(result),
+				ContextEntries:       result.ContextEntries,
+				RecallEntries:        result.RecallEntries,
 			}
 			if outputFormat(cmd) == "json" {
 				return json.MarshalEncode(jsontext.NewEncoder(cmd.OutOrStdout()), brief)
+			}
+			if len(brief.ExcludedWorkstations) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "Excluded from vector coverage: %s\n", sanitizeTerminal(strings.Join(brief.ExcludedWorkstations, ", ")))
 			}
 			if err := printRecallBriefHuman(cmd.OutOrStdout(), brief); err != nil {
 				return err

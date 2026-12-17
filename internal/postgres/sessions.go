@@ -96,6 +96,8 @@ type storeRuntime struct {
 	vectorMu                  sync.RWMutex
 	vectorSearcher            db.VectorSearcher
 	semanticUnavailableReason string
+	recallSearcher            db.RecallVectorSearcher
+	recallUnavailableReason   string
 }
 
 type frustrationSaveQueue struct {

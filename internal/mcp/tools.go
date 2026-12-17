@@ -308,10 +308,11 @@ type queryRecallIn struct {
 }
 
 type queryRecallOut struct {
-	Mode        string            `json:"mode"`
-	QueryID     string            `json:"query_id,omitempty"`
-	Entries     []db.RecallResult `json:"entries"`
-	TrustedOnly bool              `json:"trusted_only"`
+	ExcludedWorkstations []string          `json:"excluded_workstations,omitempty"`
+	Mode                 string            `json:"mode"`
+	QueryID              string            `json:"query_id,omitempty"`
+	Entries              []db.RecallResult `json:"entries"`
+	TrustedOnly          bool              `json:"trusted_only"`
 }
 
 func (t *toolset) queryRecall(
@@ -331,6 +332,7 @@ func (t *toolset) queryRecall(
 	return nil, queryRecallOut{
 		Mode: result.Mode, QueryID: result.QueryID,
 		Entries: result.RecallEntries, TrustedOnly: result.TrustedOnly,
+		ExcludedWorkstations: result.ExcludedWorkstations,
 	}, nil
 }
 

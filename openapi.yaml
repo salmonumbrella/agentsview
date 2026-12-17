@@ -8186,6 +8186,10 @@ components:
           items:
             $ref: "#/components/schemas/DbRecallResult"
           type: array
+        excluded_workstations:
+          items:
+            type: string
+          type: array
         miss_reason:
           type: string
         mode:
