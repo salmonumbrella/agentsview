@@ -30,13 +30,13 @@ func (r mirrorRefresh) recover() error {
 		// If next is missing, it already replaced live. Move it back out
 		// of the way before restoring the previous tree (if any).
 		if _, err := os.Lstat(r.next); os.IsNotExist(err) {
-			if err := os.Rename(r.live, r.next); err != nil {
+			if err := atomicfile.RenameNoReplace(r.live, r.next); err != nil {
 				return err
 			}
 		} else if err != nil {
 			return err
 		}
-		if err := os.Rename(r.previous, r.live); err != nil && !os.IsNotExist(err) {
+		if err := atomicfile.RenameNoReplace(r.previous, r.live); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		if err := os.Remove(pending); err != nil {
@@ -109,10 +109,10 @@ func (r mirrorRefresh) apply(ctx context.Context, prepared *PreparedRemote, jour
 	if err := prepared.replaceJournal(pending, journal); err != nil {
 		return fmt.Errorf("stage mirror journal: %w", err)
 	}
-	if err := os.Rename(r.live, r.previous); err != nil && !os.IsNotExist(err) {
+	if err := atomicfile.RenameNoReplace(r.live, r.previous); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.Rename(r.next, r.live); err != nil {
+	if err := atomicfile.RenameNoReplace(r.next, r.live); err != nil {
 		return err
 	}
 	if err := atomicfile.Replace(pending, mirrorJournalPath(r.live)); err != nil {

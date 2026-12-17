@@ -2271,7 +2271,7 @@ func (c *Config) applyConfigTOML(data string) error {
 			continue
 		}
 		if slices.Contains(key[1:], "remote_collection_sources") {
-			return fmt.Errorf("remote_collection_sources must be at the top level of config.toml")
+			return errors.New("remote_collection_sources must be at the top level of config.toml")
 		}
 		switch key[0] {
 		case "remote_collection_sources":

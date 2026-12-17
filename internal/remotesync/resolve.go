@@ -345,6 +345,7 @@ func collectionExclusions(
 					withheld = append(withheld, filepath.Join(parent, "sessions"))
 					withheld = append(withheld, sqliteSnapshotPaths(filepath.Join(parent, "state.db"))...)
 				}
+			default:
 			}
 		}
 	}

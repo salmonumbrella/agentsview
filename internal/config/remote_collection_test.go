@@ -59,7 +59,7 @@ machine = "workstation"
 			cfg, err := LoadMinimal()
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, "remote_collection_sources")
-				assert.ErrorContains(t, err, tc.wantErr)
+				require.ErrorContains(t, err, tc.wantErr)
 				_, err = LoadReadOnlyFor(ScopeLocal)
 				require.ErrorContains(t, err, tc.wantErr)
 				return
