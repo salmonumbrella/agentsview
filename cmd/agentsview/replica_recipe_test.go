@@ -146,6 +146,10 @@ func TestDecodeReplicaRecipeRoundTrip(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, c, got)
 	}
+	first := publishedRecall("m", "one")
+	first.Params["corpus_fingerprint"] = "altered"
+	_, ok := decodeReplicaRecipe(first)
+	assert.False(t, ok)
 }
 
 func publishedRecall(model, corpus string) storage.VectorGenerationInfo {
@@ -185,15 +189,16 @@ func TestReplicaRecallRecipeSelection(t *testing.T) {
 	second := publishedRecall(msg.Model, "two")
 	other := publishedRecall("another-model", "three")
 	for _, tc := range []struct {
-		name   string
-		gens   []storage.VectorGenerationInfo
-		reason string
+		name     string
+		gens     []storage.VectorGenerationInfo
+		reason   string
+		contains []string
 	}{
-		{"Recall alone", []storage.VectorGenerationInfo{first}, ""},
-		{"shared model", []storage.VectorGenerationInfo{first, msg}, ""},
-		{"different model keeps message adoption", []storage.VectorGenerationInfo{other, msg}, other.Fingerprint},
-		{"two corpora", []storage.VectorGenerationInfo{first, second}, "ambiguous Recall generations"},
-		{"no Recall", []storage.VectorGenerationInfo{msg}, "no matching Recall generation"},
+		{"Recall alone", []storage.VectorGenerationInfo{first}, "", nil},
+		{"shared model", []storage.VectorGenerationInfo{first, msg}, "", nil},
+		{"different model keeps message adoption", []storage.VectorGenerationInfo{other, msg}, other.Fingerprint, nil},
+		{"two corpora", []storage.VectorGenerationInfo{first, second}, "ambiguous Recall generations", []string{"pg vectors drop <id>", first.Model, first.Fingerprint, second.Fingerprint, "one", "two"}},
+		{"no Recall", []storage.VectorGenerationInfo{msg}, "no matching Recall generation", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := deploymentRecipeConfig()
@@ -205,13 +210,8 @@ func TestReplicaRecallRecipeSelection(t *testing.T) {
 				assert.Contains(t, store.reason, tc.reason)
 				assert.Nil(t, store.searcher)
 				assert.Empty(t, p.opened)
-				if len(tc.gens) == 2 && tc.gens[1].IsRecall() {
-					assert.Contains(t, store.reason, "pg vectors drop <id>")
-					for _, g := range tc.gens {
-						assert.Contains(t, store.reason, g.Model)
-						assert.Contains(t, store.reason, g.Fingerprint)
-						assert.Contains(t, store.reason, g.Params["corpus_fingerprint"])
-					}
+				for _, part := range tc.contains {
+					assert.Contains(t, store.reason, part)
 				}
 				return
 			}
@@ -220,7 +220,4 @@ func TestReplicaRecallRecipeSelection(t *testing.T) {
 			assert.Equal(t, 7, p.lag)
 		})
 	}
-	first.Params["corpus_fingerprint"] = "altered"
-	_, ok := decodeReplicaRecipe(first)
-	assert.False(t, ok)
 }

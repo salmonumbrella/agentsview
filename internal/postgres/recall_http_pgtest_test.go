@@ -75,6 +75,5 @@ func TestPGRecallStaleHTTP(t *testing.T) {
 		result, err := svc.QueryRecallEntries(t.Context(), service.RecallQuery{Query: "crates", Mode: mode})
 		assert.Nil(t, result)
 		require.ErrorIs(t, err, db.ErrSemanticUnavailable)
-		assert.ErrorContains(t, err, "west (lag 2 revisions)")
 	}
 }

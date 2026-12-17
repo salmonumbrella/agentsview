@@ -470,6 +470,14 @@ func TestRecallVectorPushExport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, exp)
 	assert.Empty(t, info.Fingerprint)
+	cfg.Vector.Embed.Recall = true
+	src.reconfigure(cfg)
+	exp, info, err = src.BeginRecallExport(ctx, database)
+	require.NoError(t, err)
+	assert.Nil(t, exp)
+	assert.Equal(t, recallVectorGeneration(cfg.Vector.Embeddings, importedOnlyRecallCorpusFingerprint).Fingerprint(), info.Fingerprint)
+	cfg.Vector.Embed.Recall = false
+	src.reconfigure(cfg)
 	ix, err := vector.OpenSpec(ctx, cfg.Vector.ResolvedDBPath(cfg.DataDir), vector.RecallIndexSpec(), false, 8192)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, ix.Close()) })
@@ -487,7 +495,6 @@ func TestRecallVectorPushExport(t *testing.T) {
 	exp, info, err = src.BeginRecallExport(ctx, database)
 	require.NoError(t, err)
 	require.NotNil(t, exp)
-	defer exp.Close()
 	assert.Equal(t, importedOnlyRecallCorpusFingerprint, info.Params["corpus_fingerprint"])
 	assert.Equal(t, "recall_entry_v2", info.Params["doc_unit_scheme"])
 	_, err = ix.Build(ctx, units, fakePushEncoder(), gen, vector.BuildOptions{CorpusRevision: "counter-v1:3"})
@@ -514,22 +521,4 @@ func TestRecallVectorPushExport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, exp)
 	assert.Equal(t, recallVectorGeneration(cfg.Vector.Embeddings, "new-corpus").Fingerprint(), info.Fingerprint)
-}
-
-func TestRecallVectorPushMissingStore(t *testing.T) {
-	cfg := enabledVectorConfig(t)
-	cfg.Vector.Embed.Recall = true
-	src := newVectorPushSource(cfg).(*vectorPushSource)
-	t.Cleanup(func() { require.NoError(t, src.Close()) })
-	database := openBranchPushTestDB(t)
-	exp, info, err := src.BeginRecallExport(t.Context(), database)
-	require.NoError(t, err)
-	assert.Nil(t, exp)
-	assert.Equal(t, recallVectorGeneration(cfg.Vector.Embeddings, importedOnlyRecallCorpusFingerprint).Fingerprint(), info.Fingerprint)
-	cfg.Vector.Embed.Recall = false
-	src.reconfigure(cfg)
-	exp, info, err = src.BeginRecallExport(t.Context(), database)
-	require.NoError(t, err)
-	assert.Nil(t, exp)
-	assert.Empty(t, info.Fingerprint)
 }
