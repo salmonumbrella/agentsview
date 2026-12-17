@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -214,7 +215,7 @@ func TestPGRecallVectorFreshness(t *testing.T) {
 	editRecallFixture(t, b.local, "UPDATE recall_entries SET title='Seal crates'")
 	pushRecallFixture(t, b, false)
 	checkStale("south (lag 2 revisions)")
-	// A switch cannot refresh the previous generation.
+	// A switch retires the old coverage; skipped pushes above still advance lag.
 	second.gen.Fingerprint = "different-model"
 	second.gen.Model = "second"
 	revision, err := b.local.RecallCorpusRevision(ctx)
@@ -224,11 +225,16 @@ func TestPGRecallVectorFreshness(t *testing.T) {
 	pushRecallFixture(t, b, false)
 	editRecallFixture(t, b.local, "UPDATE recall_entries SET title='Mark crates'")
 	pushRecallFixture(t, b, false)
-	checkStale("south (lag 3 revisions)")
+	for _, mode := range []string{"vector", "hybrid"} {
+		page, err := query(mode)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"south"}, page.ExcludedWorkstations)
+		require.Len(t, page.RecallEntries, 1)
+	}
 	editRecallFixture(t, a.local, "UPDATE recall_entries SET title='Box apples'")
 	editRecallFixture(t, a.local, "UPDATE recall_entries SET title='Pack apples'")
 	pushRecallFixture(t, a, false)
-	checkStale("north (lag 2 revisions)", "south (lag 3 revisions)")
+	checkStale("north (lag 2 revisions)")
 	page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "crates"})
 	require.NoError(t, err)
 	assert.Len(t, page.RecallEntries, 2)
@@ -272,6 +278,63 @@ func TestPGRecallVectorOwnershipAndEviction(t *testing.T) {
 	check(0)
 }
 
+func TestPGRecallVectorScopedCoverageAndSwitch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	url := testPGSchemaURL(t, pgPushTestSchema)
+	s, store, src := recallStation(t, url, "north", "apple", []float32{1, 0, 0})
+	other, _, _ := recallStation(t, url, "south", "pear", []float32{0, 1, 0})
+	seedRecall(t, s.local, "berry-source", "berry")
+	editRecallFixture(t, s.local, `UPDATE sessions SET project='garden' WHERE id='berry-source'`)
+	src.hashes["berry"] = "hash-berry"
+	src.docs["berry"] = []storage.VectorPushDoc{vdoc("berry", "doc-berry", 0, "", "", []float32{0, 0, 1})}
+	var err error
+	src.gen.CorpusRevision, err = s.local.RecallCorpusRevision(ctx)
+	require.NoError(t, err)
+	s.vectorSource = nil
+	pushRecallFixture(t, s, false)
+	pushRecallFixture(t, other, false)
+	s.vectorSource = src
+	scope := func(project string) {
+		s.projects = []string{project}
+		s.syncStateTarget = pushSyncStateScope("", s.projects, nil)
+		s.syncState = newScopedSyncStateStore(s.local, s.syncStateTarget, false)
+	}
+	scope("orchard")
+	pushRecallFixture(t, s, false)
+	installRecallSearcher(t, store, src.gen, 0, fixedEncoder([]float32{1, 0, 0}))
+	for _, mode := range []string{"vector", "hybrid"} {
+		page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: mode, SourceSessionID: "berry-source"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"north"}, page.ExcludedWorkstations)
+	}
+	_, err = s.pg.ExecContext(ctx, `UPDATE recall_vector_push_state SET publication=NULL WHERE entry_id='apple'`)
+	require.NoError(t, err)
+	_, err = store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: "vector"})
+	require.ErrorIs(t, err, db.ErrSemanticUnavailable)
+	assert.ErrorContains(t, err, "publication scope unknown")
+	pushRecallFixture(t, s, false)
+	scope("garden")
+	pushRecallFixture(t, s, false)
+	var old int64
+	require.NoError(t, s.pg.QueryRowContext(ctx, `SELECT id FROM vector_generations WHERE fingerprint=$1`, src.gen.Fingerprint).Scan(&old))
+	scope("orchard")
+	src.gen.Fingerprint = "new-model"
+	src.gen.Model = "new"
+	pushRecallFixture(t, s, false)
+	assert.Equal(t, 0, countRows(t, s.pg, `SELECT count(*) FROM `+vectorChunkTable(old)+` WHERE doc_key='doc-apple'`))
+	assert.Equal(t, 1, countRows(t, s.pg, `SELECT count(*) FROM `+vectorChunkTable(old)+` WHERE doc_key='doc-berry'`))
+	assert.Equal(t, 2, countRows(t, s.pg, `SELECT count(*) FROM recall_vector_push_state WHERE generation_id=`+fmt.Sprint(old)))
+	page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: "vector"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"north"}, page.ExcludedWorkstations)
+	// An unfiltered switch supersedes every remaining scope of this owner.
+	s.projects, s.syncState, s.syncStateTarget = nil, nil, ""
+	pushRecallFixture(t, s, false)
+	assert.Equal(t, 1, countRows(t, s.pg, `SELECT count(*) FROM `+vectorChunkTable(old)))
+	assert.Equal(t, 1, countRows(t, s.pg, `SELECT count(*) FROM recall_vector_push_state WHERE generation_id=`+fmt.Sprint(old)))
+}
+
 func TestPGRecallVectorDropAndSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -295,9 +358,10 @@ func TestPGRecallVectorDropAndSnapshot(t *testing.T) {
 	gens, err := ListVectorGenerations(ctx, s.pg)
 	require.NoError(t, err)
 	require.Len(t, gens, 2)
-	require.Len(t, gens[0].Machines, 1)
-	assert.Contains(t, gens[0].Machines[0], "east (corpus=counter-v1:")
-	assert.Contains(t, gens[0].Machines[0], "index=counter-v1:")
+	assert.Empty(t, gens[0].Machines)
+	require.Len(t, gens[1].Machines, 1)
+	assert.Contains(t, gens[1].Machines[0], "east (corpus=counter-v1:")
+	assert.Contains(t, gens[1].Machines[0], "index=counter-v1:")
 	require.NoError(t, DropVectorGeneration(ctx, s.pg, gens[0].ID))
 	assert.Equal(t, 1, countRows(t, s.pg, "SELECT count(*) FROM recall_vector_push_state"))
 	assert.Equal(t, 1, countRows(t, s.pg, "SELECT count(*) FROM recall_vector_documents"))

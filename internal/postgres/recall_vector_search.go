@@ -121,6 +121,18 @@ func (v *recallVectorSearcher) ValidateRecallSnapshot(ctx context.Context, snap 
 }
 
 func (v *recallVectorSearcher) checkFreshness(ctx context.Context) error {
+	// Older publications do not identify their scope. Their chunks cannot be
+	// attributed safely until their owner republishes them.
+	var unknown bool
+	if err := v.queryExecutor().QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM recall_vector_push_state p WHERE p.generation_id=$1 AND
+		(p.publication IS NULL OR NOT EXISTS (SELECT 1 FROM vector_generation_machines m
+		 WHERE m.generation_id=p.generation_id AND m.machine=p.publication)))`, v.genID).Scan(&unknown); err != nil {
+		return err
+	}
+	if unknown {
+		return db.NewSemanticUnavailableError("Recall vector publication scope unknown, retry after its owner republishes")
+	}
 	rows, err := v.queryExecutor().QueryContext(ctx, `SELECT machine, index_revision, corpus_revision
 		FROM vector_generation_machines WHERE generation_id=$1 ORDER BY machine`, v.genID)
 	if err != nil {
@@ -229,8 +241,10 @@ func (v *recallVectorSearcher) excludedWorkstations(ctx context.Context, q db.Re
 	gen := b.Add(v.genID)
 	rows, err := v.queryExecutor().QueryContext(ctx, `SELECT DISTINCT COALESCE(meta.value, s.machine) FROM sessions s
  LEFT JOIN sync_metadata meta ON split_part(meta.key, ':scope:', 1) = 'push_marker:' || s.owner_marker AND s.owner_marker <> ''
- JOIN (SELECT source_session_id FROM recall_entries WHERE `+where+`) e ON e.source_session_id=s.id
- WHERE NOT EXISTS (SELECT 1 FROM vector_generation_machines m WHERE m.generation_id=`+gen+`
+ JOIN (SELECT id, source_session_id FROM recall_entries WHERE `+where+`) e ON e.source_session_id=s.id
+ WHERE NOT EXISTS (SELECT 1 FROM recall_vector_push_state p
+ JOIN vector_generation_machines m ON m.generation_id=p.generation_id AND m.machine=p.publication
+ WHERE p.generation_id=`+gen+` AND p.entry_id=e.id
  AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=s.owner_marker
  AND s.owner_marker <> '')`, b.Args()...)
 	if err != nil {

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS recall_vector_push_state (
     PRIMARY KEY (generation_id, entry_id)
 );
 CREATE INDEX IF NOT EXISTS idx_recall_vector_state_entry ON recall_vector_push_state(entry_id);
+ALTER TABLE recall_vector_push_state ADD COLUMN IF NOT EXISTS publication TEXT;
 `
 
 func (s *Sync) prepareRecallVectors(ctx context.Context, info storage.VectorGenerationInfo, res *storage.VectorPushResult) error {
@@ -129,11 +130,66 @@ func (s *Sync) pushRecallWithVectors(ctx context.Context, full, fullVectors bool
 }
 
 func (s *Sync) advanceRecallCorpus(ctx context.Context, key, revision string, genID int64, pending bool) error {
+	owner, err := s.vectorOwnerIdentity(ctx)
+	if err != nil {
+		return err
+	}
 	tx, err := s.pg.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	retired := int64(0)
+	if genID != 0 {
+		// Retire only this publication's old generation. An unfiltered push
+		// supersedes all publications of the same archive.
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT m.generation_id FROM vector_generation_machines m
+			JOIN vector_generations g ON g.id=m.generation_id
+			WHERE g.params->>'doc_unit_scheme'='recall_entry_v2' AND m.generation_id<>$1
+			AND (m.machine=$2 OR ($3 AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
+		if err != nil {
+			return err
+		}
+		var old []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			old = append(old, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, id := range old {
+			predicate := `p.generation_id=$1 AND s.owner_marker=$2 AND s.owner_marker<>'' AND (p.publication=$3 OR $4)`
+			args := []any{id, owner.markerID, key, !s.isFiltered()}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+vectorChunkTable(id)+` WHERE doc_key IN
+				(SELECT d.doc_key FROM recall_vector_push_state p JOIN recall_vector_documents d ON d.entry_id=p.entry_id
+				 JOIN recall_entries r ON r.id=p.entry_id JOIN sessions s ON s.id=r.source_session_id WHERE `+predicate+`)`, args...); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM recall_vector_push_state p USING recall_entries r, sessions s
+				WHERE r.id=p.entry_id AND s.id=r.source_session_id AND `+predicate, args...); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, `DELETE FROM vector_generation_machines m USING vector_generations g
+			WHERE g.id=m.generation_id AND g.params->>'doc_unit_scheme'='recall_entry_v2' AND m.generation_id<>$1
+			AND (m.machine=$2 OR ($3 AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
+		if err != nil {
+			return err
+		}
+		retired, err = result.RowsAffected()
+		if err != nil {
+			return err
+		}
+	}
 	result, err := tx.ExecContext(ctx, `UPDATE vector_generation_machines m SET corpus_revision=$2
 		FROM vector_generations g WHERE g.id=m.generation_id AND m.machine=$1
 		AND g.params->>'doc_unit_scheme'='recall_entry_v2' AND corpus_revision IS DISTINCT FROM $2`, key, revision)
@@ -160,7 +216,7 @@ func (s *Sync) advanceRecallCorpus(ctx context.Context, key, revision string, ge
 		}
 		changed += n
 	}
-	if changed > 0 {
+	if changed+retired > 0 {
 		if err := bumpRecallRevisionTx(ctx, tx); err != nil {
 			return err
 		}
@@ -186,7 +242,7 @@ func (s *Sync) pushRecallVectors(ctx context.Context, exp storage.VectorExport, 
 	defer func() { _ = tx.Rollback() }()
 	// Read the generation's delta in one round trip. Order locks by the
 	// source session, as the entry writer does when it rebinds an ID.
-	rows, err := tx.QueryContext(ctx, `SELECT r.id, s.owner_marker, s.machine, s.id, r.status, p.doc_agg_hash
+	rows, err := tx.QueryContext(ctx, `SELECT r.id, s.owner_marker, s.machine, s.id, r.status, p.doc_agg_hash, p.publication
 		FROM recall_entries r JOIN sessions s ON s.id=r.source_session_id
 		LEFT JOIN recall_vector_push_state p ON p.entry_id=r.id AND p.generation_id=$2
 		WHERE r.id=ANY($1) ORDER BY s.id,r.id FOR UPDATE OF s,r`,
@@ -198,9 +254,9 @@ func (s *Sync) pushRecallVectors(ctx context.Context, exp storage.VectorExport, 
 	var changed, sessions []string
 	res.SessionsDeferred = len(hashes)
 	for rows.Next() {
-		var marker, machine, previous sql.NullString
+		var marker, machine, previous, publication sql.NullString
 		var id, session, status string
-		if err := rows.Scan(&id, &marker, &machine, &session, &status, &previous); err != nil {
+		if err := rows.Scan(&id, &marker, &machine, &session, &status, &previous, &publication); err != nil {
 			return err
 		}
 		if _, skip := failed[session]; skip || status != "accepted" {
@@ -210,7 +266,7 @@ func (s *Sync) pushRecallVectors(ctx context.Context, exp storage.VectorExport, 
 		switch {
 		case !owner.owns(marker.String, machine.String):
 			res.Conflicts++
-		case !full && previous.Valid && previous.String == hashes[id]:
+		case !full && previous.Valid && previous.String == hashes[id] && publication.String == key:
 			res.SessionsUnchanged++
 		default:
 			changed = append(changed, id)
@@ -256,8 +312,8 @@ func (s *Sync) pushRecallVectors(ctx context.Context, exp storage.VectorExport, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO recall_vector_push_state(generation_id,entry_id,doc_agg_hash)
-			VALUES ($1,$2,$3) ON CONFLICT (generation_id,entry_id) DO UPDATE SET doc_agg_hash=excluded.doc_agg_hash`, res.GenerationID, id, hash); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO recall_vector_push_state(generation_id,entry_id,doc_agg_hash,publication)
+			VALUES ($1,$2,$3,$4) ON CONFLICT (generation_id,entry_id) DO UPDATE SET doc_agg_hash=excluded.doc_agg_hash, publication=excluded.publication`, res.GenerationID, id, hash, key); err != nil {
 			return err
 		}
 		res.ChunksPushed += n
