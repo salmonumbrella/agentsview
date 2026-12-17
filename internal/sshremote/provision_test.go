@@ -243,6 +243,7 @@ func TestProvisionEnsure(t *testing.T) {
 		wantSSH      int
 		wantHTTP     int64
 		wantErr      string
+		wantUpgrade  bool
 	}{
 		{
 			name: "release build installs the release", release: true, published: true,
@@ -279,6 +280,7 @@ func TestProvisionEnsure(t *testing.T) {
 		{
 			name: "old helper cannot be used if installation fails", pathProtocol: 2,
 			uname: []string{otherS, otherM}, wantSSH: 1, wantErr: "install agentsview on the remote",
+			wantUpgrade: true,
 		},
 		{
 			name: "unpublished release uploads itself", release: true,
@@ -356,6 +358,12 @@ func TestProvisionEnsure(t *testing.T) {
 				assert.False(t, remotesync.IsHostUnavailable(err), "ssh reached the host")
 				assert.Contains(t, remotesync.FailureSummary(err), tt.wantErr,
 					"the summary keeps the remedy")
+				if tt.wantUpgrade {
+					assert.Contains(t, err.Error(), "upgrade agentsview on the collector and workstation")
+					assert.Contains(t, remotesync.FailureSummary(err), "upgrade agentsview on the collector and workstation")
+					var provisionErr *ProvisionError
+					assert.ErrorAs(t, err, &provisionErr)
+				}
 				assert.Equal(t, before, env.binEntries(t), "nothing installed")
 				return
 			}

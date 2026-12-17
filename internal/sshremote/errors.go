@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"go.kenn.io/agentsview/internal/remotesync"
 	"go.kenn.io/agentsview/internal/stringutil"
 )
 
@@ -142,6 +143,21 @@ func (e *CommandError) HostUnavailable() bool { return e.Offline }
 // download.
 func (e *CommandError) RemoteRefused() bool {
 	return e.Remote != nil && e.Remote.Code == CodeForbidden
+}
+
+// incompatibleProvisionError retains the installation failure and its remedy
+// while explaining why the helper already on the workstation cannot be used.
+type incompatibleProvisionError struct{ err error }
+
+func (e *incompatibleProvisionError) Error() string {
+	return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " + e.err.Error()
+}
+
+func (e *incompatibleProvisionError) Unwrap() error { return e.err }
+
+func (e *incompatibleProvisionError) FailureSummary() string {
+	return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " +
+		remotesync.FailureSummary(e.err)
 }
 
 // ProvisionError reports that agentsview could not be placed on a remote
