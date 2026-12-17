@@ -479,6 +479,19 @@ func TestListSessions_ReturnsRows(t *testing.T) {
 	assert.Equal(t, 2, out.Total)
 }
 
+type coverageRecallService struct{ service.SessionService }
+
+func (*coverageRecallService) QueryRecallEntries(context.Context, service.RecallQuery) (*service.RecallQueryResult, error) {
+	return &service.RecallQueryResult{ExcludedWorkstations: []string{"south"}}, nil
+}
+
+func TestQueryRecallReturnsCoverage(t *testing.T) {
+	ts := &toolset{svc: &coverageRecallService{}}
+	_, out, err := ts.queryRecall(t.Context(), nil, queryRecallIn{Query: "warehouse", Mode: "vector"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"south"}, out.ExcludedWorkstations)
+}
+
 func TestQueryRecall_ThreadsVectorModeAndReturnsDistilledEntries(t *testing.T) {
 	ts, d := newTestToolset(t)
 	dbtest.SeedSession(t, d, "s1", "agentsview")

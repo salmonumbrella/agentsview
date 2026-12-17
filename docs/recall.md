@@ -227,6 +227,8 @@ on each workstation and push again. Restart `pg serve` with a matching
 workstation with the same embedding recipe and extraction corpus fingerprint
 contributes to one generation. A workstation that has never built an index
 contributes only to lexical results, including the lexical part of hybrid search.
+Vector and hybrid responses list workstations outside the selected generation in
+`excluded_workstations`, limited to owners of entries matching the query filters.
 
 The hub checks every workstation in that generation before each query, even
 when a filter selects just one source. It compares the last pushed corpus and

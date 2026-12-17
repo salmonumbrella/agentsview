@@ -228,8 +228,9 @@ func TestRecallQueryUsesExplicitServerURL(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if !assert.NoError(t, json.MarshalWrite(w, service.RecallQueryResult{
-			QueryID: "remote-query-id",
-			Mode:    db.RecallQueryModeHybrid,
+			QueryID:              "remote-query-id",
+			ExcludedWorkstations: []string{"south"},
+			Mode:                 db.RecallQueryModeHybrid,
 			RecallEntries: []db.RecallResult{{
 				ID:              "m-remote",
 				Type:            "procedure",
@@ -263,6 +264,7 @@ func TestRecallQueryUsesExplicitServerURL(t *testing.T) {
 		"stdout should be valid JSON: %q", out)
 	require.Len(t, got.RecallEntries, 1)
 	assert.Equal(t, "remote-query-id", got.QueryID)
+	assert.Equal(t, []string{"south"}, got.ExcludedWorkstations)
 	assert.Equal(t, "m-remote", got.RecallEntries[0].ID)
 }
 

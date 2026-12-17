@@ -118,7 +118,8 @@ type RecallResult struct {
 }
 
 type RecallPage struct {
-	RecallEntries []RecallResult `json:"entries"`
+	RecallEntries        []RecallResult `json:"entries"`
+	ExcludedWorkstations []string       `json:"excluded_workstations,omitempty"`
 }
 
 const recallBaseCols = `id, type, scope, status, review_state, title, body, trigger,

@@ -17,7 +17,8 @@ const (
 // (including legacy timestamp watermarks) must match exactly.
 func RecallRevisionFresh(completed, want string, maxLag int) bool {
 	if completed == want {
-		return true
+		_, counter := parseRecallCorpusRevision(completed)
+		return counter || strings.HasPrefix(completed, "watermark-v1:")
 	}
 	if maxLag <= 0 {
 		return false

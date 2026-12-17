@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.kenn.io/agentsview/internal/db"
@@ -49,6 +50,10 @@ func (s *Store) queryRecallSemantic(ctx context.Context, r recallReader, q db.Re
 	if err != nil {
 		return db.RecallPage{}, err
 	}
+	page.ExcludedWorkstations, err = bound.excludedWorkstations(ctx, q)
+	if err != nil {
+		return db.RecallPage{}, err
+	}
 	if err := r.Rollback(); err != nil {
 		return db.RecallPage{}, err
 	}
@@ -71,6 +76,7 @@ type recallVectorSearcher struct {
 	fingerprint string
 	maxLag      int
 	snapshot    db.RecallVectorSnapshot // only on the query-local transaction copy
+	queryVector []float32               // only on the query-local transaction copy
 }
 
 // The chunk table can grow after startup. Stop when KNN exhausts it.
@@ -167,9 +173,15 @@ func (v *recallVectorSearcher) SearchRecall(ctx context.Context, query string, l
 	if err := v.checkFreshness(ctx); err != nil {
 		return nil, false, snap, err
 	}
-	vec, err := v.encodeQuery(ctx, query)
-	if err != nil {
-		return nil, false, snap, err
+	vec := v.queryVector
+	if vec == nil {
+		vec, err = v.encodeQuery(ctx, query)
+		if err != nil {
+			return nil, false, snap, err
+		}
+		if v.tx != nil {
+			v.queryVector = vec
+		}
 	}
 	chunks, err := v.knnChunks(ctx, vec, limit)
 	if err != nil {
@@ -208,4 +220,36 @@ func (v *recallVectorSearcher) SearchRecall(ctx context.Context, query string, l
 		hits = append(hits, db.RecallVectorHit{EntryID: id, Score: doc.Score})
 	}
 	return hits, len(chunks) < limit, snap, nil
+}
+
+// excludedWorkstations reports only owners with entries in the requested corpus.
+func (v *recallVectorSearcher) excludedWorkstations(ctx context.Context, q db.RecallQuery) ([]string, error) {
+	b := db.NewQueryBuilder(db.PostgresQueryDialect(), 0)
+	where := b.RecallEntryWhere(q)
+	gen := b.Add(v.genID)
+	rows, err := v.queryExecutor().QueryContext(ctx, `SELECT DISTINCT COALESCE(meta.value, s.machine) FROM sessions s
+ LEFT JOIN sync_metadata meta ON split_part(meta.key, ':scope:', 1) = 'push_marker:' || s.owner_marker AND s.owner_marker <> ''
+ JOIN (SELECT source_session_id FROM recall_entries WHERE `+where+`) e ON e.source_session_id=s.id
+ WHERE NOT EXISTS (SELECT 1 FROM vector_generation_machines m WHERE m.generation_id=`+gen+`
+ AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=s.owner_marker
+ AND s.owner_marker <> '')`, b.Args()...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }

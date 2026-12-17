@@ -170,7 +170,7 @@ func wireReplicaRecallVectorSearch(ctx context.Context, cfg config.VectorConfig,
 	}
 	switch len(matches) {
 	case 0:
-		reason := "no matching Recall generation, push a built Recall index from a workstation"
+		reason := "no matching Recall generation, push a built Recall index from a workstation and restart pg serve"
 		if len(present) > 0 {
 			reason += " (present: " + strings.Join(present, ", ") + ")"
 		}

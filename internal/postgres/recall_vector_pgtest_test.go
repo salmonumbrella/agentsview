@@ -178,11 +178,26 @@ func TestPGRecallVectorFreshness(t *testing.T) {
 	}
 	b.vectorSource = nil
 	pushRecallFixture(t, b, false)
-	page, err := query("vector")
-	require.NoError(t, err)
-	require.Len(t, page.RecallEntries, 1)
-	assert.Equal(t, "apple", page.RecallEntries[0].ID)
+	for _, mode := range []string{"vector", "hybrid"} {
+		page, err := query(mode)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"south"}, page.ExcludedWorkstations)
+		filtered, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: mode, SourceSessionID: "north-source"})
+		require.NoError(t, err)
+		assert.Empty(t, filtered.ExcludedWorkstations)
+	}
+	// An unrelated model must remain lexical-only, even when it has an export.
 	b.vectorSource = second
+	matching := second.gen
+	second.gen.Fingerprint = "other-model"
+	second.gen.Model = "other"
+	pushRecallFixture(t, b, false)
+	for _, mode := range []string{"vector", "hybrid"} {
+		page, err := query(mode)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"south"}, page.ExcludedWorkstations)
+	}
+	second.gen = matching
 	second.pending = true
 	pushRecallFixture(t, b, false)
 	checkStale("south (lag unknown")
@@ -202,7 +217,8 @@ func TestPGRecallVectorFreshness(t *testing.T) {
 	// A switch cannot refresh the previous generation.
 	second.gen.Fingerprint = "different-model"
 	second.gen.Model = "second"
-	second.gen.CorpusRevision, err = b.local.RecallCorpusRevision(ctx)
+	revision, err := b.local.RecallCorpusRevision(ctx)
+	second.gen.CorpusRevision = revision
 	require.NoError(t, err)
 	b.vectorSource = second
 	pushRecallFixture(t, b, false)
@@ -213,7 +229,7 @@ func TestPGRecallVectorFreshness(t *testing.T) {
 	editRecallFixture(t, a.local, "UPDATE recall_entries SET title='Pack apples'")
 	pushRecallFixture(t, a, false)
 	checkStale("north (lag 2 revisions)", "south (lag 3 revisions)")
-	page, err = store.QueryRecallEntries(ctx, db.RecallQuery{Text: "crates"})
+	page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "crates"})
 	require.NoError(t, err)
 	assert.Len(t, page.RecallEntries, 2)
 }

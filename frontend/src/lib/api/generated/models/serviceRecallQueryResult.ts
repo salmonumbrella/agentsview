@@ -11,6 +11,7 @@ export interface ServiceRecallQueryResult {
   context_meta?: ServiceRecallContextMeta;
   context_summary?: ServiceRecallQuerySummary;
   entries: DbRecallResult[];
+  excluded_workstations?: string[];
   miss_reason: string;
   mode: string;
   query_id: string;

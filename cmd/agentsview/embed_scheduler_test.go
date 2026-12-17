@@ -1874,6 +1874,8 @@ func TestRecallRevisionFresh(t *testing.T) {
 		want      string
 		fresh     bool
 	}{
+		{name: "matching legacy watermark", maxLag: 0, completed: "watermark-v1:2026-01-01T00:00:00Z", want: "watermark-v1:2026-01-01T00:00:00Z", fresh: true},
+		{name: "unknown revision version", maxLag: 256, completed: "counter-v2:5", want: "counter-v2:5"},
 		{name: "any lag without a bound", maxLag: 0, completed: "counter-v1:5", want: "counter-v1:6"},
 		{name: "lag within the bound", maxLag: 3, completed: "counter-v1:5", want: "counter-v1:8", fresh: true},
 		{name: "lag past the bound", maxLag: 3, completed: "counter-v1:5", want: "counter-v1:9"},
