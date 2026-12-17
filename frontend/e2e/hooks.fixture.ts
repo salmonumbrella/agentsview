@@ -102,7 +102,7 @@ export async function installHooksFixture(page: Page) {
       };
     else if (path.endsWith("/agents")) body = { agents: [{ agent: "claude", session_count: 1 }] };
     else if (path.endsWith("/machines"))
-      body = { machines: ["test-machine"], machine_aliases: {}, machine_labels: {} };
+      body = { machines: ["test-machine"], machine_aliases: {}, machine_labels: {}, machine_last_push_at: {} };
     else if (path.endsWith("/projects")) body = { projects: [] };
     else if (path.endsWith("/stats"))
       body = {

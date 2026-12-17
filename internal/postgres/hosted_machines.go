@@ -67,6 +67,11 @@ func (h *HostedStore) GetMachineLabels(ctx context.Context) (map[string]string, 
 	return labels, rows.Err()
 }
 
+// Hosted devices report their last contact through raw-sync status.
+func (h *HostedStore) GetMachineLastPushAt(context.Context) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 type hostedMachineRef struct {
 	session string
 	field   *[]string

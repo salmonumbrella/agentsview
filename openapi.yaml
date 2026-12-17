@@ -6372,6 +6372,11 @@ components:
           additionalProperties:
             type: string
           type: object
+        machine_last_push_at:
+          additionalProperties:
+            type: string
+          description: Successful unfiltered pg session delivery time for each pushing machine, on the hub clock; does not certify data coverage through that time
+          type: object
         machines:
           description: Picker catalog filtered by visibility flags
           items:
@@ -6386,6 +6391,7 @@ components:
         - machines
         - machine_labels
         - machine_aliases
+        - machine_last_push_at
       type: object
     ModelTotal:
       additionalProperties: false

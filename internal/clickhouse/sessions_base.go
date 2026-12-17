@@ -100,6 +100,11 @@ func (s *Store) GetMachineAliases(ctx context.Context) (map[string]string, error
 	return s.sessions().GetMachineAliases(ctx)
 }
 
+// ClickHouse does not receive pg push markers.
+func (s *Store) GetMachineLastPushAt(context.Context) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *Store) SecretFindingSource(
 	ctx context.Context, f db.SecretFinding,
 ) (string, bool, error) {

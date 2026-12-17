@@ -546,6 +546,9 @@ watcher. Both work as described for
 [`clickhouse status`](/docs/clickhouse-sync/#agentsview-clickhouse-status); the
 record is `pg-watch-health.json`.
 
+To check all machines from a `pg serve` hub, read `machine_last_push_at` from
+[`GET /api/v1/machines`](/docs/session-api/#shared-metadata-endpoints).
+
 Output:
 
 ```

@@ -34457,6 +34457,9 @@ type MachinesResponse struct {
 	MachineAliases map[string]string `json:"machine_aliases"`
 	MachineLabels  map[string]string `json:"machine_labels"`
 
+	// MachineLastPushAt Latest successful unfiltered pg push per machine, in UTC on the hub clock
+	MachineLastPushAt map[string]string `json:"machine_last_push_at"`
+
 	// Machines Picker catalog filtered by visibility flags
 	Machines []string `json:"machines" validate:"required"`
 

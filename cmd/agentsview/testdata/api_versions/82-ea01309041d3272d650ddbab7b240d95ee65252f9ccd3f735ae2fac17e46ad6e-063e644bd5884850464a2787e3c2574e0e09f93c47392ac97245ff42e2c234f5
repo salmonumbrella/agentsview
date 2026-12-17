@@ -1,0 +1,1 @@
+GET /api/v1/machines returns machine_last_push_at for successful unfiltered PostgreSQL session pushes.

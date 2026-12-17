@@ -349,6 +349,7 @@ describe("UsagePage refresh behavior", () => {
       resolved_machines: ["id-a"],
       machine_labels: {},
       machine_aliases: {},
+      machine_last_push_at: {},
     };
     const machines = vi.spyOn(MetadataService, "getApiV1Machines").mockResolvedValue(catalog);
     const savedFilters = sessions.filters;
@@ -484,6 +485,7 @@ describe("UsagePage refresh behavior", () => {
         resolved_machines: ["id-a"],
         machine_labels: { "id-a": "Workstation" },
         machine_aliases: {},
+        machine_last_push_at: {},
       });
       await sessions.loadMachines();
       await flushEffects();
