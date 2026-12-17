@@ -39,11 +39,15 @@ func TestChangeStreamHubPushAndDeletes(t *testing.T) {
 	start := readHubChanges(t, store, "")
 	require.Len(t, start.Sessions, 3)
 
+	require.NoError(t, local.DeleteSession(ctx, "c"))
+	result, err = syncer.Push(ctx, true, nil)
+	require.NoError(t, err)
+	require.Empty(t, result.Errors)
+
 	for _, stmt := range []string{
 		"UPDATE sessions SET message_count=1 WHERE id='a'",
 		"UPDATE sessions SET message_count=2, session_kind='headless', prompt_evidence_discarded=true, is_automated=true WHERE id='a'",
 		"UPDATE sessions SET deleted_at=now() WHERE id='b'",
-		"DELETE FROM sessions WHERE id='c'",
 	} {
 		_, err = syncer.pg.ExecContext(ctx, stmt)
 		require.NoError(t, err)
@@ -60,15 +64,15 @@ func TestChangeStreamHubPushAndDeletes(t *testing.T) {
 	assert.False(t, page.More)
 	assert.Equal(t, []db.ChangeStreamMessage{}, page.Messages)
 	require.Len(t, page.Sessions, 4)
-	a := page.Sessions[0]
+	assert.Equal(t, db.ChangeStreamSession{SessionID: "c", Deleted: true}, page.Sessions[0])
+	a := page.Sessions[1]
 	assert.Equal(t, "a", a.SessionID)
 	assert.Equal(t, 2, a.MessageCount)
 	assert.Equal(t, "automated", a.Automation)
 	assert.Nil(t, a.Models)
 	assert.Nil(t, a.Project)
 	assert.Nil(t, a.Usage)
-	assert.Equal(t, db.ChangeStreamSession{SessionID: "b", Deleted: true}, page.Sessions[1])
-	assert.Equal(t, db.ChangeStreamSession{SessionID: "c", Deleted: true}, page.Sessions[2])
+	assert.Equal(t, db.ChangeStreamSession{SessionID: "b", Deleted: true}, page.Sessions[2])
 	machine := "second-machine"
 	assert.Equal(t, db.ChangeStreamSession{SessionID: "d", MachineID: &machine, Agent: "claude", Automation: "interactive", StartedAt: &old, LastActivityAt: &old}, page.Sessions[3])
 	assert.Empty(t, readHubChanges(t, store, page.To).Sessions)
