@@ -478,7 +478,6 @@ dir = "~/company"
 	after, err := os.ReadFile(home)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
-
 }
 
 func TestSSHRestrictedCollectionWithOldPathHelper(t *testing.T) {
