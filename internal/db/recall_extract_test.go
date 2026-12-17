@@ -2863,6 +2863,7 @@ func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
 			"= '' WHERE id = 'sess-flux'",
 		"session reopened": "UPDATE sessions SET ended_at = NULL " +
 			"WHERE id = 'sess-flux'",
+		"project excluded": "UPDATE sessions SET project = 'excluded' WHERE id = 'sess-flux'",
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -2893,6 +2894,9 @@ func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
 			require.NoError(t, err)
 			_, err = d.getWriter().Exec(ctx, mutate)
 			require.NoError(t, err)
+			if name == "project excluded" {
+				d.SetExtractProjectFilter(nil, []string{"excluded"})
+			}
 
 			require.NoError(t, d.ActivateExtractGeneration(
 				ctx, "fp-a", []string{"rules-v1"}, time.Now()))
@@ -2913,8 +2917,13 @@ func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
 				if change.EntryID == "e-flux" && change.Kind == "removed" {
 					foundRemoval = true
 					assert.Equal(t, "ineligible", change.Reason)
-					assert.Equal(t, "t", change.PreviousTitle)
-					assert.Equal(t, "b", change.PreviousBody)
+					if name == "project excluded" {
+						assert.Empty(t, change.PreviousTitle)
+						assert.Empty(t, change.PreviousBody)
+					} else {
+						assert.Equal(t, "t", change.PreviousTitle)
+						assert.Equal(t, "b", change.PreviousBody)
+					}
 				}
 			}
 			assert.True(t, foundRemoval)

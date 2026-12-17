@@ -302,9 +302,7 @@ func (db *DB) ActivateExtractGeneration(
 	staleEntries := `recall_entries WHERE review_state = 'unreviewed_auto' AND status = 'archived'
 		AND source_run_id = ? AND ` + staleSessionFor("recall_entries.source_session_id")
 	staleProgress := `recall_extract_progress WHERE generation_fingerprint = ? AND ` + staleSessionFor("recall_extract_progress.session_id")
-	privateSession := `SELECT s.id FROM sessions s WHERE s.deleted_at IS NOT NULL
-		OR s.is_automated != 0 OR s.secret_leak_count > 0 OR EXISTS
-		(SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)`
+	privateSession := privateExtractSessions
 	// Take both sets before either delete. A digest reset can leave only progress.
 	if err := scrubRecallChangesTx(ctx, tx, "SELECT source_session_id FROM "+staleEntries+" AND source_session_id IN ("+privateSession+")", staleArgs...); err != nil {
 		return err
@@ -315,9 +313,28 @@ func (db *DB) ActivateExtractGeneration(
 	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", staleEntries+" AND source_session_id IN ("+privateSession+")", staleArgs...); err != nil {
 		return err
 	}
-	if err := run.capture(ctx, tx, "removed", "ineligible", "", staleEntries+" AND source_session_id NOT IN ("+privateSession+")", staleArgs...); err != nil {
+	projectSQL, projectArgs := projectScopeSQL("s.project", projects.include, projects.exclude)
+	nonPrivate := staleEntries + " AND source_session_id NOT IN (" + privateSession + ")"
+	if projectSQL != "" {
+		excluded := "SELECT s.id FROM sessions s WHERE NOT (" + projectSQL + ")"
+		excludedArgs := append(append([]any{}, staleArgs...), projectArgs...)
+		if err := scrubRecallChangesTx(ctx, tx, "SELECT source_session_id FROM "+nonPrivate+" AND source_session_id IN ("+excluded+")", excludedArgs...); err != nil {
+			return err
+		}
+		if err := scrubRecallChangesTx(ctx, tx, "SELECT session_id FROM "+staleProgress+" AND session_id IN ("+excluded+")", excludedArgs...); err != nil {
+			return err
+		}
+		if err := run.captureSelected(ctx, tx, "removed", "ineligible", "", nonPrivate+" AND source_session_id IN ("+excluded+")", false, excludedArgs...); err != nil {
+			return err
+		}
+		nonPrivate += " AND source_session_id NOT IN (" + excluded + ")"
+		staleArgs = append(append([]any{}, staleArgs...), projectArgs...)
+	}
+	if err := run.capture(ctx, tx, "removed", "ineligible", "", nonPrivate, staleArgs...); err != nil {
 		return err
 	}
+	// Restore the arguments used by the deletes below.
+	staleArgs = append([]any{fingerprint}, eligibleArgs...)
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+staleEntries, staleArgs...); err != nil {
 		return fmt.Errorf(
 			"clearing staged entries of ineligible sessions: %w", err)
@@ -925,6 +942,8 @@ type ExtractFailure struct {
 	// cursor could never reach done again from a reopened completed row,
 	// and a preserved cursor would skip units whose entries were deleted.
 	Reopen bool
+	// SecretMatch forces privacy retraction even before findings are stored.
+	SecretMatch bool
 }
 
 // MarkExtractProgressFailed records a failure without losing the resume
@@ -1919,6 +1938,10 @@ func (db *DB) ReconcileIneligibleExtractSessions(
 	return rows, entries, nil
 }
 
+const privateExtractSessions = `SELECT s.id FROM sessions s WHERE s.deleted_at IS NOT NULL
+ OR s.is_automated != 0 OR s.secret_leak_count > 0 OR EXISTS
+ (SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)`
+
 // retractExtractSessionOutputTx is for a session the caller already knows is
 // ineligible. Seek its entries directly instead of walking all generations.
 func retractExtractSessionOutputTx(ctx context.Context, tx *sql.Tx, sessionID string) error {
@@ -1942,13 +1965,11 @@ func retractExtractOutputTx(
 		  AND source_run_id IN
 		      (SELECT fingerprint FROM recall_extract_generations)
 		  AND source_session_id IN (` + sessionIDs + `)`
-	const private = `SELECT s.id FROM sessions s WHERE s.deleted_at IS NOT NULL
-		OR s.is_automated != 0 OR s.secret_leak_count > 0 OR EXISTS
-		(SELECT 1 FROM secret_findings sf WHERE sf.session_id = s.id)`
+	private := privateExtractSessions
 	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", selection+" AND source_session_id IN ("+private+")", entryArgs...); err != nil {
 		return 0, 0, err
 	}
-	if err := run.capture(ctx, tx, "removed", "ineligible", "", selection+" AND source_session_id NOT IN ("+private+")", entryArgs...); err != nil {
+	if err := run.captureSelected(ctx, tx, "removed", "ineligible", "", selection+" AND source_session_id NOT IN ("+private+")", false, entryArgs...); err != nil {
 		return 0, 0, err
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM "+selection, entryArgs...)
@@ -1998,8 +2019,32 @@ func (db *DB) DiscardExtractedSessionOutput(
 	const discarded = `WHERE source_run_id = ? AND source_session_id = ?
 			AND review_state = ?`
 	args := []any{failure.Fingerprint, failure.SessionID, corerecall.ReviewStateUnreviewedAuto}
-	if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", "recall_entries "+discarded, args...); err != nil {
-		return err
+	selection := "recall_entries " + discarded
+	private := failure.SecretMatch
+	if !private {
+		if err := tx.QueryRowContext(ctx, "SELECT ? IN ("+privateExtractSessions+")", failure.SessionID).Scan(&private); err != nil {
+			return err
+		}
+	}
+	scrub := private
+	if private {
+		if err := run.capture(ctx, tx, "removed", "privacy-retraction", "", selection, args...); err != nil {
+			return err
+		}
+	} else {
+		projects := db.extractProjectScope()
+		projectSQL, projectArgs := projectScopeSQL("s.project", projects.include, projects.exclude)
+		snapshot := true
+		if projectSQL != "" {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sessions s WHERE s.id = ? AND NOT ("+projectSQL+"))", append([]any{failure.SessionID}, projectArgs...)...).Scan(&snapshot); err != nil {
+				return err
+			}
+			snapshot = !snapshot
+			scrub = !snapshot
+		}
+		if err := run.captureSelected(ctx, tx, "removed", "ineligible", "", selection, snapshot, args...); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM recall_entries
@@ -2032,13 +2077,33 @@ func (db *DB) DiscardExtractedSessionOutput(
 			"reopening progress for session %s: %w", failure.SessionID, err)
 	}
 	if affected == 0 {
+		if failure.SecretMatch {
+			// The guard protects newer progress, but a secret match still
+			// invalidates every historical snapshot for this session.
+			if err := tx.Rollback(); err != nil {
+				return err
+			}
+			scrubTx, err := db.getWriter().Begin(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = scrubTx.Rollback() }()
+			if err := scrubRecallChangesTx(ctx, scrubTx, "?", failure.SessionID); err != nil {
+				return err
+			}
+			if err := scrubTx.Commit(); err != nil {
+				return err
+			}
+		}
 		return fmt.Errorf(
 			"discarding session %s under digest %s at cursor %d: %w",
 			failure.SessionID, failure.ExpectedDigest,
 			failure.ExpectedCursor, ErrStaleExtractProgress)
 	}
-	if err := scrubRecallChangesTx(ctx, tx, "?", failure.SessionID); err != nil {
-		return err
+	if scrub {
+		if err := scrubRecallChangesTx(ctx, tx, "?", failure.SessionID); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit extract discard: %w", err)

@@ -80,6 +80,8 @@ func TestRecallHistoryReaders(t *testing.T) {
 	assert.Contains(t, cli("changes", "--cursor", page.NextCursor), "privacy-retraction")
 	assert.Contains(t, get("changes", 200), "privacy-retraction")
 	assert.Contains(t, cli("runs"), "reconcile")
+	assert.Contains(t, cli("runs"), "total=")
+	assert.Contains(t, get("runs", 200), `"total":`)
 	assert.NotContains(t, cli("changes", "--since", "2099-01-01T00:00:00Z"), "live")
 	for _, path := range []string{"runs/zero", "runs?limit=-1", "changes?cursor=invalid", "changes?since=yesterday"} {
 		get(path, 400)

@@ -33712,6 +33712,7 @@ type DBRecallRun struct {
 	StartedAt  string  `json:"started_at" validate:"required"`
 	Status     string  `json:"status" validate:"required"`
 	Superseded int64   `json:"superseded"`
+	Total      int64   `json:"total"`
 }
 
 func (d DBRecallRun) Validate() error {

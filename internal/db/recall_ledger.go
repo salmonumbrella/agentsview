@@ -90,6 +90,12 @@ func (db *DB) InterruptRecallRuns(ctx context.Context) error {
 func (r *recallRun) capture(
 	ctx context.Context, tx *sql.Tx, kind, reason, replacedBy, selection string, args ...any,
 ) error {
+	return r.captureSelected(ctx, tx, kind, reason, replacedBy, selection, true, args...)
+}
+
+func (r *recallRun) captureSelected(
+	ctx context.Context, tx *sql.Tx, kind, reason, replacedBy, selection string, snapshot bool, args ...any,
+) error {
 	text := "'', ''"
 	switch {
 	case kind == "created" && reason == "",
@@ -98,14 +104,16 @@ func (r *recallRun) capture(
 		kind == "updated" && reason == "context-changed",
 		kind == "reviewed" && (reason == "" || reason == "owner-rejected"),
 		kind == "revoked" && reason == "evidence-unsupported",
-		kind == "removed" && (reason == "privacy-retraction" || reason == "ineligible"):
+		kind == "removed" && reason == "privacy-retraction":
 	case kind == "superseded" && reason == "knowledge-update" && replacedBy != "",
-		kind == "removed" && (reason == "transcript-changed" || reason == "generation-swap"):
+		kind == "removed" && (reason == "transcript-changed" || reason == "generation-swap" || reason == "ineligible"):
 		// A concurrent move to trash may have scrubbed history before this reset.
 		const visible = `EXISTS (SELECT 1 FROM sessions
 			WHERE id = recall_entries.source_session_id AND deleted_at IS NULL AND secret_leak_count = 0
 			AND NOT EXISTS (SELECT 1 FROM secret_findings WHERE session_id = sessions.id))`
-		text = "CASE WHEN " + visible + " THEN title ELSE '' END, CASE WHEN " + visible + " THEN body ELSE '' END"
+		if snapshot {
+			text = "CASE WHEN " + visible + " THEN title ELSE '' END, CASE WHEN " + visible + " THEN body ELSE '' END"
+		}
 	default:
 		return fmt.Errorf("invalid Recall change %q with reason %q", kind, reason)
 	}

@@ -823,7 +823,7 @@ func (m *Manager) extractSession(
 			// session from discovery outright) or re-stamps a genuinely
 			// clean transcript, and either way the retry settles.
 			if derr := m.discardSessionOutput(
-				ctx, sessionID, digest, cursor,
+				ctx, sessionID, digest, cursor, true,
 				fmt.Sprintf(
 					"transcript matches %d secret rule pattern(s) despite "+
 						"a current scan stamp; run 'agentsview secrets "+
@@ -1110,7 +1110,7 @@ func (m *Manager) discardIneligibleSession(
 	ctx context.Context, sessionID, digest string, cursor int,
 ) error {
 	return m.discardSessionOutput(
-		ctx, sessionID, digest, cursor,
+		ctx, sessionID, digest, cursor, false,
 		"session became ineligible during extraction",
 	)
 }
@@ -1131,7 +1131,7 @@ func boundedLastError(err error) string {
 
 func (m *Manager) discardSessionOutput(
 	ctx context.Context, sessionID, digest string, cursor int,
-	lastError string,
+	secretMatch bool, lastError string,
 ) error {
 	err := m.cfg.DB.DiscardExtractedSessionOutput(ctx, db.ExtractFailure{
 		SessionID:      sessionID,
@@ -1140,6 +1140,7 @@ func (m *Manager) discardSessionOutput(
 		ExpectedCursor: cursor,
 		LastError:      lastError,
 		Reopen:         true,
+		SecretMatch:    secretMatch,
 	})
 	if err != nil && !errors.Is(err, db.ErrStaleExtractProgress) {
 		return err

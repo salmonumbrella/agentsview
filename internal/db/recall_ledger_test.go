@@ -44,6 +44,10 @@ func TestRecallHistoryTrashTombstoneSurvivesRestore(t *testing.T) {
 	assert.Equal(t, "trashed", last.Kind)
 	assert.Equal(t, "privacy-retraction", last.Reason)
 	assert.Empty(t, last.PreviousBody)
+	detail, err := d.GetRecallRun(ctx, last.RunID, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, 1, detail.Run.Total)
+	assert.Zero(t, detail.Run.Removed)
 	_, err = d.RestoreSession(ctx, "source")
 	require.NoError(t, err)
 	page, err = d.ListRecallChanges(ctx, RecallHistoryQuery{})
@@ -136,6 +140,7 @@ func TestRecallHistoryRetractions(t *testing.T) {
 				require.Len(t, before.Changes, 3)
 				assert.Equal(t, "private title", before.Changes[1].PreviousTitle)
 				failure.ExpectedDigest = "changed"
+				failure.SecretMatch = true
 				require.NoError(t, d.DiscardExtractedSessionOutput(ctx, failure))
 			case "activate":
 				seedCoveredExtractSession(t, d, "kept", "gen")
@@ -414,4 +419,70 @@ func TestRecallHistorySecretReset(t *testing.T) {
 		assert.Empty(t, c.PreviousTitle)
 		assert.Empty(t, c.PreviousBody)
 	}
+}
+
+func TestRecallHistoryDiscardCauses(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		excluded, secret           bool
+		reason, oldTitle, newTitle string
+	}{
+		{"transient", false, false, "ineligible", "private title", "t"},
+		{"project", true, false, "ineligible", "", ""},
+		{"secret without finding", false, true, "privacy-retraction", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := testDB(t)
+			ctx := t.Context()
+			seedRecallRemoval(t, d)
+			seedServableExtractEntry(t, d, "gen", "source", "new")
+			if tc.excluded {
+				d.SetExtractProjectFilter(nil, []string{"proj"})
+			}
+			require.NoError(t, d.DiscardExtractedSessionOutput(ctx, ExtractFailure{SessionID: "source", Fingerprint: "gen", ExpectedDigest: "changed", Reopen: true, SecretMatch: tc.secret}))
+			page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, page.Changes, 4)
+			assert.Equal(t, tc.oldTitle, page.Changes[1].PreviousTitle)
+			assert.Equal(t, tc.reason, page.Changes[3].Reason)
+			assert.Equal(t, tc.newTitle, page.Changes[3].PreviousTitle)
+			if tc.secret {
+				for _, c := range page.Changes {
+					assert.Empty(t, c.PreviousTitle)
+					assert.Empty(t, c.PreviousBody)
+				}
+			}
+		})
+	}
+}
+
+func TestRecallHistoryReusedEntryID(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	seedRecallRemoval(t, d)
+	seedServableExtractEntry(t, d, "gen", "source", "old")
+	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Changes, 3)
+	assert.Equal(t, "unavailable", page.Changes[0].State)
+	assert.Equal(t, "unavailable", page.Changes[1].State)
+	assert.Equal(t, "current", page.Changes[2].State)
+}
+
+func TestRecallHistoryStaleSecretDiscardScrubsSnapshots(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	seedRecallRemoval(t, d)
+	seedServableExtractEntry(t, d, "gen", "source", "new")
+	err := d.DiscardExtractedSessionOutput(ctx, ExtractFailure{SessionID: "source", Fingerprint: "gen", ExpectedDigest: "stale", Reopen: true, SecretMatch: true})
+	require.ErrorIs(t, err, ErrStaleExtractProgress)
+	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+	require.NoError(t, err)
+	for _, change := range page.Changes {
+		assert.Empty(t, change.PreviousTitle)
+		assert.Empty(t, change.PreviousBody)
+	}
+	entry, err := d.GetRecallEntry(ctx, "new")
+	require.NoError(t, err)
+	require.NotNil(t, entry)
 }

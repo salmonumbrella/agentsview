@@ -14,4 +14,5 @@ export interface DbRecallRun {
   started_at: string;
   status: string;
   superseded: number;
+  total: number;
 }

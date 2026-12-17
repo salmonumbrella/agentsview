@@ -600,8 +600,7 @@ BEGIN
     WHERE session_id = NEW.id AND (previous_title != '' OR previous_body != '');
 END;
 
-DROP TRIGGER IF EXISTS recall_history_trash_tombstones;
-CREATE TRIGGER recall_history_trash_tombstones
+CREATE TRIGGER IF NOT EXISTS recall_history_trash_tombstones
 AFTER UPDATE OF deleted_at ON sessions
 WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
  AND EXISTS (SELECT 1 FROM recall_entries WHERE source_session_id = NEW.id

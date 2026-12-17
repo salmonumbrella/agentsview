@@ -17,6 +17,7 @@ type RecallRun struct {
 	StartedAt  string `json:"started_at"`
 	FinishedAt string `json:"finished_at,omitempty"`
 	Status     string `json:"status"`
+	Total      int    `json:"total"`
 	Created    int    `json:"created"`
 	Removed    int    `json:"removed"`
 	Superseded int    `json:"superseded"`
@@ -98,6 +99,7 @@ func (c historyCursor) next(at string, id int64) string {
 
 const runCounts = `
 	SELECT r.id, r.kind, r.generation, r.started_at, r.finished_at, r.status,
+	       count(c.id),
 	       count(*) FILTER (WHERE c.kind = 'created'),
 	       count(*) FILTER (WHERE c.kind = 'removed'),
 	       count(*) FILTER (WHERE c.kind = 'superseded'),
@@ -108,7 +110,7 @@ const runCounts = `
 func scanRecallRun(row rowScanner) (RecallRun, error) {
 	var r RecallRun
 	err := row.Scan(&r.ID, &r.Kind, &r.Generation, &r.StartedAt, &r.FinishedAt, &r.Status,
-		&r.Created, &r.Removed, &r.Superseded, &r.Revoked, &r.Reviewed)
+		&r.Total, &r.Created, &r.Removed, &r.Superseded, &r.Revoked, &r.Reviewed)
 	return r, err
 }
 
@@ -219,6 +221,9 @@ func recallChanges(ctx context.Context, reader interface {
 		                 ORDER BY x.id DESC LIMIT 1), 0)
 		FROM recall_changes c LEFT JOIN recall_entries e
 		  ON e.id = c.entry_id AND e.source_session_id = c.session_id
+          AND NOT EXISTS (SELECT 1 FROM recall_changes later
+            WHERE later.entry_id = c.entry_id AND later.session_id = c.session_id
+              AND later.kind = 'created' AND later.id > c.id)
 		WHERE `+where+" ORDER BY "+order+" LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return nil, err

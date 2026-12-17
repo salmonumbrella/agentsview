@@ -85,8 +85,8 @@ func recallHistoryCommand(use, short string) *cobra.Command {
 
 func printRecallHistory(out io.Writer, runs []db.RecallRun, changes []db.RecallChange, cursor string) {
 	for _, r := range runs {
-		fmt.Fprintf(out, "%d  %s  %s  %s  %s  created=%d removed=%d superseded=%d revoked=%d reviewed=%d\n",
-			r.ID, sanitizeTerminal(r.StartedAt), sanitizeTerminal(r.Kind), sanitizeTerminal(r.Status), sanitizeTerminal(r.Generation), r.Created, r.Removed, r.Superseded, r.Revoked, r.Reviewed)
+		fmt.Fprintf(out, "%d  %s  %s  %s  %s  total=%d created=%d removed=%d superseded=%d revoked=%d reviewed=%d\n",
+			r.ID, sanitizeTerminal(r.StartedAt), sanitizeTerminal(r.Kind), sanitizeTerminal(r.Status), sanitizeTerminal(r.Generation), r.Total, r.Created, r.Removed, r.Superseded, r.Revoked, r.Reviewed)
 	}
 	for _, c := range changes {
 		fmt.Fprintf(out, "%s  run=%d  %s  %s  %s  %s", sanitizeTerminal(c.ChangedAt), c.RunID, sanitizeTerminal(c.Kind), sanitizeTerminal(c.EntryID), sanitizeTerminal(c.State), sanitizeTerminal(c.Reason))
