@@ -169,8 +169,8 @@ func (s *Store) ReadChangeStream(ctx context.Context, cursor string, _ *db.Chang
 	if !batch.More {
 		pos = head
 	}
-	// An empty replay sends ready and heartbeats only.
-	batch.Reset = !ok && len(batch.Sessions) > 0
+	// An initial empty replay sends ready and heartbeats only.
+	batch.Reset = !ok && (cursor != "" || len(batch.Sessions) > 0)
 	batch.To, err = pos.encode()
 	if err != nil {
 		return batch, err

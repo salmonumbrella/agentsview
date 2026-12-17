@@ -93,7 +93,8 @@ changed session in commit order, including late pushes with old activity
 timestamps. Multiple writes to one session before a read produce one record. The
 first connection and each reset also replay sessions that predate the journal.
 The hub cannot recover earlier hard deletes. An empty hub sends `ready` and then
-heartbeats until a session changes.
+heartbeats until a session changes, unless it rejected your cursor, in which
+case it first sends an empty reset.
 
 Hub events use the same fields as the local stream below. In `ready`,
 `archive_id` is empty, `local_machine_id` is `null`, and `database_id` is the

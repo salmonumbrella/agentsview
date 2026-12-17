@@ -123,7 +123,7 @@ func TestChangeStreamHubCommitOrder(t *testing.T) {
 	require.NoError(t, err)
 	tx, err := syncer.pg.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, "UPDATE sessions SET message_count=3 WHERE id='a'")
 	require.NoError(t, err)
 	_, err = store.pg.ExecContext(ctx, "UPDATE sessions SET message_count=4 WHERE id='b'")
@@ -151,6 +151,24 @@ func TestChangeStreamHubReset(t *testing.T) {
 	assert.Empty(t, empty.Sessions)
 	assert.NotEmpty(t, empty.To)
 	require.NotEqual(t, foreign.DatabaseID, empty.DatabaseID)
+	for _, cursor := range []string{foreign.Head, sqlite.Head, "invalid"} {
+		page := readHubChanges(t, store, cursor)
+		assert.True(t, page.Reset)
+		assert.Empty(t, page.From)
+		assert.Empty(t, page.Sessions)
+		assert.False(t, readHubChanges(t, store, page.To).Reset)
+	}
+	_, err = syncer.pg.ExecContext(ctx, `ALTER TABLE usage_session_changes RENAME TO empty_old_usage_session_changes;
+		CREATE TABLE usage_session_changes (LIKE empty_old_usage_session_changes INCLUDING ALL)`)
+	require.NoError(t, err)
+	recreated := readHubChanges(t, store, empty.To)
+	assert.True(t, recreated.Reset)
+	assert.Empty(t, recreated.From)
+	assert.Empty(t, recreated.Sessions)
+	assert.False(t, readHubChanges(t, store, recreated.To).Reset)
+	_, err = syncer.pg.ExecContext(ctx, `DROP TABLE usage_session_changes;
+		ALTER TABLE empty_old_usage_session_changes RENAME TO usage_session_changes`)
+	require.NoError(t, err)
 	_, err = syncer.pg.ExecContext(ctx, `INSERT INTO sessions(id,machine,project,agent)
 		VALUES('before','machine','sample','codex'),('now','machine','sample','codex');
 		DELETE FROM usage_session_changes WHERE session_id='before'`)
