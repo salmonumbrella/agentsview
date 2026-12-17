@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +127,48 @@ func TestDaemonPushProgressReportsWaitingForTheLocalSync(t *testing.T) {
 	})
 
 	assert.Equal(t, 1, strings.Count(out, "Waiting for a local sync on the daemon to finish"))
+}
+
+func TestDaemonPushStreamExcludesLocalSyncFromAttemptDeadline(t *testing.T) {
+	out := captureStdout(t, func() {
+		synctest.Test(t, func(t *testing.T) {
+			previous := http.DefaultTransport
+			http.DefaultTransport = kataStatusRoundTripper(func(req *http.Request) (*http.Response, error) {
+				assert.Equal(t, "/api/v1/push/pg", req.URL.Path)
+				reader, writer := io.Pipe()
+				go func() {
+					defer writer.Close()
+					_, _ = io.WriteString(writer, "event: progress\ndata: {\"Phase\":\"waiting_for_sync\"}\n\n")
+					select {
+					case <-time.After(30 * time.Minute):
+						_, _ = io.WriteString(writer, "event: progress\ndata: {\"Phase\":\"preparing\"}\n\nevent: done\ndata: {\"SessionsPushed\":1}\n\n")
+					case <-req.Context().Done():
+					}
+				}()
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: reader}, nil
+			})
+			t.Cleanup(func() { http.DefaultTransport = previous })
+
+			health := &replicaWatchHealth{path: filepath.Join(t.TempDir(), "health.json"), now: time.Now}
+			health.start()
+			backend := daemonArchiveWriteBackend{tr: transport{URL: "http://daemon.invalid"}}
+			target := &pushTarget{health: health, push: func(ctx context.Context, _ pushReason, _ bool, progress func(storage.PushProgress)) error {
+				_, err := backend.ReplicaPush(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{onProgress: func(p storage.PushProgress) {
+					progress(p)
+					if p.Phase == storage.PushPhaseWaitingForSync {
+						assert.True(t, health.rec.LastProgressAt.IsZero())
+					}
+				}}, nil, nil)
+				return err
+			}}
+			start := time.Now()
+			require.NoError(t, target.attempt(t.Context(), reasonStartup, false, true))
+			assert.Equal(t, 30*time.Minute, time.Since(start))
+			assert.Equal(t, "preparing", health.rec.PushPhase)
+		})
+	})
+	assert.Equal(t, 1, strings.Count(out, "Waiting for a local sync on the daemon to finish"))
+	assert.Equal(t, 1, strings.Count(out, "Preparing push"))
 }
 
 // syncBuffer is a mutex-guarded bytes.Buffer: the heartbeat goroutine writes

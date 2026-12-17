@@ -473,17 +473,16 @@ func (b daemonArchiveWriteBackend) ReplicaPush(
 	if err != nil {
 		return storage.PushResult{}, err
 	}
-	renderProgress := newReplicaPushProgressPrinter()
+	onProgress, finish := daemonPushProgress(
+		backend.DisplayName(), newReplicaPushProgressPrinter(),
+	)
 	if cfg.onProgress != nil {
-		baseRender := renderProgress
-		renderProgress = func(p storage.PushProgress) {
+		render := onProgress
+		onProgress = func(p storage.PushProgress) {
 			cfg.onProgress(p)
-			baseRender(p)
+			render(p)
 		}
 	}
-	onProgress, finish := daemonPushProgress(
-		backend.DisplayName(), renderProgress,
-	)
 	defer finish()
 	request := apiclient.DaemonPushRequest{
 		Full:            cfg.Full,
