@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -20,21 +21,31 @@ func (s *Store) GetMachineAliases(ctx context.Context) (map[string]string, error
 // GetMachineLastPushAt combines archives and targets by machine identity.
 func (s *Store) GetMachineLastPushAt(ctx context.Context) (map[string]string, error) {
 	rows, err := s.pg.QueryContext(ctx, `
-		SELECT value::jsonb ->> 'machine', MAX((value::jsonb ->> 'at')::timestamptz)
-		FROM sync_metadata
-		WHERE key LIKE $1 ESCAPE '\'
-		GROUP BY 1`, machineMetadataPattern(pushMarkerLastPushAtKeyPrefix))
+		SELECT value FROM sync_metadata
+		WHERE key LIKE $1 ESCAPE '\'`, machineMetadataPattern(pushMarkerLastPushAtKeyPrefix))
 	if err != nil {
 		return nil, fmt.Errorf("reading machine push times: %w", err)
 	}
 	defer rows.Close()
-	lastPushAt := make(map[string]string)
+	latest := make(map[string]time.Time)
 	for rows.Next() {
-		var machine string
-		var at time.Time
-		if err := rows.Scan(&machine, &at); err != nil {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
+		var entry struct {
+			Machine string    `json:"machine"`
+			At      time.Time `json:"at"`
+		}
+		if json.Unmarshal([]byte(raw), &entry) != nil || entry.Machine == "" || entry.At.IsZero() {
+			continue
+		}
+		if entry.At.After(latest[entry.Machine]) {
+			latest[entry.Machine] = entry.At
+		}
+	}
+	lastPushAt := make(map[string]string, len(latest))
+	for machine, at := range latest {
 		lastPushAt[machine] = FormatISO8601(at)
 	}
 	return lastPushAt, rows.Err()

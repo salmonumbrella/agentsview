@@ -132,3 +132,33 @@ func TestPushMachineMetadataWithoutSessionChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"installation-a": "Work laptop", "installation-b": "Desktop"}, labels)
 }
+
+func TestMachineLastPushAtUnchangedOnMappingFailure(t *testing.T) {
+	for _, withSession := range []bool{false, true} {
+		t.Run(map[bool]string{false: "empty", true: "session"}[withSession], func(t *testing.T) {
+			t.Parallel()
+			syncer, local, pg, ctx := newSessionProvenancePushSync(t, pgPushTestSchema)
+			_, err := syncer.Push(ctx, true, nil)
+			require.NoError(t, err)
+			store := &Store{pg: pg}
+			before, err := store.GetMachineLastPushAt(ctx)
+			require.NoError(t, err)
+			require.Contains(t, before, "workstation", "empty full push records delivery")
+			if withSession {
+				seedProvenanceSession(t, local, "session-a", "workstation", "sample", "")
+			}
+			_, err = local.CreateWorktreeProjectMapping(ctx, db.WorktreeProjectMapping{
+				Machine: "workstation", PathPrefix: "/work/sample", Layout: db.WorktreeMappingLayoutExplicit,
+				Project: "sample", Enabled: true,
+			})
+			require.NoError(t, err)
+			_, err = pg.ExecContext(ctx, `ALTER TABLE source_worktree_project_mappings DROP COLUMN project`)
+			require.NoError(t, err)
+			_, err = syncer.Push(ctx, false, nil)
+			require.Error(t, err)
+			after, err := store.GetMachineLastPushAt(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+}

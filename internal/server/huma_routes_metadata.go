@@ -92,7 +92,7 @@ type machinesResponse struct {
 	ResolvedMachines  []string          `json:"resolved_machines,omitempty" doc:"Canonical IDs for the machine selector, independent of catalog visibility"`
 	MachineLabels     map[string]string `json:"machine_labels"`
 	MachineAliases    map[string]string `json:"machine_aliases"`
-	MachineLastPushAt map[string]string `json:"machine_last_push_at" doc:"Latest successful unfiltered pg push per machine, in UTC on the hub clock"`
+	MachineLastPushAt map[string]string `json:"machine_last_push_at" doc:"Successful unfiltered pg session delivery time for each pushing machine, on the hub clock; does not certify data coverage through that time"`
 }
 
 func (s *Server) machineAliases(ctx context.Context) (map[string]string, error) {

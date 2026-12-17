@@ -146,9 +146,14 @@ along with known choices.
 
 As of API version 82, `GET /api/v1/machines` also returns
 `machine_last_push_at`. On a `pg serve` hub, this map gives the latest time
-each machine ID completed an unfiltered session push. The hub records its
-own time in UTC (RFC 3339), even when no sessions changed. If several archives
-or targets share a machine ID, the latest time wins.
+each pushing machine ID completed an unfiltered session delivery. It identifies
+the pushing machine, not every machine name in its mirrored sessions. The hub
+records its own time in UTC (RFC 3339), even when no sessions changed. If
+several archives or targets share a machine ID, the latest time wins.
+
+This time observes successful delivery; it cannot certify that all changes through
+that time are present. A push can span midnight and omit changes made during
+the push, so a later timestamp does not prove coverage through a day boundary.
 
 Project-filtered pushes and pushes with session errors leave the time
 unchanged. The time doesn't cover later steps such as vector uploads.
