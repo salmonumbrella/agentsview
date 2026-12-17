@@ -40,8 +40,8 @@ against `created_at`. When you pass both, an entry must satisfy both bounds.
 
 To mirror Recall, combine the bounded list with
 [change history](#change-history). The list supplies current entries. History
-records promotions, restored provenance, context updates,
-removals, supersessions, reviews and evidence revocations.
+records promotions, restored provenance, context updates, removals,
+supersessions, reviews and evidence revocations.
 
 A bounded list returns the oldest change first and includes both archived and
 accepted entries unless you add a status filter, though `trusted_only` still
@@ -93,25 +93,25 @@ interrupted.
 Changes appear oldest first. Within a run, `seq` gives commit order. The entry
 reference resolves when you read it. A `current` entry still exists and may be
 archived or untrusted. A `superseded` entry points to the superseding run when
-that history remains. An `unavailable` entry no longer exists.
-The state describes the referenced entry now; `removed` records a retirement
-even when that archived entry still exists and therefore reads `current`.
+that history remains. An `unavailable` entry no longer exists. The state
+describes the referenced entry now; `removed` records a retirement even when
+that archived entry still exists and therefore reads `current`.
 
-| Change       | Meaning                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `created`    | An entry was stored, possibly staged for a later promotion.                                                                                |
+| Change       | Meaning                                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `created`    | An entry was stored, possibly staged for a later promotion.                                                                                                                                |
 | `removed`    | `transcript-changed` replaces stale output, `generation-swap` archives older output, `ineligible` clears transiently ineligible output, and `privacy-retraction` withdraws private output. |
-| `promoted`   | A generation put an entry into service (`generation-swap`).                                                                                 |
-| `restored`   | Extraction restored previously revoked provenance (`evidence-unsupported`).                                                               |
-| `updated`    | Extraction updated an entry's project context (`context-changed`).                                                                       |
-| `reviewed`   | The owner approved the entry or archived it with `owner-rejected`.                                                                         |
-| `superseded` | A `knowledge-update` names the replacement in `replaced_by`.                                                                               |
-| `revoked`    | Sync could no longer verify the evidence (`evidence-unsupported`).                                                                         |
+| `promoted`   | A generation put an entry into service (`generation-swap`).                                                                                                                                |
+| `restored`   | Extraction restored previously revoked provenance (`evidence-unsupported`).                                                                                                                |
+| `updated`    | Extraction updated an entry's project context (`context-changed`).                                                                                                                         |
+| `reviewed`   | The owner approved the entry or archived it with `owner-rejected`.                                                                                                                         |
+| `superseded` | A `knowledge-update` names the replacement in `replaced_by`.                                                                                                                               |
+| `revoked`    | Sync could no longer verify the evidence (`evidence-unsupported`).                                                                                                                         |
 
 Non-private removals and supersessions can keep the previous title and body.
-Trashing a session or recording a secret finding erases that text from every earlier change for the session.
-Retractions keep the entry ID and reason. Permanently deleting the session
-removes its change rows too.
+Trashing a session or recording a secret finding erases that text from every
+earlier change for the session. Retractions keep the entry ID and reason.
+Permanently deleting the session removes its change rows too.
 
 Use `GET /api/v1/recall/runs`, `GET /api/v1/recall/runs/{id}` or
 `GET /api/v1/recall/changes` on a SQLite daemon with API 87 or later. MCP
