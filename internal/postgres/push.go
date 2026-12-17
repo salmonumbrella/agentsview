@@ -880,7 +880,7 @@ func (s *Sync) pushWithOptions(
 				}
 			}
 		}
-		if err := s.writeLastPushAt(ctx, markerID, result.Errors); err != nil {
+		if err := s.writeLastPushAt(ctx, markerID); err != nil {
 			return result, err
 		}
 		result.Vectors, err = s.runVectorPushPhase(
@@ -1064,8 +1064,10 @@ func (s *Sync) pushWithOptions(
 				}
 			}
 		}
-		if err := s.writeLastPushAt(ctx, markerID, result.Errors); err != nil {
-			return result, err
+		if result.SkippedConflicts == 0 {
+			if err := s.writeLastPushAt(ctx, markerID); err != nil {
+				return result, err
+			}
 		}
 	} else {
 		log.Printf(
@@ -1466,8 +1468,8 @@ func (s *Sync) writePushMarker(
 }
 
 // writeLastPushAt records a successful unfiltered session delivery on the hub clock.
-func (s *Sync) writeLastPushAt(ctx context.Context, markerID string, sessionErrors int) error {
-	if sessionErrors != 0 || s.isFiltered() {
+func (s *Sync) writeLastPushAt(ctx context.Context, markerID string) error {
+	if s.isFiltered() {
 		return nil
 	}
 	_, err := s.pg.ExecContext(ctx,

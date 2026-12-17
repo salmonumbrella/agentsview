@@ -155,8 +155,9 @@ This time observes successful delivery; it cannot certify that all changes throu
 that time are present. A push can span midnight and omit changes made during
 the push, so a later timestamp does not prove coverage through a day boundary.
 
-Project-filtered pushes and pushes with session errors leave the time
-unchanged. The time doesn't cover later steps such as vector uploads.
+Project-filtered pushes and pushes with session errors or skipped ownership
+conflicts leave the time unchanged. The time doesn't cover later steps such as
+vector uploads.
 A missing entry means the time is unknown, including for machines
 that only pushed with older clients. SQLite, ClickHouse, and hosted raw sync
 return an empty map. For hosted devices, use `GET /api/v1/raw-sync/status`.
