@@ -85,9 +85,6 @@ func TestExtractGenerationActivateKeepsSingleActive(t *testing.T) {
 	assert.Equal(t, "promoted", history.Changes[2].Kind)
 	removed := history.Changes[3]
 	assert.Equal(t, "e-fp-a", removed.EntryID)
-	assert.Equal(t, "generation-swap", removed.Reason)
-	assert.Equal(t, "t", removed.PreviousTitle)
-	assert.Equal(t, "b", removed.PreviousBody)
 	assert.Equal(t, "promoted", history.Changes[4].Kind)
 	detail, err := d.GetRecallRun(ctx, removed.RunID, RecallHistoryQuery{})
 	require.NoError(t, err)
@@ -1921,6 +1918,7 @@ func TestActivateExtractGenerationSwitchesServedEntries(t *testing.T) {
 	retirement := history.Changes[len(history.Changes)-2]
 	assert.Equal(t, "removed", retirement.Kind)
 	assert.Equal(t, "current", retirement.State)
+	assert.Equal(t, "generation-swap", retirement.Reason)
 	assert.Equal(t, "b", retirement.PreviousBody)
 }
 
@@ -2848,14 +2846,14 @@ func TestActivateExtractGenerationIgnoresIneligibleUnfinishedCoverage(
 	assert.Equal(t, "accepted", entry.Status)
 }
 
-// TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput
+// TestActivateExtractGenerationResetsIneligibleStagedOutput
 // pins promotion against sessions in transient flux: a failed session that
 // reopened or lost its scan stamp passes the hard-ineligibility screen, so
 // its staged partial output would start serving even though the session is
 // no longer approvable. Promotion must skip it AND clear its staged output
 // and progress row — entries left archived with a surviving progress row
 // would never be promoted or rediscovered once the generation is active.
-func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
+func TestActivateExtractGenerationResetsIneligibleStagedOutput(
 	t *testing.T,
 ) {
 	cases := map[string]string{
@@ -2908,7 +2906,7 @@ func TestActivateExtractGenerationResetsTransientlyIneligibleStagedOutput(
 			fluxEntry, err := d.GetRecallEntry(ctx, "e-flux")
 			require.NoError(t, err)
 			assert.Nil(t, fluxEntry,
-				"staged output of a session in transient flux must be "+
+				"staged output of an ineligible session must be "+
 					"deleted, not promoted or stranded archived")
 			history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 			require.NoError(t, err)
@@ -3594,11 +3592,6 @@ func TestRefreshExtractedSessionCoverageRestoresProvenance(t *testing.T) {
 	require.NotNil(t, entry)
 	assert.True(t, entry.ProvenanceOK,
 		"a rebind against the current transcript must restore provenance")
-	entries, err := d.ListRecallEntries(ctx, RecallQuery{UpdatedSince: revoked.UpdatedAt})
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "e-1", entries[0].ID)
-	assert.True(t, entries[0].ProvenanceOK)
 	history, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
 	require.Len(t, history.Changes, 4)

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json/v2"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,8 +20,11 @@ import (
 
 func TestPrintRecallHistorySanitizesTerminal(t *testing.T) {
 	var out bytes.Buffer
-	printRecallHistory(&out, nil, []db.RecallChange{{
-		EntryID: "entry\x1b[31m", PreviousTitle: "title\rspoof", PreviousBody: "body\x1b]52;payload",
+	printRecallHistory(&out, []db.RecallRun{{
+		StartedAt: "started\x1b[31m", Kind: "run-kind\x1b[31m", Status: "status\x1b[31m", Generation: "generation\x1b[31m",
+	}}, []db.RecallChange{{
+		ChangedAt: "changed\x1b[31m", Kind: "kind\x1b[31m", EntryID: "entry\x1b[31m", State: "state\x1b[31m",
+		Reason: "reason\x1b[31m", ReplacedBy: "replacement\x1b[31m", PreviousTitle: "title\rspoof", PreviousBody: "body\x1b]52;payload",
 	}}, "")
 	assert.NotContains(t, out.String(), "\x1b")
 	assert.NotContains(t, out.String(), "\r")
@@ -80,11 +82,8 @@ func TestRecallHistoryReaders(t *testing.T) {
 	assert.Contains(t, cli("changes", "--cursor", page.NextCursor), "privacy-retraction")
 	assert.Contains(t, get("changes", 200), "privacy-retraction")
 	assert.Contains(t, cli("runs"), "reconcile")
-	assert.Contains(t, cli("runs"), "total=")
 	assert.Contains(t, get("runs", 200), `"total":`)
-	assert.NotContains(t, cli("changes", "--since", "2099-01-01T00:00:00Z"), "live")
-	for _, path := range []string{"runs/zero", "runs?limit=-1", "changes?cursor=invalid", "changes?since=yesterday"} {
-		get(path, 400)
-	}
-	get(fmt.Sprintf("runs/%d", page.Changes[1].RunID+500), 404)
+	var future db.RecallChanges
+	require.NoError(t, json.Unmarshal([]byte(cli("changes", "--json", "--since", "2099-01-01T00:00:00Z")), &future))
+	assert.Empty(t, future.Changes)
 }

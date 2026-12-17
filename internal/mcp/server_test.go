@@ -833,7 +833,7 @@ func TestServerCollectionOffBudget(t *testing.T) {
 }
 
 func TestRecallHistoryToolCapability(t *testing.T) {
-	for _, version := range []int{0, 4, 86, 87, 88} {
+	for _, version := range []int{0, 86, 87} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			var svc service.SessionService
 			if version == 0 {

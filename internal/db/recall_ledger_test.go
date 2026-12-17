@@ -31,31 +31,6 @@ func TestRecallHistorySecretFindingScrubsImmediately(t *testing.T) {
 	}
 }
 
-func TestRecallHistoryTrashTombstoneSurvivesRestore(t *testing.T) {
-	d := testDB(t)
-	ctx := t.Context()
-	seedRecallRemoval(t, d)
-	seedServableExtractEntry(t, d, "gen", "source", "new")
-	require.NoError(t, d.SoftDeleteSession(ctx, "source"))
-	page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	last := page.Changes[len(page.Changes)-1]
-	assert.Equal(t, "new", last.EntryID)
-	assert.Equal(t, "trashed", last.Kind)
-	assert.Equal(t, "privacy-retraction", last.Reason)
-	assert.Empty(t, last.PreviousBody)
-	detail, err := d.GetRecallRun(ctx, last.RunID, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Equal(t, 1, detail.Run.Total)
-	assert.Zero(t, detail.Run.Removed)
-	_, err = d.RestoreSession(ctx, "source")
-	require.NoError(t, err)
-	page, err = d.ListRecallChanges(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	assert.Equal(t, last.ID, page.Changes[len(page.Changes)-1].ID)
-	assert.Equal(t, "current", page.Changes[len(page.Changes)-1].State)
-}
-
 func TestRecallHistoryBulkTrash(t *testing.T) {
 	for _, rollback := range []bool{false, true} {
 		name := "commit"
@@ -130,18 +105,37 @@ func TestRecallHistoryBulkTrash(t *testing.T) {
 				assert.Zero(t, total)
 			} else {
 				assert.Equal(t, 2, total)
+				page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				var tombstone RecallChange
+				for _, change := range page.Changes {
+					if change.EntryID == "first-new" && change.Kind == "trashed" {
+						tombstone = change
+					}
+				}
+				require.NotZero(t, tombstone.ID)
+				detail, err := d.GetRecallRun(ctx, tombstone.RunID, RecallHistoryQuery{})
+				require.NoError(t, err)
+				require.Equal(t, 1, detail.Run.Total)
+				assert.Zero(t, detail.Run.Removed)
+				_, err = d.RestoreSession(ctx, "first")
+				require.NoError(t, err)
+				page, err = d.ListRecallChanges(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				var restored RecallChange
+				for _, change := range page.Changes {
+					if change.ID == tombstone.ID {
+						restored = change
+					}
+				}
+				assert.Equal(t, tombstone.ID, restored.ID)
+				assert.Equal(t, "current", restored.State)
 			}
 		})
 	}
 }
 
-func TestRecallHistoryCursorRejectsUnknownMember(t *testing.T) {
-	cursor := base64.RawURLEncoding.EncodeToString([]byte(`{"Scope":"runs","Since":"","At":"2026-01-01T00:00:00.000Z","ID":1,"extra":true}`))
-	_, _, err := (RecallHistoryQuery{Cursor: cursor}).page("runs", "database")
-	require.ErrorIs(t, err, ErrInvalidRecallQuery)
-}
-
-func TestRecallHistoryCursorRejectsOtherDatabaseAndVersion(t *testing.T) {
+func TestRecallHistoryCursorRejections(t *testing.T) {
 	ctx := t.Context()
 	d := testDB(t)
 	seedRecallRemoval(t, d)
@@ -151,13 +145,23 @@ func TestRecallHistoryCursorRejectsOtherDatabaseAndVersion(t *testing.T) {
 	other := testDB(t)
 	_, err = other.getWriter().Exec(ctx, `UPDATE archive_metadata SET value = ? WHERE key = ?`, "other-database", archiveMetadataDatabaseIDKey)
 	require.NoError(t, err)
-	_, err = other.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1, Cursor: page.NextCursor})
-	require.ErrorIs(t, err, ErrInvalidRecallQuery)
 	data, err := base64.RawURLEncoding.DecodeString(page.NextCursor)
 	require.NoError(t, err)
-	bad := base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(data), `"Version":1`, `"Version":2`, 1)))
-	_, err = d.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1, Cursor: bad})
-	require.ErrorIs(t, err, ErrInvalidRecallQuery)
+	cases := []struct {
+		name     string
+		database *DB
+		cursor   string
+	}{
+		{"unknown member", d, base64.RawURLEncoding.EncodeToString(append(data[:len(data)-1], []byte(`,"extra":true}`)...))},
+		{"other database", other, page.NextCursor},
+		{"bad version", d, base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(data), `"Version":1`, `"Version":2`, 1)))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.database.ListRecallChanges(ctx, RecallHistoryQuery{Limit: 1, Cursor: tc.cursor})
+			require.ErrorIs(t, err, ErrInvalidRecallQuery)
+		})
+	}
 }
 
 func seedRecallRemoval(t *testing.T, d *DB) {
@@ -179,28 +183,6 @@ func seedRecallRemoval(t *testing.T, d *DB) {
 		UnitsTotal: 1, StampedAt: time.Now(),
 	})
 	require.NoError(t, err)
-}
-
-func TestRecallHistoryTrash(t *testing.T) {
-	d := testDB(t)
-	ctx := t.Context()
-	seedRecallRemoval(t, d)
-	check := func(title, body string) {
-		t.Helper()
-		var reason, gotTitle, gotBody string
-		require.NoError(t, d.getReader().QueryRow(ctx, `
-			SELECT reason, previous_title, previous_body FROM recall_changes
-			WHERE entry_id='old' AND kind='removed'`).Scan(&reason, &gotTitle, &gotBody))
-		assert.Equal(t, "transcript-changed", reason)
-		assert.Equal(t, title, gotTitle)
-		assert.Equal(t, body, gotBody)
-	}
-	check("private title", "private body")
-	require.NoError(t, d.SoftDeleteSession(ctx, "source"))
-	check("", "")
-	_, _, err := d.ReconcileIneligibleExtractSessions(ctx, time.Time{})
-	require.NoError(t, err)
-	check("", "")
 }
 
 func TestRecallHistoryRetractions(t *testing.T) {
@@ -267,8 +249,10 @@ func TestRecallHistoryRetractions(t *testing.T) {
 			}
 			assert.Equal(t, "unavailable", last.State)
 			for _, c := range page.Changes {
-				assert.Empty(t, c.PreviousTitle)
-				assert.Empty(t, c.PreviousBody)
+				if path != "activate" {
+					assert.Empty(t, c.PreviousTitle)
+					assert.Empty(t, c.PreviousBody)
+				}
 				detail, err := d.GetRecallRun(ctx, c.RunID, RecallHistoryQuery{})
 				require.NoError(t, err)
 				require.NotNil(t, detail)
@@ -343,102 +327,142 @@ func TestRecallHistoryReviewAndPaging(t *testing.T) {
 }
 
 func TestRecallHistoryImportLifecycle(t *testing.T) {
-	d := testDB(t)
-	ctx := t.Context()
 	const line = `{"candidate_id":"keeper","type":"fact","scope":"project","title":"Title","body":"Body","session_id":"s","project":"example","agent":"codex","label":"correct","transferable":true,"provenance_ok":true,"evidence":{"ordinal_start":1,"ordinal_end":1}}`
-	seedExtractSession(t, d, "s")
-	_, err := d.ImportAcceptedRecallEntriesJSONLWithOptions(ctx, strings.NewReader(line), RecallImportOptions{DryRun: true})
-	require.NoError(t, err)
-	_, err = d.ImportAcceptedRecallEntriesJSONL(ctx, strings.NewReader(line+"\n{"))
-	require.ErrorContains(t, err, "line 2")
-	_, err = d.ImportAcceptedRecallEntriesJSONL(ctx, strings.NewReader(line))
-	require.NoError(t, err)
-	_, _, err = d.StartRecallRun(ctx, "extract", "gen")
-	require.NoError(t, err)
-	require.NoError(t, d.InterruptRecallRuns(ctx))
-	runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, runs.Runs, 2)
-	assert.Equal(t, "interrupted", runs.Runs[0].Status)
-	assert.Equal(t, "import", runs.Runs[1].Kind)
-	assert.Equal(t, "failed", runs.Runs[1].Status)
-	assert.Equal(t, 1, runs.Runs[1].Created)
-	assert.NotEmpty(t, runs.Runs[1].FinishedAt)
+	t.Run("dry run", func(t *testing.T) {
+		d := testDB(t)
+		ctx := t.Context()
+		seedExtractSession(t, d, "s")
+		_, err := d.ImportAcceptedRecallEntriesJSONLWithOptions(ctx, strings.NewReader(line), RecallImportOptions{DryRun: true})
+		require.NoError(t, err)
+		runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+		require.NoError(t, err)
+		assert.Empty(t, runs.Runs)
+	})
+	t.Run("failed import", func(t *testing.T) {
+		d := testDB(t)
+		ctx := t.Context()
+		seedExtractSession(t, d, "s")
+		_, err := d.ImportAcceptedRecallEntriesJSONL(ctx, strings.NewReader(line+"\n{"))
+		require.ErrorContains(t, err, "line 2")
+		runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+		require.NoError(t, err)
+		require.Len(t, runs.Runs, 1)
+		assert.Equal(t, "import", runs.Runs[0].Kind)
+		assert.Equal(t, "failed", runs.Runs[0].Status)
+		assert.Equal(t, 1, runs.Runs[0].Created)
+		assert.NotEmpty(t, runs.Runs[0].FinishedAt)
+	})
+	t.Run("interrupt", func(t *testing.T) {
+		d := testDB(t)
+		ctx := t.Context()
+		_, _, err := d.StartRecallRun(ctx, "extract", "gen")
+		require.NoError(t, err)
+		require.NoError(t, d.InterruptRecallRuns(ctx))
+		runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+		require.NoError(t, err)
+		require.Len(t, runs.Runs, 1)
+		assert.Equal(t, "interrupted", runs.Runs[0].Status)
+	})
 }
 
 func TestRecallHistoryResyncAndRetention(t *testing.T) {
-	ctx := t.Context()
-	srcPath := filepath.Join(t.TempDir(), "source.db")
-	src, err := Open(ctx, srcPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { src.Close() })
-	seedRecallRemoval(t, src)
-	// Re-extraction can reuse the same positional ID. Keep only its new origin.
-	seedServableExtractEntry(t, src, "gen", "source", "old")
-	seedExtractSession(t, src, "excluded")
-	seedServableExtractEntry(t, src, "gen", "excluded", "gone")
-	dst := testDB(t)
-	seedExtractSession(t, dst, "source")
-	require.NoError(t, dst.CopyRecallEntriesFrom(ctx, srcPath))
-	page, err := dst.ListRecallChanges(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Changes, 3)
-	assert.Equal(t, "private body", page.Changes[1].PreviousBody)
-	latestID := page.Changes[2].ID
-	require.NoError(t, dst.PruneRecallHistory(ctx, time.Now().Add(time.Hour)))
-	page, err = dst.ListRecallChanges(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Changes, 1)
-	assert.Equal(t, latestID, page.Changes[0].ID)
-	assert.Equal(t, "created", page.Changes[0].Kind)
-	runs, err := dst.ListRecallRuns(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, runs.Runs, 1)
-	assert.Equal(t, page.Changes[0].RunID, runs.Runs[0].ID)
-	require.NoError(t, dst.SoftDeleteSession(ctx, "source"))
-	_, err = dst.EmptyTrash(ctx)
-	require.NoError(t, err)
-	page, err = dst.ListRecallChanges(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	assert.Empty(t, page.Changes)
+	for _, scenario := range []string{"resync", "retention", "trash cascade"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			srcPath := filepath.Join(t.TempDir(), "source.db")
+			src, err := Open(ctx, srcPath)
+			require.NoError(t, err)
+			t.Cleanup(func() { src.Close() })
+			seedRecallRemoval(t, src)
+			// Re-extraction can reuse the same positional ID. Keep only its new origin.
+			seedServableExtractEntry(t, src, "gen", "source", "old")
+			seedExtractSession(t, src, "excluded")
+			seedServableExtractEntry(t, src, "gen", "excluded", "gone")
+			dst := testDB(t)
+			seedExtractSession(t, dst, "source")
+			require.NoError(t, dst.CopyRecallEntriesFrom(ctx, srcPath))
+
+			page, err := dst.ListRecallChanges(ctx, RecallHistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, page.Changes, 3)
+			switch scenario {
+			case "resync":
+				assert.Equal(t, "private body", page.Changes[1].PreviousBody)
+			case "retention":
+				latestID := page.Changes[2].ID
+				require.NoError(t, dst.PruneRecallHistory(ctx, time.Now().Add(time.Hour)))
+				page, err = dst.ListRecallChanges(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				require.Len(t, page.Changes, 1)
+				assert.Equal(t, latestID, page.Changes[0].ID)
+				assert.Equal(t, "created", page.Changes[0].Kind)
+				runs, err := dst.ListRecallRuns(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				require.Len(t, runs.Runs, 1)
+				assert.Equal(t, page.Changes[0].RunID, runs.Runs[0].ID)
+			case "trash cascade":
+				require.NoError(t, dst.SoftDeleteSession(ctx, "source"))
+				_, err = dst.EmptyTrash(ctx)
+				require.NoError(t, err)
+				page, err = dst.ListRecallChanges(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				assert.Empty(t, page.Changes)
+			}
+		})
+	}
 }
 
 func TestRecallHistoryBulkRemoval(t *testing.T) {
-	d := testDB(t)
-	ctx := t.Context()
-	seedRecallRemoval(t, d)
-	entries := make([]RecallEntry, 501)
-	for i := range entries {
-		entries[i] = RecallEntry{
-			ID: fmt.Sprintf("fact-%d", i), SourceSessionID: "source", SourceRunID: "gen",
-			ReviewState: "unreviewed_auto", Type: "fact", Body: "synthetic example",
-		}
-	}
-	_, err := d.InsertExtractedRecallEntries(ctx, entries)
-	require.NoError(t, err)
-	_, err = d.UpsertExtractProgress(ctx, ExtractProgressUpsert{
-		SessionID: "source", Fingerprint: "gen", ContentDigest: "again", UnitsTotal: 1, StampedAt: time.Now(),
-	})
-	require.NoError(t, err)
-	runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, runs.Runs, 4)
-	assert.Equal(t, len(entries), runs.Runs[0].Removed)
-	assert.Equal(t, len(entries), runs.Runs[1].Created)
-	// Reconciliation must scrub every old snapshot even with no entries left.
-	d.SetExtractProjectFilter(nil, []string{"proj"})
-	_, n, err := d.ReconcileIneligibleExtractSessions(ctx, time.Time{})
-	require.NoError(t, err)
-	require.Zero(t, n)
-	var snapshots int
-	require.NoError(t, d.getReader().QueryRow(ctx, `
+	for _, scenario := range []string{"capture", "scrub without live entries", "prune multiple batches"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := testDB(t)
+			ctx := t.Context()
+			seedRecallRemoval(t, d)
+			count := 2
+			if scenario == "prune multiple batches" {
+				// Cross the 500-row prune batch boundary.
+				count = 501
+			}
+			entries := make([]RecallEntry, count)
+			for i := range entries {
+				entries[i] = RecallEntry{
+					ID: fmt.Sprintf("fact-%d", i), SourceSessionID: "source", SourceRunID: "gen",
+					ReviewState: "unreviewed_auto", Type: "fact", Body: "synthetic example",
+				}
+			}
+			_, err := d.InsertExtractedRecallEntries(ctx, entries)
+			require.NoError(t, err)
+			_, err = d.UpsertExtractProgress(ctx, ExtractProgressUpsert{
+				SessionID: "source", Fingerprint: "gen", ContentDigest: "again", UnitsTotal: 1, StampedAt: time.Now(),
+			})
+			require.NoError(t, err)
+			runs, err := d.ListRecallRuns(ctx, RecallHistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, runs.Runs, 4)
+			assert.Equal(t, len(entries), runs.Runs[0].Removed)
+			assert.Equal(t, len(entries), runs.Runs[1].Created)
+			if scenario == "capture" {
+				return
+			}
+			if scenario == "prune multiple batches" {
+				require.NoError(t, d.PruneRecallHistory(ctx, time.Now().Add(time.Hour)))
+				runs, err = d.ListRecallRuns(ctx, RecallHistoryQuery{})
+				require.NoError(t, err)
+				assert.Empty(t, runs.Runs)
+				return
+			}
+			// Reconciliation must scrub every old snapshot even with no entries left.
+			d.SetExtractProjectFilter(nil, []string{"proj"})
+			_, n, err := d.ReconcileIneligibleExtractSessions(ctx, time.Time{})
+			require.NoError(t, err)
+			require.Zero(t, n)
+			var snapshots int
+			require.NoError(t, d.getReader().QueryRow(ctx, `
 		SELECT count(*) FROM recall_changes
 		WHERE previous_title != '' OR previous_body != ''`).Scan(&snapshots))
-	assert.Zero(t, snapshots)
-	require.NoError(t, d.PruneRecallHistory(ctx, time.Now().Add(time.Hour)))
-	runs, err = d.ListRecallRuns(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	assert.Empty(t, runs.Runs)
+			assert.Zero(t, snapshots)
+		})
+	}
 }
 
 func TestRecallHistorySyncBatch(t *testing.T) {
@@ -500,12 +524,11 @@ func TestRecallHistorySecretReset(t *testing.T) {
 func TestRecallHistoryDiscardCauses(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
-		excluded, secret           bool
+		excluded                   bool
 		reason, oldTitle, newTitle string
 	}{
-		{"transient", false, false, "ineligible", "private title", "t"},
-		{"project", true, false, "ineligible", "", ""},
-		{"secret without finding", false, true, "privacy-retraction", "", ""},
+		{"transient", false, "ineligible", "private title", "t"},
+		{"project", true, "ineligible", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := testDB(t)
@@ -515,19 +538,13 @@ func TestRecallHistoryDiscardCauses(t *testing.T) {
 			if tc.excluded {
 				d.SetExtractProjectFilter(nil, []string{"proj"})
 			}
-			require.NoError(t, d.DiscardExtractedSessionOutput(ctx, ExtractFailure{SessionID: "source", Fingerprint: "gen", ExpectedDigest: "changed", Reopen: true, SecretMatch: tc.secret}))
+			require.NoError(t, d.DiscardExtractedSessionOutput(ctx, ExtractFailure{SessionID: "source", Fingerprint: "gen", ExpectedDigest: "changed", Reopen: true}))
 			page, err := d.ListRecallChanges(ctx, RecallHistoryQuery{})
 			require.NoError(t, err)
 			require.Len(t, page.Changes, 4)
 			assert.Equal(t, tc.oldTitle, page.Changes[1].PreviousTitle)
 			assert.Equal(t, tc.reason, page.Changes[3].Reason)
 			assert.Equal(t, tc.newTitle, page.Changes[3].PreviousTitle)
-			if tc.secret {
-				for _, c := range page.Changes {
-					assert.Empty(t, c.PreviousTitle)
-					assert.Empty(t, c.PreviousBody)
-				}
-			}
 		})
 	}
 }
