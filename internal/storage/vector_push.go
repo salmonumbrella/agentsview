@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"errors"
+
+	"go.kenn.io/agentsview/internal/db"
 )
 
 // VectorGenerationInfo identifies the local embedding generation being pushed.
@@ -57,7 +59,7 @@ type VectorPushSource interface {
 // RecallVectorPushSource is optional on a message source. A nil export with
 // a generation identifies an incomplete build that must block hub queries.
 type RecallVectorPushSource interface {
-	BeginRecallExport(ctx context.Context) (VectorExport, VectorGenerationInfo, error)
+	BeginRecallExport(ctx context.Context, database *db.DB) (VectorExport, VectorGenerationInfo, error)
 }
 
 // VectorExportPreparer is an optional VectorPushSource hook for sources that

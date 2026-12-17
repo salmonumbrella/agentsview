@@ -70,12 +70,22 @@ func (s *Sync) pushRecallWithVectors(ctx context.Context, full, fullVectors bool
 	source, ok := s.vectorSource.(storage.RecallVectorPushSource)
 	if ok && !s.local.ArchiveContent().UsageOnly() {
 		var err error
-		exp, info, err = source.BeginRecallExport(ctx)
+		exp, info, err = source.BeginRecallExport(ctx, s.local)
 		if err != nil {
 			return res, err
 		}
 		if exp != nil {
 			defer exp.Close()
+		}
+		if info.IsRecall() {
+			revision, err := s.local.RecallCorpusRevision(ctx)
+			if err != nil {
+				return res, err
+			}
+			// A source that has never published entries has no coverage to block.
+			if revision == "counter-v1:0" {
+				info = storage.VectorGenerationInfo{}
+			}
 		}
 		if info.IsRecall() {
 			if err := s.prepareRecallVectors(ctx, info, &res); err != nil {

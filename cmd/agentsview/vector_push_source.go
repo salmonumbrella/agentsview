@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"go.kenn.io/agentsview/internal/config"
+	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/storage"
 	"go.kenn.io/agentsview/internal/vector"
 )
@@ -124,22 +125,29 @@ func (s *vectorPushSource) reconfigure(cfg config.Config) {
 
 // BeginRecallExport never builds embeddings. A registered but incomplete
 // generation still needs a freshness record, including on its first push.
-func (s *vectorPushSource) BeginRecallExport(ctx context.Context) (storage.VectorExport, storage.VectorGenerationInfo, error) {
+func (s *vectorPushSource) BeginRecallExport(ctx context.Context, database *db.DB) (storage.VectorExport, storage.VectorGenerationInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var info storage.VectorGenerationInfo
 	ix, err := s.openStore(ctx, vector.RecallIndexSpec(), &s.recall)
-	if err != nil || ix == nil {
+	if err != nil {
 		return nil, info, err
 	}
-	corpus, err := ix.CorpusFingerprint(ctx)
+	var corpus string
+	if s.cfg.Vector.Embed.Recall || ix != nil {
+		corpus, err = recallCorpusFingerprint(ctx, database)
+	}
 	if err != nil || corpus == "" {
 		return nil, info, err
 	}
 	gen := recallVectorGeneration(s.cfg.Vector.Embeddings, corpus)
+	info = storage.VectorGenerationInfo{Fingerprint: gen.Fingerprint(), Model: gen.Model, Dimension: gen.Dimensions, Params: gen.Params}
+	if ix == nil {
+		return nil, info, nil
+	}
 	exp, ok, err := ix.BeginExport(ctx, nil)
 	if err != nil && !errors.Is(err, vector.ErrExportNotReady) {
-		return nil, info, err
+		return nil, storage.VectorGenerationInfo{}, err
 	}
 	if ok {
 		if exp.Generation().Fingerprint == gen.Fingerprint() {
@@ -148,15 +156,17 @@ func (s *vectorPushSource) BeginRecallExport(ctx context.Context) (storage.Vecto
 		}
 		_ = exp.Close()
 	}
-	gens, err := ix.Generations(ctx)
-	if err != nil {
-		return nil, info, err
-	}
-	for _, g := range gens {
-		if g.State != "retired" && g.Fingerprint == gen.Fingerprint() {
-			info = storage.VectorGenerationInfo{Fingerprint: g.Fingerprint, Model: gen.Model, Dimension: gen.Dimensions, Params: gen.Params}
-			break
+	if !s.cfg.Vector.Embed.Recall {
+		gens, err := ix.Generations(ctx)
+		if err != nil {
+			return nil, storage.VectorGenerationInfo{}, err
 		}
+		for _, g := range gens {
+			if g.State != "retired" && g.Fingerprint == gen.Fingerprint() {
+				return nil, info, nil
+			}
+		}
+		return nil, storage.VectorGenerationInfo{}, nil
 	}
 	return nil, info, nil
 }

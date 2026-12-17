@@ -29,7 +29,7 @@ type recallPushFixture struct {
 	pending bool
 }
 
-func (f *recallPushFixture) BeginRecallExport(ctx context.Context) (storage.VectorExport, storage.VectorGenerationInfo, error) {
+func (f *recallPushFixture) BeginRecallExport(ctx context.Context, _ *db.DB) (storage.VectorExport, storage.VectorGenerationInfo, error) {
 	if f.pending {
 		return nil, f.gen, nil
 	}
@@ -372,4 +372,17 @@ func TestPGRecallVectorDropAndSnapshot(t *testing.T) {
 	assert.Equal(t, "apple", page.RecallEntries[0].ID)
 	require.NoError(t, DropVectorGeneration(ctx, s.pg, gens[1].ID))
 	assert.Zero(t, countRows(t, s.pg, "SELECT count(*) FROM recall_vector_documents"))
+}
+
+func TestPGRecallEmptyPendingPublication(t *testing.T) {
+	t.Parallel()
+	s, _ := recallFixture(t, testPGSchemaURL(t, pgPushTestSchema))
+	s.vectorSource = &recallPushFixture{pending: true, fakeVectorSource: fakeVectorSource{
+		gen: storage.VectorGenerationInfo{Fingerprint: "fruit", Model: "fruit", Dimension: 3,
+			Params: map[string]string{"doc_unit_scheme": "recall_entry_v2", vector.CorpusFingerprintParam: "orchard"}},
+	}}
+	_, err := s.pushRecallWithVectors(t.Context(), false, false, nil)
+	require.NoError(t, err)
+	assert.Zero(t, countRows(t, s.pg, "SELECT count(*) FROM vector_generations WHERE fingerprint='fruit'"))
+	pushRecallFixture(t, s, false)
 }

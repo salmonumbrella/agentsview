@@ -225,8 +225,11 @@ For vector and hybrid search, [build the Recall index](#vector-and-hybrid-retrie
 on each workstation and push again. Restart `pg serve` with a matching
 [embedding recipe](/docs/semantic-search/#serving-semantic-search). Each
 workstation with the same embedding recipe and extraction corpus fingerprint
-contributes to one generation. A workstation that has never built an index
-contributes only to lexical results, including the lexical part of hybrid search.
+contributes to one generation. A workstation configured to build Recall vectors
+that has entries but has not built its matching index blocks that generation with
+unknown lag. A workstation with no Recall entries yet does not block it. An
+unconfigured workstation contributes only to lexical results, including the
+lexical part of hybrid search.
 Vector and hybrid responses list workstations outside the selected generation in
 `excluded_workstations`, limited to owners of entries matching the query filters.
 
@@ -239,7 +242,10 @@ and its lag. An incomplete build blocks the generation with unknown lag.
 Finish or refresh the index on the named workstations and push again.
 
 Skipping vectors still advances the reported corpus revision for previously
-pushed generations. If several Recall generations match the embedding recipe,
+pushed generations. Publishing a new model or corpus replaces the previous
+coverage for that publication scope; an unfiltered push replaces all scopes for
+that archive. Other workstations and scopes keep their coverage. If several
+Recall generations match the embedding recipe,
 the hub refuses to choose. Inspect the workstation revisions with
 `agentsview replica pg vectors list`, remove obsolete generations with
 `agentsview replica pg vectors drop <id>`, and restart the hub.
