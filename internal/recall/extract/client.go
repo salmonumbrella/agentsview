@@ -170,7 +170,8 @@ const maxRetryDelay = 30 * time.Second
 // v5: body maxLength is enforced client-side only for grammar compatibility.
 // v6: action units whose messages ran no tool drop 'procedure' and open
 // with unexecutedActionPreamble; units carry that tool evidence.
-const extractionProtocolVersion = 6
+// v7: request supporting message ordinals and bind cited ranges.
+const extractionProtocolVersion = 7
 
 // Local resource bounds on a single distill response. The transport cap
 // only bounds bytes; within it a compromised or misconfigured endpoint
@@ -192,10 +193,11 @@ const (
 
 // Entry is one distilled memory entry as the model produces it.
 type Entry struct {
-	Type     string   `json:"type"`
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Entities []string `json:"entities"`
+	Type             string   `json:"type"`
+	Title            string   `json:"title"`
+	Body             string   `json:"body"`
+	Entities         []string `json:"entities"`
+	EvidenceOrdinals []int    `json:"evidence_ordinals,omitempty"`
 }
 
 // Usage reports token consumption for one model call.
@@ -213,7 +215,36 @@ var entryTypes = []string{
 // entrySchema constrains decoding so the model can only produce parseable
 // entries of the given types; validation failures become server-side
 // sampling constraints instead of client-side parse errors.
-func entrySchema(types []string) map[string]any {
+func entrySchema(types []string, ordinals []int) map[string]any {
+	properties := map[string]any{
+		"type": map[string]any{
+			"type": "string",
+			"enum": types,
+		},
+		"title": map[string]any{
+			"type": "string", "minLength": 1,
+			"maxLength": maxEntryTitleChars,
+		},
+		"body": map[string]any{
+			"type": "string", "minLength": 1,
+		},
+		"entities": map[string]any{
+			"type":     "array",
+			"maxItems": maxEntryEntities,
+			"items": map[string]any{
+				"type":      "string",
+				"maxLength": maxEntityChars,
+			},
+		},
+	}
+	required := []string{"type", "title", "body", "entities"}
+	if len(ordinals) > 0 {
+		properties["evidence_ordinals"] = map[string]any{
+			"type": "array", "maxItems": len(ordinals),
+			"items": map[string]any{"type": "integer", "enum": ordinals},
+		}
+		required = append(required, "evidence_ordinals")
+	}
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -221,29 +252,9 @@ func entrySchema(types []string) map[string]any {
 				"type":     "array",
 				"maxItems": maxResponseEntries,
 				"items": map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"type": map[string]any{
-							"type": "string",
-							"enum": types,
-						},
-						"title": map[string]any{
-							"type": "string", "minLength": 1,
-							"maxLength": maxEntryTitleChars,
-						},
-						"body": map[string]any{
-							"type": "string", "minLength": 1,
-						},
-						"entities": map[string]any{
-							"type":     "array",
-							"maxItems": maxEntryEntities,
-							"items": map[string]any{
-								"type":      "string",
-								"maxLength": maxEntityChars,
-							},
-						},
-					},
-					"required":             []string{"type", "title", "body", "entities"},
+					"type":                 "object",
+					"properties":           properties,
+					"required":             required,
 					"additionalProperties": false,
 				},
 			},
@@ -331,13 +342,13 @@ func (c *Client) ValidateRequestShape() error {
 func (c *Client) DistillWithRecovery(
 	ctx context.Context, systemPrompt, text string, maxAttempts int,
 ) ([]Entry, Usage, error) {
-	return c.distillWithRecovery(ctx, systemPrompt, text, entryTypes, maxAttempts)
+	return c.distillWithRecovery(ctx, systemPrompt, text, entryTypes, nil, maxAttempts)
 }
 
 // distillWithRecovery is DistillWithRecovery with the response restricted
 // to types, a subset of entryTypes.
 func (c *Client) distillWithRecovery(
-	ctx context.Context, systemPrompt, text string, types []string,
+	ctx context.Context, systemPrompt, text string, types []string, ordinals []int,
 	maxAttempts int,
 ) ([]Entry, Usage, error) {
 	var total Usage
@@ -346,7 +357,7 @@ func (c *Client) distillWithRecovery(
 	}
 	var lastErr error
 	for attempt := range maxAttempts {
-		entries, usage, err := c.distill(ctx, systemPrompt, text, types)
+		entries, usage, err := c.distill(ctx, systemPrompt, text, types, ordinals)
 		total.PromptTokens += usage.PromptTokens
 		total.CompletionTokens += usage.CompletionTokens
 		if err == nil {
@@ -403,7 +414,7 @@ func (c *Client) routeURL(route string) (*url.URL, error) {
 }
 
 func (c *Client) distill(
-	ctx context.Context, systemPrompt, text string, types []string,
+	ctx context.Context, systemPrompt, text string, types []string, ordinals []int,
 ) ([]Entry, Usage, error) {
 	payload := map[string]any{
 		"model":       c.Model,
@@ -418,7 +429,7 @@ func (c *Client) distill(
 			"json_schema": map[string]any{
 				"name":   "session_readout",
 				"strict": true,
-				"schema": entrySchema(types),
+				"schema": entrySchema(types, ordinals),
 			},
 		},
 	}
@@ -619,7 +630,7 @@ func (c *Client) distill(
 			"request shape",
 		)
 	}
-	entries, err := parseEntries(choice.Message.Content, types)
+	entries, err := parseEntries(choice.Message.Content, types, ordinals)
 	if err != nil {
 		if errors.Is(err, errClientOnlyResponseLimit) ||
 			errors.Is(err, errDisallowedEntryType) {
@@ -778,7 +789,7 @@ func boundedToken(value string, maxRunes int) string {
 // this walks raw messages instead), unknown keys, nulls, and trailing data
 // are rejected, and every entry needs a known type, a non-blank title and
 // body, and an entities array of strings.
-func parseEntries(content string, types []string) ([]Entry, error) {
+func parseEntries(content string, types []string, ordinals []int) ([]Entry, error) {
 	top, err := strictObject(jsontext.Value(content), []string{"entries"})
 	if err != nil {
 		return nil, err
@@ -796,7 +807,7 @@ func parseEntries(content string, types []string) ([]Entry, error) {
 	entryKeys := []string{"type", "title", "body", "entities"}
 	entries := make([]Entry, 0, len(rawEntries))
 	for i, rawEntry := range rawEntries {
-		fields, err := strictObject(rawEntry, entryKeys)
+		fields, err := strictObject(rawEntry, entryKeys, "evidence_ordinals")
 		if err != nil {
 			return nil, fmt.Errorf("entry %d: %w", i, err)
 		}
@@ -867,16 +878,45 @@ func parseEntries(content string, types []string) ([]Entry, error) {
 			}
 			entry.Entities = append(entry.Entities, entity)
 		}
+		entry.EvidenceOrdinals = citedOrdinals(fields["evidence_ordinals"], ordinals)
 		entries = append(entries, entry)
 	}
 	return entries, nil
 }
 
-// strictObject unmarshals data as a JSON object holding exactly the given
+// A non-strict endpoint can omit or garble citations. Discard the entire
+// selection on any bad value, including null (which decodes into int as zero).
+func citedOrdinals(raw jsontext.Value, shown []int) []int {
+	if raw.Kind() != '[' {
+		return nil
+	}
+	var cited []int
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.ReadToken(); err != nil {
+		return nil
+	}
+	for dec.PeekKind() != ']' {
+		if len(cited) >= len(shown) || dec.PeekKind() != '0' {
+			return nil
+		}
+		var n int
+		if err := json.UnmarshalDecode(dec, &n); err != nil {
+			return nil
+		}
+		if _, ok := slices.BinarySearch(shown, n); !ok {
+			return nil
+		}
+		cited = append(cited, n)
+	}
+	slices.Sort(cited)
+	return slices.Compact(cited)
+}
+
+// strictObject unmarshals data as a JSON object holding the given
 // keys, matched case-sensitively. json.Unmarshal already rejects trailing
 // data after the value.
 func strictObject(
-	data jsontext.Value, keys []string,
+	data jsontext.Value, keys []string, optional ...string,
 ) (map[string]jsontext.Value, error) {
 	if isJSONNull(data) {
 		return nil, errors.New("expected an object, got null")
@@ -891,7 +931,7 @@ func strictObject(
 		}
 	}
 	for key := range object {
-		if !slices.Contains(keys, key) {
+		if !slices.Contains(keys, key) && !slices.Contains(optional, key) {
 			// The key is endpoint-supplied and can approach the transport
 			// limit; bound it before it reaches logs and failure rows.
 			return nil, fmt.Errorf("unknown key %q", boundedToken(key, 60))

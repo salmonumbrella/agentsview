@@ -307,7 +307,7 @@ func TestTurnsV1ToolUseIsWindowLocal(t *testing.T) {
 			name: "tool then ordinary packed proposal", contents: []string{long, "idea", "plan"}, tools: []bool{true, false, false}, budget: 60,
 			want: []Unit{
 				{Role: RoleAction, Text: "[0] ASSISTANT:\n" + long, OrdinalStart: 0, OrdinalEnd: 0, ToolUse: true},
-				{Role: RoleAction, Text: "[1] ASSISTANT:\nidea\n\n[2] ASSISTANT:\nplan", OrdinalStart: 1, OrdinalEnd: 2},
+				{Role: RoleAction, Text: "[1] ASSISTANT:\nidea\n\n[2] ASSISTANT:\nplan", OrdinalStart: 1, OrdinalEnd: 2, parts: []messageStart{{1, 0}, {2, len("[1] ASSISTANT:\nidea\n\n")}}},
 			},
 		},
 		{
@@ -336,7 +336,7 @@ func TestTurnsV1ToolUseIsWindowLocal(t *testing.T) {
 		{
 			name: "two tool blocks in one window", contents: []string{"a", "b"}, tools: []bool{true, true}, budget: 60,
 			want: []Unit{
-				{Role: RoleAction, Text: "[0] ASSISTANT:\na\n\n[1] ASSISTANT:\nb", OrdinalStart: 0, OrdinalEnd: 1, ToolUse: true},
+				{Role: RoleAction, Text: "[0] ASSISTANT:\na\n\n[1] ASSISTANT:\nb", OrdinalStart: 0, OrdinalEnd: 1, ToolUse: true, parts: []messageStart{{0, 0}, {1, len("[0] ASSISTANT:\na\n\n")}}},
 			},
 		},
 	}
