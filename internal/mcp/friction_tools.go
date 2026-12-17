@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	defaultFrictionListLimit = 20
-	maxFrictionListLimit     = 100
+	defaultFrictionPatternLimit = 20
+	maxFrictionPatternLimit     = 100
 )
 
 // --- get_friction_digest ---
@@ -96,7 +96,7 @@ func (t *toolset) listFrictionFindings(
 	page, err := fs.FrictionFindings(ctx, service.FrictionFindingFilter{
 		Date: in.Date, Kind: in.Kind, SessionID: sessionID,
 		Fingerprint: in.Fingerprint, Project: in.Project, Cursor: in.Cursor,
-		Limit: clampLimit(in.Limit, defaultFrictionListLimit, maxFrictionListLimit),
+		Limit: clampLimit(in.Limit, defaultFrictionPatternLimit, maxFrictionPatternLimit),
 	})
 	return nil, page, err
 }
@@ -137,7 +137,7 @@ func (t *toolset) listFrictionPatterns(
 	}
 	page, err := fs.FrictionPatterns(ctx, service.FrictionPatternFilter{
 		Kind: in.Kind, Since: in.Since,
-		Limit: clampLimit(in.Limit, defaultFrictionListLimit, maxFrictionListLimit),
+		Limit: clampLimit(in.Limit, defaultFrictionPatternLimit, maxFrictionPatternLimit),
 	})
 	if err != nil {
 		return nil, listFrictionPatternsOut{}, err
@@ -178,7 +178,7 @@ func (t *toolset) listFrictionErrorGroups(
 		return nil, listFrictionErrorGroupsOut{}, err
 	}
 	groups, err := fs.FrictionErrorGroups(ctx, sessionID,
-		clampLimit(in.Limit, defaultFrictionListLimit, maxFrictionListLimit))
+		clampLimit(in.Limit, defaultFrictionPatternLimit, maxFrictionPatternLimit))
 	if err != nil {
 		return nil, listFrictionErrorGroupsOut{}, err
 	}

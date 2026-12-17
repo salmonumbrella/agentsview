@@ -3070,23 +3070,21 @@ agentsview friction unlink <fingerprint>
   server's Friction Log time zone is refused before anything is turned on.
 - `friction digest` prints the latest digest as Markdown unless you pass
   `--date` or a range; pass `--format json` to print the stored summary JSON.
-- `friction findings` lists stored findings with each session's current
-  `project` and `machine`. Use `--project NAME` to match an exact project name
-  or `GET /api/v1/friction/findings?project=NAME` over HTTP. These fields and
-  the filter require daemon API version 80 or later. An unknown project returns
-  an empty page. Pass `next_cursor` as `--cursor` with the same filters to read
-  the next page (default 100 findings, maximum 1,000).
-  The `RETRY` column points to the first later successful call in the same
-  session as `message_ordinal:call_index`.
+- `friction findings` lists stored findings with each session's `project` and
+  `machine` in JSON (`--json`), while `friction patterns` ranks
+  recurring patterns by occurrences and shows each pattern's Kata issue.
+  `--kind` accepts `correction`, `error`, `workaround`, `deferral`, `pattern`,
+  `frustration`, and `interruption`. The `RETRY` column points to the first
+  later successful call in the same session as `message_ordinal:call_index`.
   JSON (including `GET /api/v1/friction/findings`) exposes the same coordinates
   in the optional `retry` object. Links currently cover fx `read_file` and
   `edit_file` when the tool, retained inputs, and explicit outcomes match the
   failed-call and retry requirements. Both results must retain complete inline
   text. Old archives without this evidence can add it by reparsing the source.
-- `friction patterns` ranks recurring patterns by occurrences and shows each
-  pattern's Kata issue. Both `findings` and `patterns` accept `--kind` with
-  `correction`, `error`, `workaround`, `deferral`, `pattern`, `frustration`, or
-  `interruption`.
+- Use `--project NAME` to filter findings by exact project name, or pass
+  `?project=NAME` to `GET /api/v1/friction/findings`. The filter and JSON fields
+  require daemon API version 80 or later. An unknown project returns an empty
+  page.
 - `friction groups` ranks current, stored tool failures by the number of calls.
   It reports each group's call and session counts and the location of its most
   recent failure. Use `--session` to count within one session and `--limit` to

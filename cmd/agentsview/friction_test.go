@@ -283,13 +283,13 @@ func TestFrictionRunThroughDaemon(t *testing.T) {
 func TestFrictionFindingsRetryColumn(t *testing.T) {
 	var out strings.Builder
 	require.NoError(t, printFrictionFindings(&out, &service.FrictionFindingPage{Findings: []service.FrictionFindingView{
-		{SessionID: "linked", Project: "demo", Machine: "worker", MessageOrdinal: new(3), Retry: &db.FrictionRetry{MessageOrdinal: 11, CallIndex: 1}},
+		{SessionID: "linked", MessageOrdinal: new(3), Retry: &db.FrictionRetry{MessageOrdinal: 11, CallIndex: 1}},
 		{SessionID: "unlinked"},
 	}}))
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	require.Len(t, lines, 3)
-	assert.Equal(t, []string{"SESSION", "PROJECT", "MACHINE", "MSG", "RETRY", "KIND", "DETECTOR", "TITLE"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{"linked", "demo", "worker", "3", "11:1"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"SESSION", "MSG", "RETRY", "KIND", "DETECTOR", "TITLE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"linked", "3", "11:1"}, strings.Fields(lines[1]))
 	assert.Equal(t, []string{"unlinked", "-", "-"}, strings.Fields(lines[2]))
 }
 

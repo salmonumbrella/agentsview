@@ -535,7 +535,7 @@ func newFrictionFindingsCommand() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:          "findings",
-		Short:        "List stored friction findings with session project and machine",
+		Short:        "List stored friction findings",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -611,7 +611,7 @@ func printFrictionFindings(w io.Writer, page *service.FrictionFindingPage) error
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "SESSION\tPROJECT\tMACHINE\tMSG\tRETRY\tKIND\tDETECTOR\tTITLE")
+	_, _ = fmt.Fprintln(tw, "SESSION\tMSG\tRETRY\tKIND\tDETECTOR\tTITLE")
 	for _, f := range page.Findings {
 		msg, retry := "-", "-"
 		if f.MessageOrdinal != nil {
@@ -620,8 +620,7 @@ func printFrictionFindings(w io.Writer, page *service.FrictionFindingPage) error
 		if f.Retry != nil {
 			retry = fmt.Sprintf("%d:%d", f.Retry.MessageOrdinal, f.Retry.CallIndex)
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			sanitizeTerminal(f.SessionID), sanitizeTerminal(f.Project), sanitizeTerminal(f.Machine), msg, retry,
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", sanitizeTerminal(f.SessionID), msg, retry,
 			sanitizeTerminal(f.Kind), sanitizeTerminal(f.Detector), sanitizeTerminal(f.Title))
 	}
 	if err := tw.Flush(); err != nil {
