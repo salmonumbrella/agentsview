@@ -256,8 +256,7 @@ func TestReplicaWatchAllSerializesPushes(t *testing.T) {
 				assert.Equal(t, int32(1), active.Add(1))
 				defer active.Add(-1)
 				visits = append(visits, name+" "+string(reason))
-				switch reason {
-				case reasonShutdown:
+				if reason == reasonShutdown {
 					<-ctx.Done()
 					// Keep the slot until the other flush has observed its deadline.
 					time.Sleep(time.Second)
