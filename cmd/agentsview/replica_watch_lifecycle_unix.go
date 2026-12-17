@@ -15,8 +15,10 @@ import (
 	"go.kenn.io/kit/daemon"
 )
 
-const replicaWatchLifecycleTarget = "target"
-const replicaWatchLifecycleTargetPrefix = "target:"
+const (
+	replicaWatchLifecycleTarget       = "target"
+	replicaWatchLifecycleTargetPrefix = "target:"
+)
 
 func installReplicaWatchLifecycle(
 	dataDir, backend, target string, targets []string,
