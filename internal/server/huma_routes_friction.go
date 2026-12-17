@@ -576,9 +576,6 @@ func (s *Server) humaListFrictionFindings(
 func (s *Server) humaListFrictionErrorGroups(
 	ctx context.Context, in *frictionErrorGroupsInput,
 ) (*jsonOutput[frictionErrorGroupsResponse], error) {
-	if err := validateFrictionEnum("kind", in.Kind, db.FrictionGroupKinds); err != nil {
-		return nil, err
-	}
 	if err := validateFrictionLimit(in.Limit); err != nil {
 		return nil, err
 	}
