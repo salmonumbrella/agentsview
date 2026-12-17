@@ -4,6 +4,7 @@
 import type { DbCaptureCoverageView } from "./dbCaptureCoverageView.ts";
 import type { DbPlanUsageView } from "./dbPlanUsageView.ts";
 import type { DbQualitySignals } from "./dbQualitySignals.ts";
+import type { DbSessionDigest } from "./dbSessionDigest.ts";
 import type { ParserPRLink } from "./parserPRLink.ts";
 import type { ServiceSessionDetailHealthPenalties } from "./serviceSessionDetailHealthPenalties.ts";
 
@@ -18,6 +19,7 @@ export interface ServiceSessionDetail {
   cwd?: string;
   decode_confidence?: string;
   deleted_at?: string;
+  digest?: DbSessionDigest;
   display_name?: string;
   edit_churn_count: number;
   /** @nullable */

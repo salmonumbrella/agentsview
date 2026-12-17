@@ -40,11 +40,12 @@ var ErrPassRunning = errors.New("recall extraction pass is running")
 // parts (Identity, Segmenter, Prompts, Client.Request) are fingerprinted at
 // construction, so a Manager is bound to exactly one generation.
 type ManagerConfig struct {
-	DB        *db.DB
-	Client    *Client
-	Segmenter TurnsV1
-	Prompts   map[PromptRole]string
-	Identity  ModelIdentity
+	SessionDigests bool
+	DB             *db.DB
+	Client         *Client
+	Segmenter      TurnsV1
+	Prompts        map[PromptRole]string
+	Identity       ModelIdentity
 	// QuietPeriod excludes sessions that ended too recently from scans, so
 	// a session that resumes shortly after ending is not extracted mid-way.
 	QuietPeriod time.Duration
@@ -104,6 +105,9 @@ type Manager struct {
 	// write (trash, automation flag, findings) records a local write, so a
 	// write during pass N stays visible to pass N+1. Guarded by passMu.
 	reconcileWatermark time.Time
+	// digestRetries holds sessions whose digest failed transiently, so the
+	// retry survives the discovery watermark passing their last write.
+	digestRetries digestRetrySet
 }
 
 // PassOptions selects what one pass covers. SessionID targets a single
@@ -388,7 +392,7 @@ func (m *Manager) extractSessions(
 				if passCtx.Err() != nil {
 					continue
 				}
-				record(m.extractSession(passCtx, sessionID, staged, explicit, abort))
+				record(m.extractTracked(passCtx, sessionID, staged, explicit, abort))
 			}
 		})
 	}
@@ -493,13 +497,18 @@ func (m *Manager) passSessions(
 		FailedRetryCutoff: now.Add(-m.cfg.FailureBackoff),
 		ScanVersions:      []string{secrets.RulesVersion()},
 		IncludeDone:       opts.Full,
+		MissingDigests:    m.cfg.SessionDigests,
 		ChangedSince:      m.watermark,
 		Limit:             opts.Limit,
 	}
 	if opts.Full {
 		q.DoneChangedSince = m.fullWatermark
 	}
-	return m.cfg.DB.ExtractCandidates(ctx, q)
+	ids, err := m.cfg.DB.ExtractCandidates(ctx, q)
+	if err != nil || !m.cfg.SessionDigests {
+		return ids, err
+	}
+	return m.digestRetries.addDue(ids, now.Add(-m.cfg.FailureBackoff), opts.Limit), nil
 }
 
 // ineligibleSessionError marks a failure of the pre-extraction eligibility
@@ -905,6 +914,11 @@ func (m *Manager) extractSession(
 			return outcome, err
 		}
 	}
+	if m.cfg.SessionDigests && session.UserMessageCount > 1 && m.settledPastQuietPeriod(sessionID, session) == nil {
+		if err := m.digestWithRetry(ctx, session, rows, messages); err != nil {
+			return outcome, err
+		}
+	}
 	if progress.State == db.ExtractProgressDone {
 		return outcome, nil
 	}
@@ -1072,6 +1086,12 @@ func (m *Manager) extractSession(
 func (m *Manager) recheckExtraction(
 	ctx context.Context, sessionID string, before *db.Session,
 ) (eligible, unchanged bool, err error) {
+	return m.recheckExtractionWithPolicy(ctx, sessionID, before, false)
+}
+
+func (m *Manager) recheckExtractionWithPolicy(
+	ctx context.Context, sessionID string, before *db.Session, strict bool,
+) (eligible, unchanged bool, err error) {
 	recheck, err := m.sessionSnapshot(ctx, sessionID)
 	if err != nil {
 		return false, false, err
@@ -1083,7 +1103,7 @@ func (m *Manager) recheckExtraction(
 	if err != nil {
 		return false, false, err
 	}
-	if m.blockingFindings(findings) > 0 {
+	if (strict && len(findings) > 0) || m.blockingFindings(findings) > 0 {
 		return false, false, nil
 	}
 	return true, !sessionSnapshotChanged(before, recheck), nil

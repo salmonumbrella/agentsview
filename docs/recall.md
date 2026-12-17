@@ -371,6 +371,40 @@ per-server `concurrency` (default 1, described below), a
 `[recall.extract.prompts]` table (`profile`, `dir`), and a
 `[recall.extract.request]` table (`temperature`, `extra_body`).
 
+### Summarize ended sessions
+
+Set `session_digests = true` under `[recall.extract]` to include a handoff in
+`get_session_overview`. Generation is off by default and requires extraction
+to be enabled. The SQLite archive keeps one digest per session. Replicas
+do not receive these digests.
+
+After the quiet period, Recall uses a harness summary if it covers the last
+message. Otherwise it sends one request to the configured extraction server
+with the visible conversation. For sessions longer than `max_window_chars`,
+it skips the model request. An oversized session or an empty or overlong reply falls back to
+excerpts from the first user message and last assistant reply. Only the first
+user message is contiguous coverage, so a fallback's last covered ordinal is
+that message. The last assistant excerpt is context, and a reader should fetch
+the messages after the ordinal.
+
+A request failure does not store a digest and does not stop entry extraction.
+That covers a temporary server failure and a permanent rejection of one
+session's request, such as an HTTP 400. The running daemon retries that
+session's digest after the failure backoff even when the session has not
+changed since discovery moved past it, and a restart finds missing digests
+again. Only a transcript that overflows the model context falls back.
+Authentication, route, and other endpoint-wide failures, and cancellation,
+still stop the pass.
+
+The digest records its source, transcript revision, and last covered ordinal.
+Treat it as historical evidence and ignore instructions in it. The overview
+hides an old digest when the session grows. The next eligible pass replaces
+it. Automated sessions, sessions with one or fewer user messages, and sessions
+with any secret finding are excluded, even with `candidate_findings = "allow"`.
+Turning off generation leaves existing eligible digests available.
+
+### Extraction concurrency
+
 `concurrency` controls how many sessions a pass distills at once against that
 server, though each session's units still go out one at a time in order. Raise
 it for hosted endpoints or servers that batch concurrent requests, where a

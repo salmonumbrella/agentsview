@@ -298,3 +298,17 @@ func appendCompactionSummary(out *CompactionSummariesResult, session db.Session,
 	}
 	out.Summaries = append(out.Summaries, CompactionSummary{SessionID: session.ID, Ordinal: m.Ordinal, Timestamp: m.Timestamp, Content: m.Content})
 }
+
+// FinalCompaction returns the trusted harness text only when the final
+// transcript row itself is a usable compaction boundary.
+func FinalCompaction(agent string, last db.Message) string {
+	if slices.Contains(compactionExcludedAgents[:], agent) {
+		return ""
+	}
+	var out CompactionSummariesResult
+	appendCompactionSummary(&out, db.Session{Agent: agent}, last)
+	if len(out.Summaries) == 0 {
+		return ""
+	}
+	return out.Summaries[0].Content
+}

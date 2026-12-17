@@ -364,6 +364,7 @@ type RecallContextMeta struct {
 // detail endpoint enriches. Both direct and HTTP backends return
 // this type so CLI JSON output is transport-neutral.
 type SessionDetail struct {
+	Digest *db.SessionDigest `json:"digest,omitempty"`
 	db.Session
 	HealthScoreBasis []string       `json:"health_score_basis,omitempty"`
 	HealthPenalties  map[string]int `json:"health_penalties,omitempty"`
@@ -394,6 +395,7 @@ func (d SessionDetail) MarshalJSON() ([]byte, error) {
 	type sessionAlias db.Session
 	return json.Marshal(struct {
 		sessionAlias     `json:",inline"`
+		Digest           *db.SessionDigest       `json:"digest,omitempty"`
 		QualitySignals   *db.QualitySignals      `json:"quality_signals,omitempty"`
 		HealthScoreBasis []string                `json:"health_score_basis,omitempty"`
 		HealthPenalties  map[string]int          `json:"health_penalties,omitempty"`
@@ -402,6 +404,7 @@ func (d SessionDetail) MarshalJSON() ([]byte, error) {
 		CaptureCoverage  *db.CaptureCoverageView `json:"capture_coverage,omitempty"`
 	}{
 		sessionAlias:     sessionAlias(d.Session),
+		Digest:           d.Digest,
 		QualitySignals:   d.StoredQualitySignals(),
 		HealthScoreBasis: d.HealthScoreBasis,
 		HealthPenalties:  d.HealthPenalties,
@@ -417,6 +420,7 @@ func (d SessionDetail) MarshalJSON() ([]byte, error) {
 func (d *SessionDetail) UnmarshalJSON(data []byte) error {
 	type sessionAlias db.Session
 	var v struct {
+		Digest           *db.SessionDigest `json:"digest"`
 		sessionAlias     `json:",inline"`
 		QualitySignals   *db.QualitySignals      `json:"quality_signals"`
 		HealthScoreBasis []string                `json:"health_score_basis"`
@@ -429,6 +433,7 @@ func (d *SessionDetail) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	d.Session = db.Session(v.sessionAlias)
+	d.Digest = v.Digest
 	d.ApplyQualitySignals(v.QualitySignals)
 	d.HealthScoreBasis = v.HealthScoreBasis
 	d.HealthPenalties = v.HealthPenalties

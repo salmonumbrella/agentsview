@@ -405,6 +405,48 @@ func (c *Client) routeURL(route string) (*url.URL, error) {
 func (c *Client) distill(
 	ctx context.Context, systemPrompt, text string, types []string,
 ) ([]Entry, Usage, error) {
+	content, usage, err := c.complete(ctx, systemPrompt, text, "session_readout", entrySchema(types))
+	if err != nil {
+		return nil, usage, err
+	}
+	if content == "" {
+		// Empty content with a normal finish reason means the token budget
+		// went somewhere invisible (typically hidden reasoning the request
+		// shape should have disabled).
+		return nil, usage, errors.New("distill response content is empty; check the model profile's " +
+			"request shape",
+		)
+	}
+	entries, err := parseEntries(content, types)
+	if err != nil {
+		if errors.Is(err, errClientOnlyResponseLimit) ||
+			errors.Is(err, errDisallowedEntryType) {
+			return nil, usage, err
+		}
+		// The server was asked for constrained decoding, so a violation
+		// means it did not enforce the schema; at temperature zero that is
+		// deterministic and not worth retrying.
+		violation := fmt.Errorf(
+			"%w: distilled content violates the response schema (does "+
+				"the server enforce json_schema?): %w",
+			errProtocolViolation, err,
+		)
+		if c.credentialedEndpoint() {
+			// The violating content is endpoint-supplied; its detail
+			// (unknown keys, field values) can reflect the credential.
+			violation = fmt.Errorf(
+				"%w: distilled content violates the response schema "+
+					"(does the server enforce json_schema?); detail %s",
+				errProtocolViolation, detailWithheld,
+			)
+		}
+		return nil, usage, violation
+	}
+	return entries, usage, nil
+}
+
+// complete shares the extraction endpoint, credentials and response limits.
+func (c *Client) complete(ctx context.Context, systemPrompt, text, name string, schema map[string]any) (string, Usage, error) {
 	payload := map[string]any{
 		"model":       c.Model,
 		"max_tokens":  c.Request.MaxTokens,
@@ -416,9 +458,9 @@ func (c *Client) distill(
 		"response_format": map[string]any{
 			"type": "json_schema",
 			"json_schema": map[string]any{
-				"name":   "session_readout",
+				"name":   name,
 				"strict": true,
-				"schema": entrySchema(types),
+				"schema": schema,
 			},
 		},
 	}
@@ -429,20 +471,20 @@ func (c *Client) distill(
 	maps.Copy(merged, payload)
 	body, err := json.Marshal(merged)
 	if err != nil {
-		return nil, Usage{}, fmt.Errorf("encoding distill request: %w", err)
+		return "", Usage{}, fmt.Errorf("encoding distill request: %w", err)
 	}
 	// The route joins the parsed endpoint path so query parameters
 	// (Azure-style ?api-version=...) survive; string concatenation would
 	// land the route inside the query value.
 	endpoint, err := c.routeURL("/chat/completions")
 	if err != nil {
-		return nil, Usage{}, err
+		return "", Usage{}, err
 	}
 	request, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body),
 	)
 	if err != nil {
-		return nil, Usage{}, fmt.Errorf("building distill request: %w", err)
+		return "", Usage{}, fmt.Errorf("building distill request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	if c.APIKey != "" {
@@ -467,14 +509,14 @@ func (c *Client) distill(
 				// can put the endpoint credential in the target hostname,
 				// which RedactedEndpoint preserves. Keep the sentinel
 				// alone.
-				return nil, Usage{}, fmt.Errorf(
+				return "", Usage{}, fmt.Errorf(
 					"posting distill request to %s: %w",
 					config.RedactedEndpoint(endpoint.String()),
 					errRedirectRefused)
 			}
 			// The cause is RefuseRedirects' own message with the target
 			// redacted and bounded, so it stays on the chain verbatim.
-			return nil, Usage{}, fmt.Errorf(
+			return "", Usage{}, fmt.Errorf(
 				"posting distill request to %s: %w",
 				config.RedactedEndpoint(endpoint.String()), cause)
 		}
@@ -485,7 +527,7 @@ func (c *Client) distill(
 		// the detail is withheld for credentialed endpoints and
 		// control-stripped and bounded otherwise. Everything but a redirect
 		// refusal is transient.
-		return nil, Usage{}, &transientError{err: fmt.Errorf(
+		return "", Usage{}, &transientError{err: fmt.Errorf(
 			"%w: posting distill request to %s: %s", ErrModelServerUnreachable,
 			config.RedactedEndpoint(endpoint.String()),
 			c.transportErrorDetail(cause))}
@@ -498,7 +540,7 @@ func (c *Client) distill(
 		// Read errors quote raw wire bytes — a malformed chunked trailer
 		// line is echoed verbatim — so the detail follows the same policy
 		// as transport errors.
-		return nil, Usage{}, &transientError{
+		return "", Usage{}, &transientError{
 			err: fmt.Errorf("reading distill response: %s",
 				c.transportErrorDetail(err)),
 		}
@@ -518,12 +560,12 @@ func (c *Client) distill(
 		// across content) and for genuinely bad requests; only the former
 		// is recoverable by splitting the unit.
 		if isContextOverflowDetail(string(raw)) {
-			return nil, Usage{}, fmt.Errorf(
+			return "", Usage{}, fmt.Errorf(
 				"%d-char unit: %w: %s",
 				utf8.RuneCountInString(text), ErrContextOverflow, detail,
 			)
 		}
-		return nil, Usage{}, &requestStatusError{
+		return "", Usage{}, &requestStatusError{
 			status: http.StatusBadRequest,
 			err: fmt.Errorf(
 				"%w (HTTP 400): %s", errPermanentRequest, detail,
@@ -535,7 +577,7 @@ func (c *Client) distill(
 		// the request body is too big, and only splitting the unit can
 		// shrink it. A permanent failure here would retry the session
 		// unchanged after every backoff, forever.
-		return nil, Usage{}, fmt.Errorf(
+		return "", Usage{}, fmt.Errorf(
 			"%d-char unit: %w (HTTP 413): %s",
 			utf8.RuneCountInString(text), ErrContextOverflow,
 			c.responseDetail(raw),
@@ -546,14 +588,14 @@ func (c *Client) distill(
 			"distill request failed with HTTP %d", response.StatusCode,
 		)
 		if httputil.IsTransientStatus(response.StatusCode) {
-			return nil, Usage{}, &transientError{
+			return "", Usage{}, &transientError{
 				err: statusErr,
 				retryAfter: httputil.ParseRetryAfter(
 					response.Header.Get("Retry-After"),
 				),
 			}
 		}
-		return nil, Usage{}, &requestStatusError{
+		return "", Usage{}, &requestStatusError{
 			status: response.StatusCode,
 			err: fmt.Errorf(
 				"%w (HTTP %d): %s", errPermanentRequest,
@@ -562,7 +604,7 @@ func (c *Client) distill(
 		}
 	}
 	if responseTooLarge {
-		return nil, Usage{}, fmt.Errorf(
+		return "", Usage{}, fmt.Errorf(
 			"%w: response body exceeds the %d-byte transport cap",
 			errClientOnlyResponseLimit, maxResponseBodyBytes,
 		)
@@ -585,11 +627,11 @@ func (c *Client) distill(
 			cause = fmt.Errorf("parsing distill response failed %s",
 				detailWithheld)
 		}
-		return nil, Usage{}, &transientError{err: cause}
+		return "", Usage{}, &transientError{err: cause}
 	}
 	if len(parsed.Choices) == 0 {
 		// The body parsed, so its usage is real cost even without choices.
-		return nil, parsed.Usage, &transientError{
+		return "", parsed.Usage, &transientError{
 			err: errors.New("distill response has no choices"),
 		}
 	}
@@ -597,7 +639,7 @@ func (c *Client) distill(
 	// so error returns carry parsed.Usage for the caller's accounting.
 	choice := parsed.Choices[0]
 	if choice.FinishReason == "length" {
-		return nil, parsed.Usage, fmt.Errorf(
+		return "", parsed.Usage, fmt.Errorf(
 			"at max_tokens=%d: %w", c.Request.MaxTokens, errTruncated,
 		)
 	}
@@ -605,46 +647,13 @@ func (c *Client) distill(
 		// A filtered or otherwise cut-off response can still carry valid
 		// JSON with fewer entries; only "stop" means the model finished.
 		// Deterministic for the same input, so it fails fast.
-		return nil, parsed.Usage, fmt.Errorf(
+		return "", parsed.Usage, fmt.Errorf(
 			"distill response finished with %q instead of completing; "+
 				"refusing possibly incomplete entries",
 			c.responseToken(choice.FinishReason),
 		)
 	}
-	if choice.Message.Content == "" {
-		// Empty content with a normal finish reason means the token budget
-		// went somewhere invisible (typically hidden reasoning the request
-		// shape should have disabled).
-		return nil, parsed.Usage, errors.New("distill response content is empty; check the model profile's " +
-			"request shape",
-		)
-	}
-	entries, err := parseEntries(choice.Message.Content, types)
-	if err != nil {
-		if errors.Is(err, errClientOnlyResponseLimit) ||
-			errors.Is(err, errDisallowedEntryType) {
-			return nil, parsed.Usage, err
-		}
-		// The server was asked for constrained decoding, so a violation
-		// means it did not enforce the schema; at temperature zero that is
-		// deterministic and not worth retrying.
-		violation := fmt.Errorf(
-			"%w: distilled content violates the response schema (does "+
-				"the server enforce json_schema?): %w",
-			errProtocolViolation, err,
-		)
-		if c.credentialedEndpoint() {
-			// The violating content is endpoint-supplied; its detail
-			// (unknown keys, field values) can reflect the credential.
-			violation = fmt.Errorf(
-				"%w: distilled content violates the response schema "+
-					"(does the server enforce json_schema?); detail %s",
-				errProtocolViolation, detailWithheld,
-			)
-		}
-		return nil, parsed.Usage, violation
-	}
-	return entries, parsed.Usage, nil
+	return choice.Message.Content, parsed.Usage, nil
 }
 
 // credentialedEndpoint reports whether the configured request carries
