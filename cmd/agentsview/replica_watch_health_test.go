@@ -20,7 +20,7 @@ import (
 
 func TestReplicaWatchHealthRecordsPushOutcomes(t *testing.T) {
 	dir := t.TempDir()
-	path := replicaWatchHealthPath(dir, "clickhouse")
+	path := replicaWatchHealthPath(dir, "clickhouse", "archive")
 	clock := time.Date(2026, 10, 26, 15, 59, 0, 0, time.UTC)
 	now := func() time.Time { return clock }
 	at := func(hhmm string) time.Time {
@@ -95,10 +95,13 @@ func TestReplicaWatchHealthRecordsPushOutcomes(t *testing.T) {
 	other := target
 	other.Name = "other"
 	newReplicaWatchHealth(dir, "clickhouse", other, time.Hour, now)
+	assert.Equal(t, rec, load(), "the other target leaves this history intact")
+	otherRecord, err := loadTargetWatchRecord(dir, "clickhouse", other)
+	require.NoError(t, err)
 	assert.Equal(t, replicaWatchRecord{
 		Target: "other", Destination: dest,
 		WatcherStartedAt: at("21:30"), IntervalSeconds: 3600,
-	}, load(), "another target starts its own history")
+	}, otherRecord, "another target starts its own history")
 
 	newReplicaWatchHealth(dir, "clickhouse", target, 15*time.Minute, now).finish(nil)
 	moved := target
@@ -215,23 +218,23 @@ func TestReplicaPushWatchOwnersRecordHealth(t *testing.T) {
 	local := testLocalArchiveWriteBackend(t)
 	owners := []struct {
 		name string
-		run  func(context.Context, *archivePushWatchHooks, ReplicaPushConfig) error
+		run  func(context.Context, *archivePushWatchHooks, *replicaWatchHealth) error
 	}{
 		{
 			name: "daemon",
-			run: func(ctx context.Context, hooks *archivePushWatchHooks, cfg ReplicaPushConfig) error {
+			run: func(ctx context.Context, hooks *archivePushWatchHooks, health *replicaWatchHealth) error {
 				return (daemonArchiveWriteBackend{watchHooks: hooks}).ReplicaPushWatch(
-					ctx, pgReplica{}, storage.ConfiguredReplica{}, cfg, nil, nil,
+					ctx, pgReplica{}, []watchTarget{{health: health}}, ReplicaPushConfig{},
 					time.Hour, time.Hour,
 				)
 			},
 		},
 		{
 			name: "local",
-			run: func(ctx context.Context, hooks *archivePushWatchHooks, cfg ReplicaPushConfig) error {
+			run: func(ctx context.Context, hooks *archivePushWatchHooks, health *replicaWatchHealth) error {
 				local.watchHooks = hooks
 				return local.ReplicaPushWatch(
-					ctx, pgReplica{}, storage.ConfiguredReplica{}, cfg, nil, nil,
+					ctx, pgReplica{}, []watchTarget{{health: health}}, ReplicaPushConfig{},
 					localPushWatchTestDebounce, time.Hour,
 				)
 			},
@@ -240,7 +243,7 @@ func TestReplicaPushWatchOwnersRecordHealth(t *testing.T) {
 	for _, owner := range owners {
 		t.Run(owner.name, func(t *testing.T) {
 			dir := t.TempDir()
-			path := replicaWatchHealthPath(dir, "pg")
+			path := replicaWatchHealthPath(dir, "pg", "")
 			synctest.Test(t, func(t *testing.T) {
 				h := newPushWatchOwnerHarness(1)
 				health := newReplicaWatchHealth(dir, "pg", storage.ConfiguredReplica{}, time.Hour, time.Now)
@@ -249,7 +252,7 @@ func TestReplicaPushWatchOwnersRecordHealth(t *testing.T) {
 				t.Cleanup(cancel)
 				done := make(chan error, 1)
 				go func() {
-					done <- owner.run(ctx, h.hooks(), ReplicaPushConfig{Health: health})
+					done <- owner.run(ctx, h.hooks(), health)
 				}()
 
 				receiveArchiveTest(t, h.attempts)
@@ -336,7 +339,7 @@ func TestReplicaWatchRecordsStartupFailures(t *testing.T) {
 					cleanup()
 				}
 				require.ErrorContains(t, err, wantErr)
-				rec, err := loadReplicaWatchRecord(replicaWatchHealthPath(dir, "pg"))
+				rec, err := loadReplicaWatchRecord(replicaWatchHealthPath(dir, "pg", ""))
 				require.NoError(t, err)
 				return rec
 			}
@@ -378,17 +381,17 @@ func TestReplicaStatusMaxStaleDoesNotWaitOnReplica(t *testing.T) {
 		name        string
 		lastSuccess time.Duration
 		wantErr     string
-		wantOutput  string
+		wantQuery   bool
 	}{
 		{
 			name:        "stalled watcher",
 			lastSuccess: 2 * time.Hour,
 			wantErr:     "push watcher stalled for more than --max-stale 10m0s: no push has finished since",
-			wantOutput:  "Watcher last success:",
 		},
 		{
 			name:        "healthy watcher, hung replica",
 			lastSuccess: time.Minute,
+			wantQuery:   true,
 			wantErr:     "PostgreSQL did not answer the status query within 50ms: context deadline exceeded",
 		},
 	}
@@ -418,7 +421,7 @@ url = "postgres://archive"
 				LastSuccessAt: now.Add(-tt.lastSuccess),
 			})
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(replicaWatchHealthPath(dataDir, "pg"), data, 0o600))
+			require.NoError(t, os.WriteFile(replicaWatchHealthPath(dataDir, "pg", ""), data, 0o600))
 
 			queried := false
 			backend := statusStubReplica{status: func(ctx context.Context) error {
@@ -432,15 +435,15 @@ url = "postgres://archive"
 			})
 			require.Error(t, runErr)
 			assert.Contains(t, runErr.Error(), tt.wantErr)
-			assert.Contains(t, out, tt.wantOutput)
-			assert.Equal(t, tt.wantOutput == "", queried, "only a healthy record queries the replica")
+			assert.Contains(t, out, "Watcher last success:")
+			assert.Equal(t, tt.wantQuery, queried, "only a healthy record queries the replica")
 		})
 	}
 }
 
 func TestReplicaWatchProgressAvoidsStaleFailureAndFalseStall(t *testing.T) {
 	dir := t.TempDir()
-	path := replicaWatchHealthPath(dir, "pg")
+	path := replicaWatchHealthPath(dir, "pg", "hub")
 	clock := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	now := func() time.Time { return clock }
 	target := storage.ConfiguredReplica{
@@ -495,4 +498,34 @@ func TestReplicaWatchProgressAvoidsStaleFailureAndFalseStall(t *testing.T) {
 	assert.Empty(t, done.PushPhase)
 	assert.Zero(t, done.SessionsDone)
 	assert.True(t, done.FailingSince.IsZero())
+}
+
+func TestReplicaWatchHealthAdoptsLegacyNamedRecord(t *testing.T) {
+	dir := t.TempDir()
+	target := storage.ConfiguredReplica{
+		ReplicaTargetRef: storage.ReplicaTargetRef{Name: "team/one"},
+		Target:           storage.ReplicaTarget{URL: "postgres://127.0.0.1/archive"},
+	}
+	since := time.Now().UTC().Add(-time.Hour)
+	rec := replicaWatchRecord{
+		Target: target.Name, Destination: replicaWatchDestination(target.Target),
+		FailingSince: since, LastFailureAt: since, LastError: "offline",
+	}
+	data, err := json.Marshal(rec)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pg-watch-health.json"), data, 0o600))
+	other := target
+	other.Name = "another"
+	_, err = loadTargetWatchRecord(dir, "pg", other)
+	require.Error(t, err)
+	h := newReplicaWatchHealth(dir, "pg", target, time.Hour, time.Now)
+	assert.Equal(t, dir, filepath.Dir(h.path))
+	assert.Regexp(t, "^pg-watch-health-[a-f0-9]{64}\\.json$", filepath.Base(h.path))
+	adopted, err := loadReplicaWatchRecord(h.path)
+	require.NoError(t, err)
+	assert.Equal(t, since, adopted.FailingSince)
+	h.finish(nil)
+	latest, err := loadTargetWatchRecord(dir, "pg", target)
+	require.NoError(t, err)
+	assert.Empty(t, latest.LastError, "the legacy record must not override newer health")
 }

@@ -670,9 +670,10 @@ agentsview replica pg push --watch --debounce 1m   # custom coalesce window
 agentsview replica pg push --watch --interval 5m   # custom floor interval
 ```
 
-`--watch` follows the default PG target unless you pass one target name.
-`--all --watch` is rejected; multi-target background watch remains out of scope
-for now.
+Use `agentsview replica pg push --all --watch` to keep every configured target
+current. One watcher visits due targets in turn. Each keeps its own project
+filters, watermark and retry delay. Without `--all`, the watcher follows the
+default target or the name you pass.
 
 The daemon reads the same `[pg]` config as `pg push`, so the PostgreSQL DSN must
 be set in your config file (or an environment variable it expands). Protect the
@@ -692,9 +693,9 @@ agentsview replica pg service logs -f     # follow the service log
 agentsview replica pg service uninstall   # stop and remove
 ```
 
-`pg serve` and `pg service` always use the effective default PG target. In
-named-target mode, set `default_pg` to choose which target those long-running
-commands use.
+`pg serve` and `pg service install` use the target selected by `default_pg`. To
+watch every target, run `agentsview replica pg service install --all`. Check
+each destination with `agentsview replica pg status --all`.
 
 **Linux headless machines:** systemd `--user` services stop at logout and do not
 start at boot unless lingering is enabled for your user. `install` detects this
@@ -750,9 +751,12 @@ agentsview replica clickhouse push --watch                 # foreground, Ctrl-C 
 agentsview replica clickhouse service install              # launchd / systemd --user
 ```
 
-`--all --watch` is rejected. `clickhouse serve` and `clickhouse service` always
-use the effective default target. Non-loopback URLs require verified TLS unless
-`allow_insecure = true`.
+Use `agentsview replica clickhouse push --all --watch` or
+`agentsview replica clickhouse service install --all` to watch every target.
+Each target retries independently. Run
+`agentsview replica clickhouse status --all` to see each result. By default, the
+service and `clickhouse serve` use the effective default target. Non-loopback
+URLs require verified TLS unless `allow_insecure = true`.
 
 See [ClickHouse docs](https://agentsview.io/docs/clickhouse-sync/) for setup and
 configuration.

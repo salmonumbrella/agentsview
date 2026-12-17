@@ -33,11 +33,11 @@ type archivePushWatch struct {
 	label              string
 	debounce, interval time.Duration
 	full               bool
-	push               func(ctx context.Context, reason pushReason, full bool, batch *syncpkg.WatchBatch) error
+	targets            []*pushTarget
 	startNotifications func(context.Context, func()) (stop, open func())
 	wake               <-chan struct{}
 	startupSync        func(context.Context, *syncpkg.Engine, bool) (bool, error)
-	startRemotes       func(context.Context, *pushLoop)
+	startRemotes       func(context.Context, func())
 }
 
 func (w archivePushWatch) run(ctx context.Context) error {
@@ -47,45 +47,42 @@ func (w archivePushWatch) run(ctx context.Context) error {
 		retry:    w.debounce,
 		maxRetry: w.interval,
 		requests: make(chan struct{}, 1),
+		targets:  w.targets,
 	}
-	lane.fullPending.Store(w.full)
-	loop, stopLoop := newArchivePushLoop(
-		w.hooks, w.label, w.debounce, w.interval,
-		func(c context.Context, r pushReason, batch *syncpkg.WatchBatch) error {
-			return lane.push(c, r, batch, w.push)
-		},
-	)
-	defer stopLoop()
-	lane.loop = loop
+	if len(w.targets) > 1 {
+		lane.pushSlot = make(chan struct{}, 1)
+	}
+	for _, target := range w.targets {
+		target.fullPending.Store(w.full)
+		loop, stopLoop := newArchivePushLoop(
+			w.hooks, target.label, w.debounce, w.interval,
+			func(c context.Context, r pushReason, _ *syncpkg.WatchBatch) error {
+				return lane.push(c, r, target)
+			},
+		)
+		defer stopLoop()
+		target.loop = loop
+	}
 	if w.startRemotes != nil {
 		remoteCtx, cancelRemotes := context.WithCancel(ctx)
 		var workers stdsync.WaitGroup
 		lane.onReady = func() {
-			workers.Go(func() { w.startRemotes(remoteCtx, loop) })
+			workers.Go(func() { w.startRemotes(remoteCtx, lane.notifyDirty) })
 		}
 		defer func() { cancelRemotes(); workers.Wait() }()
 	}
 
-	callback := func(c context.Context, batch syncpkg.WatchBatch) error {
-		return notifyPushForWatchBatchWithConfig(c, loop, w.appCfg, batch)
-	}
-	options := syncpkg.WatcherOptions{OnCoverageDegraded: loop.NotifyCoverageDegraded}
-	unwatchedCoverage := fmt.Sprintf("relying on the %s floor for coverage", w.interval)
-	if w.engine != nil {
-		poller := newArchivePushUnwatchedPoller(ctx, w.hooks, w.engine)
-		defer poller.Stop()
-		callback = lane.watchCallback(w.appCfg)
-		options = archivePushWatchWatcherOptions(lane.notifyCoverageDegraded, poller)
-		unwatchedCoverage = fmt.Sprintf("polling every %s", unwatchedPollInterval)
-	}
 	var stopWatcher, openDispatch func()
 	var unwatchedDirs []string
 	var flushPending func(context.Context) error
 	if w.engine == nil {
-		stopWatcher, openDispatch = w.startNotifications(ctx, loop.NotifyArchiveChanged)
+		stopWatcher, openDispatch = w.startNotifications(ctx, lane.notifyArchiveChanged)
 	} else {
+		poller := newArchivePushUnwatchedPoller(ctx, w.hooks, w.engine)
+		defer poller.Stop()
+		options := archivePushWatchWatcherOptions(lane.notifyCoverageDegraded, poller)
 		stopWatcher, openDispatch, unwatchedDirs, flushPending = startArchivePushWatcher(
-			w.hooks, w.appCfg, w.engine, callback, options,
+			w.hooks, w.appCfg, w.engine, lane.watchCallback(w.appCfg), options,
 		)
 	}
 	stopWatcher = stdsync.OnceFunc(stopWatcher)
@@ -96,8 +93,8 @@ func (w archivePushWatch) run(ctx context.Context) error {
 	lane.openDispatch = stdsync.OnceFunc(openDispatch)
 	if len(unwatchedDirs) > 0 {
 		log.Printf(
-			"%s: %d root(s) not watched; %s",
-			w.label, len(unwatchedDirs), unwatchedCoverage,
+			"%s: %d root(s) not watched; polling every %s",
+			w.label, len(unwatchedDirs), unwatchedPollInterval,
 		)
 	}
 
@@ -148,12 +145,15 @@ func (w archivePushWatch) run(ctx context.Context) error {
 	}
 
 	if lane.canPush() {
-		// The startup push runs on this goroutine before the loop starts, so
-		// it skips the change debounce. A failed startup push stays queued
-		// and retries on the debounce.
-		loop.enqueueUnscoped(reasonStartup, nil, false)
-		loop.runNextTask(ctx, false)
-		if ctx.Err() != nil {
+		// Visit every destination in selection order before starting the
+		// loops. Only failed pushes stay queued for a debounced retry.
+		for _, target := range w.targets {
+			loop := target.loop
+			loop.enqueueUnscoped(reasonStartup, nil, false)
+			loop.runNextTask(ctx, false)
+			if ctx.Err() == nil {
+				continue
+			}
 			// Stopping during the first push skips the final push, which would
 			// repeat the push just interrupted. A local owner still archives
 			// the changes the watcher had not handed over.
@@ -167,7 +167,31 @@ func (w archivePushWatch) run(ctx context.Context) error {
 			return nil
 		}
 	}
-	loop.RunWithWake(ctx, wake)
+	if len(w.targets) == 1 {
+		w.targets[0].loop.RunWithWake(ctx, wake)
+		return nil
+	}
+	var workers stdsync.WaitGroup
+	if wake != nil {
+		// A daemon lifecycle wake requests a source sync for every target.
+		workers.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-wake:
+					if !ok {
+						return
+					}
+					lane.notifyDirty()
+				}
+			}
+		})
+	}
+	for _, target := range w.targets {
+		workers.Go(func() { target.loop.Run(ctx) })
+	}
+	workers.Wait()
 	return nil
 }
 
@@ -175,13 +199,18 @@ func (w archivePushWatch) run(ctx context.Context) error {
 // process owns the archive, writes it. Watcher batches sync on the watcher's
 // dispatch goroutine; the lane goroutine runs authoritative syncs on the floor
 // interval, on lifecycle wake, and after the watcher loses coverage. A sync
-// that writes the archive marks the push loop dirty.
+// that writes the archive marks every target dirty.
 type archiveSyncLane struct {
 	label string
 	// engine is nil when the daemon owns the archive.
 	engine         *syncpkg.Engine
 	archiveSources *archivesource.Manager
-	loop           *pushLoop
+	targets        []*pushTarget
+	// The slot serializes publication, including final flushes. Waiters can
+	// abandon the queue when their shutdown deadline expires.
+	pushSlot     chan struct{}
+	finalSync    bool
+	finalSyncErr error
 	// retry spaces syncs while no complete local sync has run, so a failed
 	// startup sync does not pause remote pushes for a whole floor interval.
 	// It doubles after each further failure, up to maxRetry: a retry can
@@ -207,6 +236,13 @@ type archiveSyncLane struct {
 	// missing locally, so it must never read an archive that a failed startup
 	// sync left incomplete.
 	ready atomic.Bool
+}
+
+type pushTarget struct {
+	label  string
+	loop   *pushLoop
+	health *replicaWatchHealth
+	push   func(context.Context, pushReason, bool, func(storage.PushProgress)) error
 	// fullPending asks the next push to resend every session. The first
 	// push that reaches the destination clears it, even if that push fails:
 	// each mirror records an unfinished full push and resumes it on the next
@@ -238,19 +274,34 @@ func (l *archiveSyncLane) canPush() bool {
 func (l *archiveSyncLane) push(
 	ctx context.Context,
 	reason pushReason,
-	batch *syncpkg.WatchBatch,
-	push func(context.Context, pushReason, bool, *syncpkg.WatchBatch) error,
+	target *pushTarget,
 ) error {
+	if l.pushSlot != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case l.pushSlot <- struct{}{}:
+			defer func() { <-l.pushSlot }()
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if !l.canPush() {
 		// Skipping instead of failing keeps the loop from retrying on its
 		// debounce. The sync that sets ready queues a push.
 		log.Printf("%s: push (%s) skipped: waiting for a local sync that "+
-			"finishes without errors", l.label, reason)
+			"finishes without errors", target.label, reason)
 		return nil
 	}
 	if l.engine != nil && reason == reasonShutdown {
-		if err := l.syncBeforeExit(ctx, " before the final push"); err != nil {
-			return err
+		// The watcher has stopped. All final pushes share this last sync.
+		if !l.finalSync {
+			l.finalSync = true
+			l.finalSyncErr = l.syncBeforeExit(ctx, " before the final push")
+		}
+		if l.finalSyncErr != nil {
+			return l.finalSyncErr
 		}
 	}
 	if l.engine != nil {
@@ -262,10 +313,13 @@ func (l *archiveSyncLane) push(
 			return fmt.Errorf("starting push: %w", err)
 		}
 	}
-	full := l.fullPending.Swap(false)
-	if err := push(ctx, reason, full, batch); err != nil {
+	full := target.fullPending.Swap(false)
+	target.health.start()
+	err := target.attempt(ctx, reason, full, l.pushSlot != nil)
+	target.health.finish(err)
+	if err != nil {
 		if _, notStarted := errors.AsType[storage.PushNotStartedError](err); full && notStarted {
-			l.fullPending.Store(true)
+			target.fullPending.Store(true)
 		}
 		return err
 	}
@@ -273,6 +327,49 @@ func (l *archiveSyncLane) push(
 		l.markReady()
 	}
 	return nil
+}
+
+// A stalled destination must yield the shared slot. Give quiet phases such
+// as schema preparation a full default interval, and renew that budget as
+// the copy advances. Never detach a push that still owns the slot.
+func (t *pushTarget) attempt(ctx context.Context, reason pushReason, full, shared bool) error {
+	if !shared {
+		return t.push(ctx, reason, full, t.health.progress)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := fmt.Errorf("no push progress for %s", defaultWatchInterval)
+	timer := time.AfterFunc(defaultWatchInterval, func() { cancel(stalled) })
+	defer timer.Stop()
+	var last storage.PushProgress
+	err := t.push(ctx, reason, full, func(p storage.PushProgress) {
+		switch p.Phase {
+		case storage.PushPhaseWaiting, storage.PushPhaseWaitingForSync, storage.PushPhaseRebuilt:
+			return
+		}
+		if p != last {
+			last = p
+			timer.Reset(defaultWatchInterval)
+		}
+		t.health.progress(p)
+	})
+	if err != nil && context.Cause(ctx) == stalled {
+		// Preserve PushNotStartedError so a pending full push survives.
+		return fmt.Errorf("%v: %w", stalled, err)
+	}
+	return err
+}
+
+func (l *archiveSyncLane) notifyDirty() {
+	for _, target := range l.targets {
+		target.loop.NotifyDirty()
+	}
+}
+
+func (l *archiveSyncLane) notifyArchiveChanged() {
+	for _, target := range l.targets {
+		target.loop.NotifyArchiveChanged()
+	}
 }
 
 // requestSync asks the lane for an authoritative sync. Requests coalesce.
@@ -287,7 +384,12 @@ func (l *archiveSyncLane) requestSync() {
 // and logs the loss; the unwatched-root poller takes over the roots.
 func (l *archiveSyncLane) notifyCoverageDegraded(roots []string) error {
 	l.requestSync()
-	return l.loop.NotifyCoverageDegraded(roots)
+	for _, t := range l.targets {
+		if err := t.loop.NotifyCoverageDegraded(roots); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *archiveSyncLane) watchCallback(cfg config.Config) syncpkg.WatchCallback {
@@ -299,7 +401,7 @@ func (l *archiveSyncLane) watchCallback(cfg config.Config) syncpkg.WatchCallback
 			return probeWatchRecoveryScope(cfg)
 		})
 		// A failed batch can still have written some sessions.
-		l.loop.NotifyDirty()
+		l.notifyDirty()
 		return err
 	}
 }
@@ -315,7 +417,7 @@ func (l *archiveSyncLane) run(
 			l.syncAll(ctx)
 		} else if l.syncStartup(ctx) {
 			// Queue the push that startup skipped.
-			l.loop.NotifyDirty()
+			l.notifyDirty()
 		}
 	}
 }
@@ -387,7 +489,9 @@ func (l *archiveSyncLane) syncStartup(ctx context.Context) bool {
 	}
 	// Only a full push removes remote rows that a rebuild dropped locally.
 	if didResync || rebuilt {
-		l.fullPending.Store(true)
+		for _, t := range l.targets {
+			t.fullPending.Store(true)
+		}
 	}
 	return l.markReady()
 }
@@ -423,9 +527,9 @@ func (l *archiveSyncLane) syncAll(ctx context.Context) {
 		log.Printf("%s: local sync failed to process some sessions. "+
 			"The next local sync will try again.", l.label)
 	}
-	// A sync that wrote nothing leaves the push loop alone.
+	// A sync that wrote nothing leaves the push loops alone.
 	if stats.ChangedArchive() {
-		l.loop.NotifyDirty()
+		l.notifyDirty()
 	}
 }
 

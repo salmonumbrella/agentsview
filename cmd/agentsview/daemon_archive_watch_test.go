@@ -162,9 +162,9 @@ func testDaemonArchivePublication(t *testing.T, lifecycle bool) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- backend.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{Target: storage.ReplicaTarget{
+		done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{target: storage.ConfiguredReplica{Target: storage.ReplicaTarget{
 			URL: "postgres://127.0.0.1/test?sslmode=disable", MachineName: "receiver",
-		}}, ReplicaPushConfig{LifecycleWake: wake}, nil, nil, time.Hour, time.Hour)
+		}}}}, ReplicaPushConfig{LifecycleWake: wake}, time.Hour, time.Hour)
 	}()
 	t.Cleanup(func() {
 		unblock()
@@ -265,7 +265,7 @@ func TestDaemonPushWatchFollowsArchiveWithoutClientSourceRoots(t *testing.T) {
 				if backendName == "clickhouse" {
 					replica = clickhouse.Backend{}
 				}
-				done <- backend.ReplicaPushWatch(ctx, replica, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil, time.Hour, time.Hour)
+				done <- backend.ReplicaPushWatch(ctx, replica, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour)
 			}()
 
 			startup := receiveArchiveTest(t, h.attempts)

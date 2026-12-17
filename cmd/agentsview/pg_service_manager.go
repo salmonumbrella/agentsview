@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -250,15 +251,37 @@ func isSinglePathName(name string) bool {
 }
 
 func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
+	if slices.Contains(kind.Args, "--all") {
+		names := appCfg.PGTargetNames
+		if kind.Name == "clickhouse" {
+			names = appCfg.ClickHouseTargetNames
+		}
+		targets, _, err := names()
+		if err != nil {
+			return err
+		}
+		if len(targets) > 0 {
+			for _, name := range targets {
+				if err := validateServiceTargetURL(appCfg, kind, name); err != nil {
+					return fmt.Errorf("target %q: %w", name, err)
+				}
+			}
+			return nil
+		}
+	}
+	return validateServiceTargetURL(appCfg, kind, "")
+}
+
+func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name string) error {
 	if kind.Name == "clickhouse" {
-		raw, err := appCfg.RawClickHouseTarget("")
+		raw, err := appCfg.RawClickHouseTarget(name)
 		if err != nil {
 			return err
 		}
 		if err := rejectEnvDependentServiceClickHouseURL(raw.URL); err != nil {
 			return err
 		}
-		chCfg, err := appCfg.ResolveClickHouse()
+		chCfg, err := appCfg.ResolveClickHouseTarget(name)
 		if err != nil {
 			return err
 		}
@@ -267,14 +290,14 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 		}
 		return nil
 	}
-	rawPG, err := appCfg.RawPGTarget("")
+	rawPG, err := appCfg.RawPGTarget(name)
 	if err != nil {
 		return err
 	}
 	if err := rejectEnvDependentServicePGURL(rawPG.URL); err != nil {
 		return err
 	}
-	pgCfg, err := appCfg.ResolvePG()
+	pgCfg, err := appCfg.ResolvePGTarget(name)
 	if err != nil {
 		return err
 	}

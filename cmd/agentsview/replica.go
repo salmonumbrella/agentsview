@@ -37,10 +37,8 @@ type ReplicaPushConfig struct {
 	// Embed builds pending embeddings in this process before each push
 	// (pg push --embed). It requires the local archive writer.
 	Embed bool
-	// Health records each watch push's outcome for `<backend> status
-	// --max-stale`. It is set internally for the watcher holding the watch
-	// lock; it has no CLI flag.
-	Health *replicaWatchHealth
+	// onProgress reports delegated watch pushes to the selected target.
+	onProgress func(storage.PushProgress)
 	// OnPushSuccess refreshes serve-side capabilities after a watch push. It
 	// is set only by the combined PG serve/watch owner.
 	OnPushSuccess func(context.Context)
@@ -191,6 +189,17 @@ func validateReplicaPushVectors(appCfg config.Config, cfg ReplicaPushConfig, pus
 	return nil
 }
 
+func validatePGPushOwnership(appCfg config.Config, name string) error {
+	pg, err := appCfg.ResolvePGTarget(name)
+	if err != nil {
+		return err
+	}
+	if pg.RawTenant != "" || pg.RawDerivation {
+		return errors.New("pg push cannot mutate a hosted-owned projection")
+	}
+	return nil
+}
+
 func runReplicaPushTarget(
 	ctx context.Context,
 	backend storage.Replica,
@@ -200,12 +209,8 @@ func runReplicaPushTarget(
 	ref storage.ReplicaTargetRef,
 ) error {
 	if backend.Name() == "pg" {
-		pg, err := appCfg.ResolvePGTarget(ref.Name)
-		if err != nil {
+		if err := validatePGPushOwnership(appCfg, ref.Name); err != nil {
 			return err
-		}
-		if pg.RawTenant != "" || pg.RawDerivation {
-			return errors.New("pg push cannot mutate a hosted-owned projection")
 		}
 	}
 	target, err := backend.ResolveTarget(appCfg, ref)
@@ -514,11 +519,7 @@ func runReplicaStatusTarget(
 	}
 
 	now := time.Now()
-	path := replicaWatchHealthPath(appCfg.DataDir, backend.Name())
-	rec, recErr := loadReplicaWatchRecord(path)
-	if recErr == nil && !rec.matches(target) {
-		recErr = fmt.Errorf("%s was written for another target or destination", path)
-	}
+	rec, recErr := loadTargetWatchRecord(appCfg.DataDir, backend.Name(), target)
 	var watchRows []storage.StatusRow
 	if recErr == nil {
 		watchRows = replicaWatchRows(rec, now)
@@ -549,6 +550,9 @@ func runReplicaStatusTarget(
 		ctx, database, target, projects, excludeProjects,
 	)
 	if err != nil {
+		if len(watchRows) > 0 {
+			writeReplicaStatus(os.Stdout, storage.ReplicaStatus{Rows: watchRows})
+		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf(
 				"%s did not answer the status query within %s: %w",

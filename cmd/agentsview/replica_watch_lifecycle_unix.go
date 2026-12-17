@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -18,10 +20,18 @@ import (
 const replicaWatchLifecycleTarget = "target"
 
 func installReplicaWatchLifecycle(
-	dataDir, backend, target string,
+	dataDir, backend, target string, targets []string,
 ) (<-chan struct{}, func(), error) {
 	store := daemon.RuntimeStore{
 		Dir: dataDir, Prefix: backend + "-watch",
+	}
+	metadata := map[string]string{replicaWatchLifecycleTarget: target}
+	if len(targets) > 0 {
+		data, err := json.Marshal(targets)
+		if err != nil {
+			return nil, nil, err
+		}
+		metadata["targets"] = string(data)
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
@@ -48,9 +58,7 @@ func installReplicaWatchLifecycle(
 			Network: "signal", Address: strconv.Itoa(os.Getpid()),
 		},
 	)
-	record.Metadata = map[string]string{
-		replicaWatchLifecycleTarget: target,
-	}
+	record.Metadata = metadata
 	path, err := store.Write(record)
 	if err != nil {
 		signal.Stop(signals)
@@ -84,9 +92,14 @@ func notifyReplicaWatchLifecycle(
 	}
 	service := "agentsview-" + backend + "-watch"
 	for _, record := range records {
-		if record.Service != service ||
-			record.Metadata[replicaWatchLifecycleTarget] != target {
+		if record.Service != service {
 			continue
+		}
+		if record.Metadata[replicaWatchLifecycleTarget] != target {
+			var targets []string
+			if json.Unmarshal([]byte(record.Metadata["targets"]), &targets) != nil || !slices.Contains(targets, target) {
+				continue
+			}
 		}
 		if daemon.CompareRuntimeProcessIdentity(record) != daemon.ProcessIdentityMatch {
 			continue

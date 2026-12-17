@@ -54,16 +54,17 @@ func newServiceCommands(kind serviceKind) *cobra.Command {
 }
 
 func newServiceInstallCommand(kind serviceKind) *cobra.Command {
-	var noStartDaemon bool
+	var noStartDaemon, all bool
 	cmd := &cobra.Command{
 		Use:          "install",
 		Short:        "Install and start the auto-push service",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		Run: func(cmd *cobra.Command, args []string) {
-			runServiceInstall(cmd.Context(), kind, noStartDaemon)
+			runServiceInstall(cmd.Context(), kind, noStartDaemon, all)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "Watch every configured "+kind.Product+" target")
 	cmd.Flags().BoolVar(&noStartDaemon, "no-start-daemon", false, "Require a running writable daemon; the service manager retries if unavailable")
 	return cmd
 }
@@ -148,7 +149,15 @@ func withNoStartDaemon(kind serviceKind) serviceKind {
 	return kind
 }
 
-func runServiceInstall(ctx context.Context, kind serviceKind, noStartDaemon bool) {
+func withAll(kind serviceKind) serviceKind {
+	kind.Args = append(kind.Args, "--all")
+	return kind
+}
+
+func runServiceInstall(ctx context.Context, kind serviceKind, noStartDaemon, all bool) {
+	if all {
+		kind = withAll(kind)
+	}
 	appCfg := loadServiceConfig(kind)
 	if noStartDaemon {
 		kind = withNoStartDaemon(kind)

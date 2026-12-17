@@ -1862,6 +1862,10 @@ Install and manage the PostgreSQL auto-push service, which runs
 or `systemd --user` on Linux. For setup notes, see
 [PostgreSQL Sync — `agentsview replica pg service`](/docs/pg-sync/#agentsview-pg-service).
 
+Use `agentsview replica pg service install --all` to run `pg push --all --watch`.
+Each target needs a literal URL in the config file and retries independently.
+Use `pg status --all` to check each result.
+
 If you run your own collector, install with `service install --no-start-daemon`.
 The push service then exits when no writable daemon is running, and the service
 manager restarts it until the collector responds. Reinstalling restarts the
@@ -1957,8 +1961,10 @@ agentsview replica clickhouse service install
 `clickhouse push` accepts the same `--full` / `--no-vectors` / `--projects` /
 `--exclude-projects` / `--all-projects` / `--all` / `--watch` / `--debounce` /
 `--interval` flags as `pg push` and includes a semantic-search vector phase.
-The only `pg push` flag `clickhouse push` lacks is `--embed`, and
-`--all --watch` is rejected.
+The only `pg push` flag `clickhouse push` lacks is `--embed`. Use
+`clickhouse push --all --watch` or `clickhouse service install --all` to keep
+every target current. Each retries independently. Check the results with
+`clickhouse status --all`.
 
 `clickhouse serve` accepts the same serve flags as `pg serve`.
 `clickhouse service` installs `clickhouse push --watch` as a launchd or systemd

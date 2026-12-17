@@ -258,7 +258,7 @@ the command stays in the foreground and keeps pushing until you stop it.
 
 If you omit the target name, `pg push` uses the effective default target. Pass
 one named target explicitly to push only to that destination, or pass `--all` to
-push to every configured target in sequence. `--all --watch` is rejected.
+push to every configured target in sequence. Add `--watch` to keep them current.
 
 **What happens on push:**
 
@@ -335,6 +335,7 @@ Start the watcher in the foreground with `agentsview replica pg push --watch`:
 
 ```bash
 agentsview replica pg push --watch
+agentsview replica pg push --all --watch
 agentsview replica pg push --watch --debounce 1m
 agentsview replica pg push --watch --interval 5m
 ```
@@ -358,10 +359,16 @@ Do not run another archive-writing sync beside the owning watcher.
 When a daemon owns the archive, its own host loop collects on the configured
 interval; the first push can precede that collection by one interval.
 
+With `--all --watch`, one watcher visits each due target in turn at startup,
+after changes and on the periodic pass. Each target keeps its own project
+filters, watermark and retry delay. A failed push leaves the other targets
+on their usual schedules. When several targets share the watcher, a push with
+no progress for 15 minutes is canceled so the next target can run.
+Remote host collection runs once per scheduled host, regardless of target count.
+
 Operational details:
 
-- Only one watcher can run per AgentsView data directory; a runtime lock
-  prevents competing pushes from racing watermarks.
+- A lock allows one PostgreSQL watcher per AgentsView data directory.
 - PostgreSQL connections reset after errors, so a transiently unavailable
   database does not crash the watcher. After a failed push, the watcher waits
   before it tries again. The first wait is the debounce window, and each
@@ -372,10 +379,8 @@ Operational details:
 - On shutdown (`Ctrl+C`, `SIGTERM`), the watcher attempts one bounded final
   flush.
 - Logs go to `pg-watch.log` under the AgentsView data directory.
-- The watcher uses the selected PostgreSQL target, or the `default_pg` target
-  when you omit a name, along with the same machine name, project filters,
-  classifier settings, and `result_content_blocked_categories` behavior as
-  one-shot `pg push`.
+- Each destination uses the same machine name, project filters, classifier
+  settings and `result_content_blocked_categories` behavior as one-shot `pg push`.
 - The watcher publishes an identity-bound local lifecycle record. Native memory
   hooks can wake that exact owner with
   `agentsview memory session-start --mode hosted-contributor`; the wake enters
@@ -542,9 +547,12 @@ with `pg push`.
 
 If you use a `pg push --watch` watcher on this machine, status also shows its
 last success and any failure streak, and `--max-stale` alerts on a stalled
-watcher. Both work as described for
-[`clickhouse status`](/docs/clickhouse-sync/#agentsview-clickhouse-status); the
-record is `pg-watch-health.json`.
+watcher. Run `agentsview replica pg status --all` to check all targets.
+Even if the remote query fails, status shows the local watcher record for
+that destination when available. The unnamed target uses `pg-watch-health.json`.
+Named targets use `pg-watch-health-<SHA-256 of target name>.json`. See
+[`clickhouse status`](/docs/clickhouse-sync/#agentsview-clickhouse-status)
+for how `--max-stale` works.
 
 Output:
 
@@ -585,7 +593,12 @@ Supported service managers:
 | macOS    | launchd LaunchAgent   |
 | Linux    | `systemd --user` unit |
 
-The generated unit runs `agentsview replica pg push --watch`. It pins
+To watch every configured target, run
+`agentsview replica pg service install --all`. This adds `--all` to the
+watch command and requires a literal URL for every target. Reinstall without
+`--all` to return to the default target.
+
+By default, the unit runs `agentsview replica pg push --watch`. It pins
 `AGENTSVIEW_DATA_DIR` to the data directory used at install time and writes logs
 to `~/.agentsview/pg-watch.log` unless you changed the data directory. On
 Homebrew installations, `install` records the stable Homebrew symlink path
@@ -844,10 +857,8 @@ exclude_projects = ["scratch"]
 `agentsview replica pg push` and `agentsview replica pg status` use the
 effective default target when you omit a target name, accept one target name
 explicitly, and also support `--all` for sequential multi-target runs.
-`agentsview replica pg push --watch` follows the effective default target unless
-you pass one named target explicitly. `agentsview replica pg serve` and
-`agentsview replica pg service` stay on the effective default target in this
-release, and `--all --watch` is rejected.
+`pg push --watch` accepts the same selection. `pg serve` uses the default
+target. The service watches that target unless installed with `--all`.
 
 !!! warning
 

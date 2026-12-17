@@ -83,7 +83,7 @@ func TestLocalPushWatchIngestsWhileRemotePushBlocks(t *testing.T) {
 				ctx context.Context, b *localArchiveWriteBackend, remote *blockedRemotePush,
 			) error {
 				b.watchHooks = &archivePushWatchHooks{
-					newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+					newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 						return &replicaPusher{
 							label: "clickhouse watch", displayName: "ClickHouse",
 							session: archivepush.ReplicaSession{
@@ -96,8 +96,7 @@ func TestLocalPushWatchIngestsWhileRemotePushBlocks(t *testing.T) {
 					},
 				}
 				return b.ReplicaPushWatch(
-					ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{},
-					nil, nil, time.Hour, time.Hour,
+					ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour,
 				)
 			},
 		},
@@ -373,10 +372,10 @@ func TestArchiveSyncLaneQueuesPushOnlyAfterArchiveChanges(t *testing.T) {
 		loop, ticker := newPushLoopWithLabel("test watch", time.Hour, time.Hour,
 			func(context.Context, pushReason, *syncpkg.WatchBatch) error { return nil })
 		t.Cleanup(ticker.Stop)
-		lane.loop = loop
+		lane.targets = []*pushTarget{{loop: loop}}
 	}
 	queued := func() bool {
-		pending, _ := pushLoopPendingState(lane.loop)
+		pending, _ := pushLoopPendingState(lane.targets[0].loop)
 		return pending
 	}
 	ctx := t.Context()
@@ -430,13 +429,13 @@ func TestArchiveSyncLaneSyncsBeforeFinalPush(t *testing.T) {
 	))
 
 	var archived int
-	require.NoError(t, lane.push(t.Context(), reasonShutdown, nil, func(
-		ctx context.Context, _ pushReason, _ bool, _ *syncpkg.WatchBatch,
+	require.NoError(t, lane.push(t.Context(), reasonShutdown, &pushTarget{push: func(
+		ctx context.Context, _ pushReason, _ bool, _ func(storage.PushProgress),
 	) error {
 		var err error
 		archived, err = database.CountSessionsForMirrorScope(ctx, nil, nil)
 		return err
-	}))
+	}}))
 	assert.Equal(t, 1, archived, "the final push must see the pending session")
 }
 
@@ -473,7 +472,7 @@ func TestLocalPushWatchSyncsWhenStoppedDuringStartupPush(t *testing.T) {
 		<-pctx.Done()
 		return pctx.Err()
 	}}
-	hooks.newReplicaPusher = func(*syncpkg.Engine) *replicaPusher {
+	hooks.newReplicaPusher = func(*syncpkg.Engine, watchTarget) *replicaPusher {
 		return &replicaPusher{
 			session: archivepush.ReplicaSession{
 				Connect: func(context.Context) (storage.Pusher, error) {
@@ -486,8 +485,7 @@ func TestLocalPushWatchSyncsWhenStoppedDuringStartupPush(t *testing.T) {
 	backend.watchHooks = hooks
 
 	require.NoError(t, backend.ReplicaPushWatch(
-		ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{},
-		nil, nil, time.Hour, time.Hour,
+		ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour,
 	))
 	archived, err := backend.database.CountSessionsForMirrorScope(t.Context(), nil, nil)
 	require.NoError(t, err)
@@ -523,12 +521,12 @@ func TestArchiveSyncLaneSettlesBeforePush(t *testing.T) {
 	var pushed atomic.Bool
 	pushDone := make(chan error, 1)
 	go func() {
-		pushDone <- lane.push(t.Context(), reasonChange, nil, func(
-			context.Context, pushReason, bool, *syncpkg.WatchBatch,
+		pushDone <- lane.push(t.Context(), reasonChange, &pushTarget{push: func(
+			context.Context, pushReason, bool, func(storage.PushProgress),
 		) error {
 			pushed.Store(true)
 			return nil
-		})
+		}})
 	}()
 	require.Eventually(t, func() bool {
 		return pushed.Load() || testutil.GoroutineBlockedOnMutexIn("(*Engine).SettleForPush")
@@ -546,16 +544,18 @@ func TestArchiveSyncLaneSettlesBeforePush(t *testing.T) {
 // it started resumes on its own, so asking for full again would restart it.
 func TestArchiveSyncLaneKeepsFullUntilAPushReachesTheDestination(t *testing.T) {
 	lane := &archiveSyncLane{label: "test watch", openDispatch: func() {}}
-	lane.fullPending.Store(true)
+	target := &pushTarget{}
+	target.fullPending.Store(true)
 	var fullArgs []bool
 	push := func(results ...error) {
 		for _, result := range results {
-			err := lane.push(t.Context(), reasonChange, nil, func(
-				_ context.Context, _ pushReason, full bool, _ *syncpkg.WatchBatch,
+			target.push = func(
+				_ context.Context, _ pushReason, full bool, _ func(storage.PushProgress),
 			) error {
 				fullArgs = append(fullArgs, full)
 				return result
-			})
+			}
+			err := lane.push(t.Context(), reasonChange, target)
 			require.ErrorIs(t, err, result)
 		}
 	}
@@ -602,7 +602,7 @@ func TestLocalPushWatchStopsWatcherBeforeFinalPush(t *testing.T) {
 			engines <- engine
 			return false, nil
 		},
-		newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+		newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 			return &replicaPusher{
 				session: archivepush.ReplicaSession{
 					Connect: func(context.Context) (storage.Pusher, error) {
@@ -632,8 +632,7 @@ func TestLocalPushWatchStopsWatcherBeforeFinalPush(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- backend.ReplicaPushWatch(
-			ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{},
-			nil, nil, time.Hour, time.Hour,
+			ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour,
 		)
 	}()
 	engine := <-engines

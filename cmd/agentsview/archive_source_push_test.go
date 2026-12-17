@@ -262,7 +262,7 @@ func TestArchiveSourceDirectPushWatchStartup(t *testing.T) {
 			hooks := newPushWatchOwnerHarness().hooks()
 			hooks.startupSync = nil
 			hooks.startWatcher = nil
-			hooks.newReplicaPusher = func(*syncpkg.Engine) *replicaPusher {
+			hooks.newReplicaPusher = func(*syncpkg.Engine, watchTarget) *replicaPusher {
 				return &replicaPusher{session: archivepush.ReplicaSession{
 					Connect: func(context.Context) (storage.Pusher, error) { return probe, nil },
 				}}
@@ -271,7 +271,7 @@ func TestArchiveSourceDirectPushWatchStartup(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() {
-				done <- backend.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{Full: full}, nil, nil, time.Hour, time.Hour)
+				done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{Full: full}, time.Hour, time.Hour)
 			}()
 			t.Cleanup(func() {
 				cancel()
@@ -296,7 +296,7 @@ func TestArchiveSourcePushWatchPeriodicSyncRetriesAttachments(t *testing.T) {
 	t.Cleanup(manager.Close)
 	loop, stop := newArchivePushLoop(nil, "test watch", time.Hour, time.Hour, nil)
 	t.Cleanup(stop)
-	lane := archiveSyncLane{label: "test watch", engine: engine, archiveSources: manager, loop: loop}
+	lane := archiveSyncLane{label: "test watch", engine: engine, archiveSources: manager, targets: []*pushTarget{{loop: loop}}}
 
 	// An attachment unavailable on one periodic pass must be retried by the
 	// next pass, even though no local session has changed.
@@ -340,14 +340,14 @@ func TestArchiveSourcePushWatchStartupAllowsOfflineHistory(t *testing.T) {
 	}
 	require.True(t, lane.syncStartup(t.Context()), "offline history must not pause pushes from a current archive")
 	called := false
-	require.NoError(t, lane.push(t.Context(), reasonStartup, nil, func(ctx context.Context, _ pushReason, _ bool, _ *syncpkg.WatchBatch) error {
+	require.NoError(t, lane.push(t.Context(), reasonStartup, &pushTarget{push: func(ctx context.Context, _ pushReason, _ bool, _ func(storage.PushProgress)) error {
 		called = true
 		messages, err := backend.database.GetAllMessages(ctx, attachedPushSession)
 		require.NoError(t, err)
 		require.Len(t, messages, 1)
 		assert.Equal(t, "archived message", messages[0].Content)
 		return nil
-	}))
+	}}))
 	assert.True(t, called)
 }
 
@@ -378,7 +378,7 @@ func TestArchiveSourcePushWatchPublishesWritesBeforeLinkFailure(t *testing.T) {
 	t.Cleanup(manager.Close)
 	loop, stop := newArchivePushLoop(nil, "test watch", time.Hour, time.Hour, nil)
 	t.Cleanup(stop)
-	lane := archiveSyncLane{label: "test watch", engine: engine, archiveSources: manager, loop: loop}
+	lane := archiveSyncLane{label: "test watch", engine: engine, archiveSources: manager, targets: []*pushTarget{{loop: loop}}}
 	lane.syncAll(t.Context())
 	messages, err := backend.database.GetAllMessages(t.Context(), attachedPushSession)
 	require.NoError(t, err)

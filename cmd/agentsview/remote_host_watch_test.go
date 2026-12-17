@@ -50,23 +50,30 @@ func TestReplicaWatchCollectsScheduledHostsBeforePush(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	pushed := make(chan bool, 1)
+	pushed := make(chan bool, 2)
 	backend := &localArchiveWriteBackend{appCfg: cfg, database: database, watchHooks: &archivePushWatchHooks{
 		startWatcher: func(config.Config, *syncpkg.Engine, syncpkg.WatchCallback, syncpkg.WatcherOptions) (func(), func(), []string) {
 			return func() {}, func() {}, nil
 		},
-		newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+		newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 			return &replicaPusher{session: archivepush.ReplicaSession{Connect: func(context.Context) (storage.Pusher, error) {
 				return collectionTestPusher{push: func(ctx context.Context) {
 					session, err := database.GetSession(ctx, "scheduled~fixture")
 					pushed <- err == nil && session != nil
-					cancel()
+					if len(pushed) == 2 {
+						cancel()
+					}
 				}}, nil
 			}}}
 		},
 	}}
-	require.NoError(t, backend.ReplicaPushWatch(ctx, pgReplica{}, embedTarget(), ReplicaPushConfig{}, nil, nil, time.Millisecond, time.Hour))
+	targets := []watchTarget{{target: embedTarget()}, {target: embedTarget()}}
+	targets[0].target.Name = "team"
+	targets[1].target.Name = "personal"
+	require.NoError(t, backend.ReplicaPushWatch(ctx, pgReplica{}, targets, ReplicaPushConfig{AllTargets: true}, time.Minute, time.Hour))
+	require.Len(t, pushed, 2)
 	assert.True(t, <-pushed, "first push must see the collected session")
+	assert.True(t, <-pushed, "second push must see the same collected session")
 	assert.Equal(t, "scheduled", <-calls)
 	assert.Empty(t, calls, "manual host must not be fetched")
 }
@@ -128,7 +135,7 @@ func TestReplicaWatchJoinsRemoteWorkerOnShutdown(t *testing.T) {
 			startWatcher: func(config.Config, *syncpkg.Engine, syncpkg.WatchCallback, syncpkg.WatcherOptions) (func(), func(), []string) {
 				return func() {}, func() {}, nil
 			},
-			newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+			newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 				return &replicaPusher{session: archivepush.ReplicaSession{Connect: func(context.Context) (storage.Pusher, error) {
 					return collectionTestPusher{push: func(context.Context) {}}, nil
 				}}}
@@ -136,7 +143,7 @@ func TestReplicaWatchJoinsRemoteWorkerOnShutdown(t *testing.T) {
 		}}
 		done := make(chan error, 1)
 		go func() {
-			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, embedTarget(), ReplicaPushConfig{}, nil, nil, time.Millisecond, time.Hour)
+			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{target: embedTarget()}}, ReplicaPushConfig{}, time.Millisecond, time.Hour)
 		}()
 		<-started
 		cancel()

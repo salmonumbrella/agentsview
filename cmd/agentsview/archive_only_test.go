@@ -21,7 +21,6 @@ import (
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/rawcheckpoint"
-	"go.kenn.io/agentsview/internal/storage"
 	syncpkg "go.kenn.io/agentsview/internal/sync"
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
@@ -264,7 +263,7 @@ func TestArchiveOnlyRefusesDaemonPushWatch(t *testing.T) {
 		run  func(context.Context, daemonArchiveWriteBackend) error
 	}{
 		{name: "replica", run: func(ctx context.Context, b daemonArchiveWriteBackend) error {
-			return b.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil, time.Hour, time.Hour)
+			return b.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour)
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

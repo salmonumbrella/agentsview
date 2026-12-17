@@ -186,12 +186,10 @@ func TestArchiveWriteBackendPGPushWatchReResolvesDaemon(t *testing.T) {
 	)
 	err := backend.ReplicaPushWatch(
 		ctx, pgReplica{},
-		storage.ConfiguredReplica{Target: storage.ReplicaTarget{
+		[]watchTarget{{target: storage.ConfiguredReplica{Target: storage.ReplicaTarget{
 			URL: "postgres://user:pass@host/db",
-		}},
+		}}}},
 		ReplicaPushConfig{},
-		nil,
-		nil,
 		time.Millisecond,
 		time.Millisecond,
 	)
@@ -239,12 +237,10 @@ func TestArchiveWriteBackendPGPushWatchRetriesStartupOnResolvedDaemon(t *testing
 	)
 	err := backend.ReplicaPushWatch(
 		ctx, pgReplica{},
-		storage.ConfiguredReplica{Target: storage.ReplicaTarget{
+		[]watchTarget{{target: storage.ConfiguredReplica{Target: storage.ReplicaTarget{
 			URL: "postgres://user:pass@host/db",
-		}},
+		}}}},
 		ReplicaPushConfig{},
-		nil,
-		nil,
 		time.Millisecond,
 		time.Hour,
 	)
@@ -308,12 +304,10 @@ func TestArchiveWriteBackendPGPushWatchRetriesStartupRequiringDaemon(t *testing.
 	}
 	err := backend.ReplicaPushWatch(
 		ctx, pgReplica{},
-		storage.ConfiguredReplica{Target: storage.ReplicaTarget{
+		[]watchTarget{{target: storage.ConfiguredReplica{Target: storage.ReplicaTarget{
 			URL: "postgres://user:pass@host/db",
-		}},
+		}}}},
 		ReplicaPushConfig{},
-		nil,
-		nil,
 		time.Millisecond,
 		time.Hour,
 	)
@@ -701,7 +695,7 @@ func TestPgPusher_LogsSkippedConflicts(t *testing.T) {
 
 func TestResolveWatchTargets_ErrorsOnEmptyURL(t *testing.T) {
 	appCfg := config.Config{} // no PG URL
-	_, _, _, err := resolveWatchTarget(
+	_, err := resolveWatchTargets(
 		pgReplica{}, appCfg, ReplicaPushConfig{}, "",
 	)
 	require.Error(t, err, "expected error when url not configured")
@@ -714,12 +708,13 @@ func TestResolveWatchTargets_ResolvesProjects(t *testing.T) {
 			MachineName: "box1",
 		},
 	}
-	target, inc, _, err := resolveWatchTarget(
+	targets, err := resolveWatchTargets(
 		pgReplica{}, appCfg, ReplicaPushConfig{ProjectsFlag: "a,b"}, "",
 	)
 	require.NoError(t, err)
-	assert.NotEmpty(t, target.Target.URL, "expected resolved URL")
-	assert.Equal(t, []string{"a", "b"}, inc)
+	require.Len(t, targets, 1)
+	assert.NotEmpty(t, targets[0].target.Target.URL, "expected resolved URL")
+	assert.Equal(t, []string{"a", "b"}, targets[0].projects)
 }
 
 func TestResolveWatchTargets_IgnoresBrokenUnselectedTarget(t *testing.T) {
@@ -738,12 +733,15 @@ func TestResolveWatchTargets_IgnoresBrokenUnselectedTarget(t *testing.T) {
 		},
 	}
 
-	target, _, _, err := resolveWatchTarget(
+	targets, err := resolveWatchTargets(
 		pgReplica{}, appCfg, ReplicaPushConfig{}, "archive",
 	)
 	require.NoError(t, err)
-	assert.Equal(t, "archive", target.Name)
-	assert.Equal(t, "postgres://archive", target.Target.URL)
+	require.Len(t, targets, 1)
+	assert.Equal(t, "archive", targets[0].target.Name)
+	assert.Equal(t, "postgres://archive", targets[0].target.Target.URL)
+	_, err = resolveWatchTargets(pgReplica{}, appCfg, ReplicaPushConfig{AllTargets: true}, "")
+	require.ErrorContains(t, err, "target work")
 }
 
 func TestResolvePGTargetSelections_DefaultAndAll(t *testing.T) {
@@ -837,15 +835,6 @@ func TestResolvePGTargetSelections_RejectsTargetWithAll(t *testing.T) {
 	)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot be combined with --all")
-}
-
-func TestNewPGPushCommandRejectsAllWatch(t *testing.T) {
-	cmd := newReplicaPushCommand(pgReplica{})
-	cmd.SetArgs([]string{"--all", "--watch"})
-
-	err := cmd.Execute()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--all cannot be combined with --watch")
 }
 
 // TestPGPusherFullVectorRepairNarrowsToDeferredSessions pins how a --full
@@ -953,7 +942,7 @@ func TestArchiveWriteBackendPGWatchBacksOffAndResets(t *testing.T) {
 				loopRef = loop
 				return loop, ticker.Stop
 			},
-			replicaPush: func(_ context.Context, reason pushReason, _ ReplicaPushConfig) (storage.PushResult, error) {
+			replicaPush: func(_ context.Context, _ watchTarget, reason pushReason, _ ReplicaPushConfig) (storage.PushResult, error) {
 				if reason == reasonShutdown {
 					return storage.PushResult{}, nil
 				}
@@ -972,10 +961,10 @@ func TestArchiveWriteBackendPGWatchBacksOffAndResets(t *testing.T) {
 		go func() {
 			done <- backend.ReplicaPushWatch(
 				ctx, pgReplica{},
-				storage.ConfiguredReplica{Target: storage.ReplicaTarget{
+				[]watchTarget{{target: storage.ConfiguredReplica{Target: storage.ReplicaTarget{
 					URL: "postgres://user:pass@host/db",
-				}},
-				ReplicaPushConfig{}, nil, nil,
+				}}}},
+				ReplicaPushConfig{},
 				10*time.Second, 35*time.Second,
 			)
 		}()
