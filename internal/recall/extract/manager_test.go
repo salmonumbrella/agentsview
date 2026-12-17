@@ -3870,7 +3870,7 @@ func TestManagerCitedEvidence(t *testing.T) {
 		{Role: "assistant", Content: "Verified.", SourceUUID: "d"},
 		{Role: "assistant", Content: "Other work.", SourceUUID: "e"},
 	}, nil)
-	parts := []string{`[3,0,2,3]`, `[1,2]`, `[9]`, `[]`, `null`, `[null]`, `["2"]`, `[2.5]`, `{}`}
+	parts := []string{`[3,0,2,3]`, `[1,2]`, `[9]`, `[]`, `null`, `[null]`, `["2"]`, `[2.5]`, `{}`, `[2,2,2,2,2]`}
 	var entries []string
 	for _, part := range parts {
 		entries = append(entries, `{"type":"fact","title":"work","body":"result","entities":[],"evidence_ordinals":`+part+"}")
@@ -3951,6 +3951,27 @@ func TestManagerSplitCitations(t *testing.T) {
 		assert.Equal(t, i, entry.Evidence[0].MessageStartOrdinal)
 		assert.Equal(t, 1, entry.Evidence[0].MessageEndOrdinal)
 	}
+}
+
+func TestManagerSplitCitationsUneven(t *testing.T) {
+	d := newTestArchive(t)
+	seedSession(t, d, "uneven", []db.Message{
+		{Role: "assistant", Content: "first short message"},
+		{Role: "assistant", Content: "second short message"},
+		{Role: "assistant", Content: "third short message"},
+		{Role: "assistant", Content: strings.Repeat("fourth large message ", 12)},
+	}, nil)
+	server, log := modelServer(t, func(text string, _ int) (int, string) {
+		if strings.Contains(text, "third short message") && strings.Contains(text, "fourth large message") {
+			return http.StatusRequestEntityTooLarge, ""
+		}
+		return http.StatusOK, completionBody(t, `{"entries":[]}`)
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.Segmenter = TurnsV1{MaxWindowChars: 600} })
+	result, err := m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	require.Zero(t, result.Failed)
+	assert.Len(t, log.all(), 3, "the three short messages and the large message each fit in one retry")
 }
 
 func TestManagerSplitCitationsFragmentOrdinal(t *testing.T) {

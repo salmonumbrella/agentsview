@@ -1244,8 +1244,8 @@ func (m *Manager) distillSplitBounded(
 	leftParts, rightParts := parts, parts
 	var leftText, rightText string
 	if len(parts) > 1 {
-		half := len(parts) / 2
-		leftParts, rightParts = parts[:half], parts[half:]
+		split := splitIndex(parts, len(text))
+		leftParts, rightParts = parts[:split], parts[split:]
 		cut := rightParts[0].offset - parts[0].offset
 		leftText, rightText = text[:cut-len(blockSeparator)], text[cut:]
 	} else {
@@ -1261,6 +1261,28 @@ func (m *Manager) distillSplitBounded(
 		return nil, err
 	}
 	return append(left, right...), nil
+}
+
+// splitIndex returns the index of the message boundary nearest the text
+// midpoint, preferring boundaries that leave both sides non-empty. Offsets
+// are relative to the original unit, so they are rebased on parts[0]. The
+// result is clamped to [1, len(parts)-1].
+func splitIndex(parts []messageStart, textLen int) int {
+	best, bestDist := -1, 0
+	for i := 1; i < len(parts); i++ {
+		cut := parts[i].offset - parts[0].offset
+		if cut-len(blockSeparator) <= 0 || cut >= textLen {
+			continue
+		}
+		dist := max(cut-textLen/2, textLen/2-cut)
+		if best < 0 || dist < bestDist {
+			best, bestDist = i, dist
+		}
+	}
+	if best < 0 {
+		best = len(parts) / 2
+	}
+	return min(max(best, 1), len(parts)-1)
 }
 
 func (m *Manager) extractedEntries(
