@@ -244,7 +244,7 @@ func TestReplicaWatchAllDaemonIndependentRetries(t *testing.T) {
 	})
 }
 
-func TestReplicaWatchAllSerializesAndBoundsStalls(t *testing.T) {
+func TestReplicaWatchAllSerializesPushes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -269,13 +269,9 @@ func TestReplicaWatchAllSerializesAndBoundsStalls(t *testing.T) {
 					<-ctx.Done()
 					return ctx.Err()
 				case name == "slow" && len(visits) == 1:
-					for i := 1; i <= 3; i++ {
-						time.Sleep(10 * time.Minute)
-						assert.NoError(t, ctx.Err())
-						progress(storage.PushProgress{SessionsDone: i})
-					}
-					<-ctx.Done()
-					return ctx.Err()
+					time.Sleep(10 * time.Minute)
+					progress(storage.PushProgress{SessionsDone: 1})
+					return nil
 				}
 				time.Sleep(time.Second)
 				return nil
@@ -284,14 +280,14 @@ func TestReplicaWatchAllSerializesAndBoundsStalls(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() { done <- watch.run(ctx) }()
-		time.Sleep(45*time.Minute + 2*time.Second)
+		time.Sleep(10*time.Minute + 2*time.Second)
 		synctest.Wait()
 		require.Equal(t, []string{"slow startup", "fast startup"}, visits)
 		notify()
 		synctest.Wait()
 		time.Sleep(time.Minute + 3*time.Second)
 		synctest.Wait()
-		assert.ElementsMatch(t, []string{"slow startup", "fast archive_change"}, visits[2:])
+		assert.ElementsMatch(t, []string{"slow archive_change", "fast archive_change"}, visits[2:])
 		start := time.Now()
 		cancel()
 		require.NoError(t, <-done)
@@ -330,24 +326,6 @@ func TestReplicaWatchAllStatusIncludesOfflineHistory(t *testing.T) {
 	assert.Contains(t, personal, "PG sessions:")
 	assert.Contains(t, personal, "Watcher last success:")
 	assert.NotContains(t, personal, "team unavailable")
-}
-
-func TestReplicaWatchStallDeadlineExcludesDaemonSync(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		target := &pushTarget{push: func(ctx context.Context, _ pushReason, _ bool, progress func(storage.PushProgress)) error {
-			time.Sleep(10 * time.Minute)
-			progress(storage.PushProgress{Phase: storage.PushPhaseWaitingForSync})
-			time.Sleep(30 * time.Minute)
-			require.NoError(t, ctx.Err())
-			progress(storage.PushProgress{Phase: "preparing"})
-			<-ctx.Done()
-			return ctx.Err()
-		}}
-		start := time.Now()
-		err := target.attempt(t.Context(), reasonStartup, false, true)
-		assert.ErrorContains(t, err, "no push progress")
-		assert.Equal(t, 55*time.Minute, time.Since(start))
-	})
 }
 
 func TestReplicaWatchAllStatusBoundsEachQuery(t *testing.T) {

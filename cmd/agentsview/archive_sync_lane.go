@@ -318,7 +318,7 @@ func (l *archiveSyncLane) push(
 	}
 	full := target.fullPending.Swap(false)
 	target.health.start()
-	err := target.attempt(ctx, reason, full, l.pushSlot != nil)
+	err := target.push(ctx, reason, full, target.health.progress)
 	target.health.finish(err)
 	if err != nil {
 		if _, notStarted := errors.AsType[storage.PushNotStartedError](err); full && notStarted {
@@ -330,59 +330,6 @@ func (l *archiveSyncLane) push(
 		l.markReady()
 	}
 	return nil
-}
-
-// A stalled destination must yield the shared slot. Give quiet phases such
-// as schema preparation a full default interval, and renew that budget as
-// the copy advances. Never detach a push that still owns the slot.
-func (t *pushTarget) attempt(ctx context.Context, reason pushReason, full, shared bool) error {
-	if !shared {
-		return t.push(ctx, reason, full, t.health.progress)
-	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	stalled := fmt.Errorf("no push progress for %s", defaultWatchInterval)
-	var mu stdsync.Mutex
-	var syncing, copying bool
-	deadline := time.Now().Add(defaultWatchInterval)
-	timer := time.AfterFunc(defaultWatchInterval, func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if !syncing && !time.Now().Before(deadline) {
-			cancel(stalled)
-		}
-	})
-	defer timer.Stop()
-	var last storage.PushProgress
-	err := t.push(ctx, reason, full, func(p storage.PushProgress) {
-		mu.Lock()
-		switch p.Phase {
-		case storage.PushPhaseWaitingForSync:
-			if !copying {
-				syncing = true
-				timer.Stop()
-			}
-			mu.Unlock()
-			return
-		case storage.PushPhaseWaiting, storage.PushPhaseRebuilt:
-			mu.Unlock()
-			return
-		}
-		if syncing || p != last {
-			syncing = false
-			copying = true
-			last = p
-			deadline = time.Now().Add(defaultWatchInterval)
-			timer.Reset(defaultWatchInterval)
-		}
-		mu.Unlock()
-		t.health.progress(p)
-	})
-	if err != nil && context.Cause(ctx) == stalled {
-		// Preserve PushNotStartedError so a pending full push survives.
-		return fmt.Errorf("%v: %w", stalled, err)
-	}
-	return err
 }
 
 func (l *archiveSyncLane) notifyDirty() {

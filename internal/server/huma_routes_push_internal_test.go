@@ -1310,21 +1310,3 @@ func TestReplicaPushSkipsIfUnchangedOnlyForChangePushes(t *testing.T) {
 	assert.True(t, got[1].SkipIfUnchanged, "a watch-batch push may skip")
 	assert.True(t, got[2].SkipIfUnchanged, "an archive-change push may skip")
 }
-
-func TestSyncThenRunForPushReportsSyncAndPreparation(t *testing.T) {
-	f := newSyncRouteFixture(t)
-	engine := f.srv.syncEngineForLocal(t.Context(), f.db)
-	t.Cleanup(engine.Close)
-	var events []string
-	err := f.srv.syncThenRunForPush(t.Context(), engine, f.db, pushSyncScope{}, func(context.Context) error {
-		events = append(events, "connect")
-		return nil
-	}, func(phase string) {
-		events = append(events, phase)
-	}, func(bool) error {
-		events = append(events, "push")
-		return nil
-	})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"connect", storage.PushPhaseWaitingForSync, "preparing", "push"}, events)
-}

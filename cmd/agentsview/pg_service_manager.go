@@ -262,7 +262,7 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 			return err
 		}
 		for _, ref := range refs {
-			if err := validateServiceTargetURL(appCfg, kind, ref.Name); err != nil {
+			if err := validateServiceLiteralURL(appCfg, kind, ref.Name); err != nil {
 				return fmt.Errorf("target %q: %w", ref.Label(), err)
 			}
 			if _, err := resolveWatchTarget(backend, appCfg, ReplicaPushConfig{AllTargets: true}, ref); err != nil {
@@ -275,14 +275,10 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 }
 
 func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name string) error {
+	if err := validateServiceLiteralURL(appCfg, kind, name); err != nil {
+		return err
+	}
 	if kind.Name == "clickhouse" {
-		raw, err := appCfg.RawClickHouseTarget(name)
-		if err != nil {
-			return err
-		}
-		if err := rejectEnvDependentServiceClickHouseURL(raw.URL); err != nil {
-			return err
-		}
 		chCfg, err := appCfg.ResolveClickHouseTarget(name)
 		if err != nil {
 			return err
@@ -292,13 +288,6 @@ func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name strin
 		}
 		return nil
 	}
-	rawPG, err := appCfg.RawPGTarget(name)
-	if err != nil {
-		return err
-	}
-	if err := rejectEnvDependentServicePGURL(rawPG.URL); err != nil {
-		return err
-	}
 	pgCfg, err := appCfg.ResolvePGTarget(name)
 	if err != nil {
 		return err
@@ -307,6 +296,21 @@ func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name strin
 		return errors.New("pg url not configured; configure a legacy [pg].url or the default_pg-selected [pg.NAME].url before installing the service")
 	}
 	return nil
+}
+
+func validateServiceLiteralURL(appCfg config.Config, kind serviceKind, name string) error {
+	if kind.Name == "clickhouse" {
+		raw, err := appCfg.RawClickHouseTarget(name)
+		if err != nil {
+			return err
+		}
+		return rejectEnvDependentServiceClickHouseURL(raw.URL)
+	}
+	rawPG, err := appCfg.RawPGTarget(name)
+	if err != nil {
+		return err
+	}
+	return rejectEnvDependentServicePGURL(rawPG.URL)
 }
 
 func rejectEnvDependentServiceClickHouseURL(rawURL string) error {
