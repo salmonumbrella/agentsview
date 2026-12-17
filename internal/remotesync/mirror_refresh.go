@@ -32,6 +32,9 @@ func newMirrorRefresh(root string) mirrorRefresh {
 func (r mirrorRefresh) recover() error {
 	pending := mirrorJournalPath(r.next)
 	if _, err := os.Lstat(pending); err == nil {
+		if _, err := loadMirrorChangeJournal(pending); err != nil {
+			return err
+		}
 		// If next is missing, it already replaced live. Move it back out
 		// of the way before restoring the previous tree (if any).
 		if _, err := os.Lstat(r.next); os.IsNotExist(err) {

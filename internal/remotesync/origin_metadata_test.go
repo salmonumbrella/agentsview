@@ -369,11 +369,16 @@ func TestRemoteSyncOriginMetadataRetryLegacyAndRebuild(t *testing.T) {
 
 	// Lifting a restriction must request identities again even if the
 	// advertised directories did not change.
-	for _, restricted := range []bool{true, false} {
+	for i, restricted := range []bool{true, true, false} {
 		flaky.restricted.Store(restricted)
 		prepared, prepareErr := (remotesync.RemoteSync{Host: "devbox", Source: flaky, DB: collectorDB, DataDir: collectorDataDir}).Prepare(ctx)
 		require.NoError(t, prepareErr)
-		assert.Equal(t, remotesync.OriginMetadataRequest{}, flaky.lastRequest)
+		if i == 1 {
+			assert.NotEmpty(t, flaky.lastRequest.DatabaseID)
+			assert.Positive(t, flaky.lastRequest.AfterRevision)
+		} else {
+			assert.Equal(t, remotesync.OriginMetadataRequest{}, flaky.lastRequest)
+		}
 		_, importErr := prepared.ImportActive(ctx)
 		require.NoError(t, importErr)
 		require.NoError(t, prepared.Close())
@@ -638,7 +643,9 @@ func TestCollectorOriginMetadataScope(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"allowed", "withheld", "aider:run"}, ids)
 	cfg.RemoteCollection = map[parser.AgentType][]string{}
-	none, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
+	// An invalid archive path proves the empty selection does not open the DB.
+	cfg.DBPath = home
+	none, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, nil, remotesync.OriginMetadataRequest{})
 	require.NoError(t, err)
 	assert.Empty(t, none.Sessions)
 }

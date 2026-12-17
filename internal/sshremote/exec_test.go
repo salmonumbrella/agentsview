@@ -242,7 +242,7 @@ func TestRunnerReportsRemoteServeError(t *testing.T) {
 			require.NotNil(t, cmdErr.Remote)
 			assert.Equal(t, tt.code, cmdErr.Remote.Code)
 			if tt.code == CodeIncompatibleProtocol {
-				assert.ErrorContains(t, err, "upgrade agentsview on the collector and workstation")
+				require.ErrorContains(t, err, "upgrade agentsview on the collector and workstation")
 				assert.Contains(t, cmdErr.FailureSummary(), "upgrade agentsview on the collector and workstation")
 			}
 			assert.Equal(t, tt.wantRefused, cmdErr.RemoteRefused())

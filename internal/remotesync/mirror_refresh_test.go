@@ -2,6 +2,7 @@ package remotesync
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,9 +14,9 @@ import (
 
 func TestMirrorRefreshCopyFallbackAndTransferFailure(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "mirror")
-	require.NoError(t, os.Mkdir(root, 0700))
+	require.NoError(t, os.Mkdir(root, 0o700))
 	path := filepath.Join(root, "session.jsonl")
-	require.NoError(t, os.WriteFile(path, []byte("old"), 0600))
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
 	timestamp := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, os.Chtimes(path, timestamp, timestamp))
 	r := newMirrorRefresh(root)
@@ -29,7 +30,7 @@ func TestMirrorRefreshCopyFallbackAndTransferFailure(t *testing.T) {
 		info, statErr := os.Stat(staged)
 		require.NoError(t, statErr)
 		require.True(t, timestamp.Equal(info.ModTime()))
-		require.NoError(t, os.WriteFile(staged, []byte("new"), 0600))
+		require.NoError(t, os.WriteFile(staged, []byte("new"), 0o600))
 		return errors.New("later batch failed")
 	})
 	require.ErrorContains(t, err, "later batch failed")
@@ -55,11 +56,11 @@ func TestMirrorRefreshPublicationFailures(t *testing.T) {
 	for _, step := range []string{"previous", "live", "journal", "sync"} {
 		t.Run(step, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "mirror")
-			require.NoError(t, os.Mkdir(root, 0700))
+			require.NoError(t, os.Mkdir(root, 0o700))
 			path := filepath.Join(root, "session")
-			require.NoError(t, os.WriteFile(path, []byte("old"), 0600))
+			require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
 			oldJournal := []byte("old journal")
-			require.NoError(t, os.WriteFile(mirrorJournalPath(root), oldJournal, 0600))
+			require.NoError(t, os.WriteFile(mirrorJournalPath(root), oldJournal, 0o600))
 			r := newMirrorRefresh(root)
 			rename := r.rename
 			r.rename = func(from, to string) error {
@@ -78,7 +79,7 @@ func TestMirrorRefreshPublicationFailures(t *testing.T) {
 			err := r.apply(t.Context(), prepared, MirrorChangeJournal{Version: mirrorJournalVersion}, func() error {
 				staged := filepath.Join(r.next, "session")
 				require.NoError(t, os.Remove(staged))
-				return os.WriteFile(staged, []byte("new"), 0600)
+				return os.WriteFile(staged, []byte("new"), 0o600)
 			})
 			if step == "sync" {
 				require.NoError(t, err)
@@ -94,6 +95,41 @@ func TestMirrorRefreshPublicationFailures(t *testing.T) {
 				require.NoError(t, readErr)
 				require.Equal(t, oldJournal, journal)
 			}
+		})
+	}
+}
+
+func TestMirrorRefreshRejectsFutureJournal(t *testing.T) {
+	for _, nextExists := range []bool{true, false} {
+		t.Run(fmt.Sprintf("next-exists-%t", nextExists), func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "mirror")
+			r := newMirrorRefresh(root)
+			require.NoError(t, os.Mkdir(root, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "session"), []byte("live"), 0o600))
+			require.NoError(t, os.Mkdir(r.previous, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(r.previous, "session"), []byte("previous"), 0o600))
+			if nextExists {
+				require.NoError(t, os.Mkdir(r.next, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(r.next, "session"), []byte("staged"), 0o600))
+			}
+			pending := []byte(fmt.Sprintf(`{"version":%d}`, mirrorJournalVersion+1))
+			require.NoError(t, os.WriteFile(mirrorJournalPath(r.next), pending, 0o600))
+			require.ErrorIs(t, r.recover(), ErrUnsupportedMirrorJournal)
+			for dir, want := range map[string]string{root: "live", r.previous: "previous"} {
+				got, err := os.ReadFile(filepath.Join(dir, "session"))
+				require.NoError(t, err)
+				require.Equal(t, want, string(got))
+			}
+			if nextExists {
+				got, err := os.ReadFile(filepath.Join(r.next, "session"))
+				require.NoError(t, err)
+				require.Equal(t, "staged", string(got))
+			} else {
+				require.NoDirExists(t, r.next)
+			}
+			got, err := os.ReadFile(mirrorJournalPath(r.next))
+			require.NoError(t, err)
+			require.Equal(t, pending, got)
 		})
 	}
 }

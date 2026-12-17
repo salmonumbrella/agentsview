@@ -362,7 +362,7 @@ func TestProvisionEnsure(t *testing.T) {
 					assert.Contains(t, err.Error(), "upgrade agentsview on the collector and workstation")
 					assert.Contains(t, remotesync.FailureSummary(err), "upgrade agentsview on the collector and workstation")
 					var provisionErr *ProvisionError
-					assert.ErrorAs(t, err, &provisionErr)
+					require.ErrorAs(t, err, &provisionErr)
 				}
 				assert.Equal(t, before, env.binEntries(t), "nothing installed")
 				return

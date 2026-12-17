@@ -521,7 +521,7 @@ dir = "~/.claude/projects"
 			assert.FileExists(t, filepath.Join(env.ssh.Home, "path-probes"))
 			if !tt.installable {
 				require.ErrorContains(t, err, "install agentsview on the remote or sync from a release build")
-				assert.ErrorContains(t, err, "upgrade agentsview on the collector and workstation")
+				require.ErrorContains(t, err, "upgrade agentsview on the collector and workstation")
 				assert.Contains(t, remotesync.FailureSummary(err), "upgrade agentsview on the collector and workstation")
 				assert.Contains(t, remotesync.FailureSummary(err), "install agentsview on the remote or sync from a release build")
 				assert.NoFileExists(t, remotesync.RemappedDir(remotesync.MirrorDir(env.dataDir, sourceTestHost), env.sessionPath))

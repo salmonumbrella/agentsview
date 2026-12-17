@@ -34,6 +34,9 @@ type OriginMetadataResponse struct {
 func ServeCollectorOriginMetadata(
 	ctx context.Context, cfg config.Config, database *db.DB, req OriginMetadataRequest,
 ) (OriginMetadataResponse, error) {
+	if cfg.RemoteCollection != nil && len(cfg.RemoteCollection) == 0 {
+		return OriginMetadataResponse{}, nil
+	}
 	// Exclusions can change without changing advertised roots. A full snapshot
 	// avoids missing previously withheld identities when the scope widens.
 	if cfg.RemoteCollection != nil {

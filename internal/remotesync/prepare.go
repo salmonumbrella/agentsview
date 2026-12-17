@@ -1428,7 +1428,7 @@ func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) error {
 	// A directory the remote starts serving can hold sessions its archive
 	// indexed long ago. Their identities are older than the cursor, so ask
 	// for every identity again whenever the served directories change.
-	if p.sync.Full || p.targets.CollectionRestricted || cursor.TargetDirs != p.originTargetDirs {
+	if p.sync.Full || cursor.TargetDirs != p.originTargetDirs {
 		req = OriginMetadataRequest{}
 	}
 	started := time.Now()

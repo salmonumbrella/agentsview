@@ -623,11 +623,12 @@ delete the local database or turn remote sync into a destructive reconciliation.
 
 ### Compatibility and recovery
 
-HTTP remote sync requires the collector and remote daemon to use the same
-remote-sync protocol version. Every target, manifest, and archive request
-carries that version, and successful responses echo it. A missing or mismatched
-request version returns HTTP 426 before targets or archive data are exchanged,
-so upgrade both hosts before syncing again after either side changes protocol.
+New HTTP collectors require protocol 3 on the remote daemon. A protocol 3
+daemon also accepts protocol 2 HTTP requests and applies its collection
+restrictions to them. Requests carry a protocol version, and successful
+responses echo it. Missing or unsupported versions return HTTP 426 before
+targets or archive data are exchanged. Upgrade older daemons before using a
+new collector.
 
 An HTTP remote on Windows running an older AgentsView can fail a sync with a
 message to upgrade AgentsView on the remote host. That older release lists its
