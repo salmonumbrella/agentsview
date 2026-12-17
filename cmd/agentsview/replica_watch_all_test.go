@@ -260,7 +260,7 @@ func TestReplicaWatchAllSerializesPushes(t *testing.T) {
 		}
 		for _, name := range []string{"slow", "fast"} {
 			target := &pushTarget{label: name}
-			target.push = func(ctx context.Context, reason pushReason, _ bool, progress func(storage.PushProgress)) error {
+			target.push = func(ctx context.Context, reason pushReason, _ bool) error {
 				assert.Equal(t, int32(1), active.Add(1))
 				defer active.Add(-1)
 				visits = append(visits, name+" "+string(reason))
@@ -270,7 +270,6 @@ func TestReplicaWatchAllSerializesPushes(t *testing.T) {
 					return ctx.Err()
 				case name == "slow" && len(visits) == 1:
 					time.Sleep(10 * time.Minute)
-					progress(storage.PushProgress{SessionsDone: 1})
 					return nil
 				}
 				time.Sleep(time.Second)

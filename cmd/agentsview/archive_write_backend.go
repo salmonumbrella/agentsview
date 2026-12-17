@@ -473,16 +473,15 @@ func (b daemonArchiveWriteBackend) ReplicaPush(
 	if err != nil {
 		return storage.PushResult{}, err
 	}
-	onProgress, finish := daemonPushProgress(
-		backend.DisplayName(), newReplicaPushProgressPrinter(),
-	)
-	if cfg.onProgress != nil {
-		render := onProgress
-		onProgress = func(p storage.PushProgress) {
-			cfg.onProgress(p)
-			render(p)
+	renderProgress := newReplicaPushProgressPrinter()
+	if cfg.Health != nil {
+		baseRender := renderProgress
+		renderProgress = func(p storage.PushProgress) {
+			cfg.Health.progress(p)
+			baseRender(p)
 		}
 	}
+	onProgress, finish := daemonPushProgress(backend.DisplayName(), renderProgress)
 	defer finish()
 	request := apiclient.DaemonPushRequest{
 		Full:            cfg.Full,
@@ -541,13 +540,13 @@ func (b daemonArchiveWriteBackend) ReplicaPushWatch(
 		vectors := newVectorReconcile()
 		ready := false
 		push := func(
-			pctx context.Context, reason pushReason, full bool, progress func(storage.PushProgress),
+			pctx context.Context, reason pushReason, full bool,
 		) error {
 			err := vectors.push(
 				label, backend.DisplayName(), reason, full,
 				func(opts storage.PushOptions) (storage.PushResult, error) {
 					pushCfg := cfg
-					pushCfg.onProgress = progress
+					pushCfg.Health = t.health
 					pushCfg.Full = full
 					pushCfg.NoSourceSync = ready && reason == reasonArchiveChange
 					pushCfg.ScopeVectorsToChangedSessions = opts.ScopeVectorsToChangedSessions
@@ -703,9 +702,7 @@ func (b *localArchiveWriteBackend) ReplicaPush(
 		ScopeVectorsToChangedSessions:  cfg.ScopeVectorsToChangedSessions,
 		LastReconciledVectorGeneration: cfg.LastReconciledVectorGeneration,
 	}, func(p storage.PushProgress) {
-		if cfg.onProgress != nil {
-			cfg.onProgress(p)
-		}
+		cfg.Health.progress(p)
 		printer(p)
 	})
 	fmt.Print("\r\033[K")
@@ -827,6 +824,9 @@ func (b *localArchiveWriteBackend) ReplicaPushWatch(
 		pusher.vectors.fullPending = cfg.Full
 		pusher.vectors.rewritePending = cfg.Full
 		pusher.label = t.label(name, cfg.AllTargets)
+		if t.health != nil {
+			pusher.onProgress = t.health.progress
+		}
 		defer pusher.session.Close()
 
 		fmt.Printf(
@@ -835,13 +835,12 @@ func (b *localArchiveWriteBackend) ReplicaPushWatch(
 			pusher.label, backend.DisplayName(), target.Target.MachineName, debounce, interval,
 		)
 
-		push := func(c context.Context, r pushReason, full bool, progress func(storage.PushProgress)) error {
+		push := func(c context.Context, r pushReason, full bool) error {
 			if embedder != nil && r != reasonShutdown {
 				// The embedder's scheduler state belongs to the push loop, which
 				// runs every push, so it starts the scheduler there.
 				embedder.ensureScheduler(ctx)
 			}
-			pusher.onProgress = progress
 			err := pusher.push(c, r, full)
 			if err == nil && cfg.OnPushSuccess != nil {
 				cfg.OnPushSuccess(c)

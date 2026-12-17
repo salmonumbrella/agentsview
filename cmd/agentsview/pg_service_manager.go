@@ -271,15 +271,11 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 		}
 		return nil
 	}
-	return validateServiceTargetURL(appCfg, kind, "")
-}
-
-func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name string) error {
-	if err := validateServiceLiteralURL(appCfg, kind, name); err != nil {
+	if err := validateServiceLiteralURL(appCfg, kind, ""); err != nil {
 		return err
 	}
 	if kind.Name == "clickhouse" {
-		chCfg, err := appCfg.ResolveClickHouseTarget(name)
+		chCfg, err := appCfg.ResolveClickHouse()
 		if err != nil {
 			return err
 		}
@@ -288,7 +284,7 @@ func validateServiceTargetURL(appCfg config.Config, kind serviceKind, name strin
 		}
 		return nil
 	}
-	pgCfg, err := appCfg.ResolvePGTarget(name)
+	pgCfg, err := appCfg.ResolvePG()
 	if err != nil {
 		return err
 	}

@@ -696,10 +696,7 @@ agentsview replica pg service uninstall   # stop and remove
 
 `pg serve` and `pg service install` use the target selected by `default_pg`. To
 watch every target, run `agentsview replica pg service install --all`. Check
-each destination with `agentsview replica pg status --all`. Each status query
-times out after one minute so an unresponsive destination does not block the
-others. Named targets write separate hashed watch health files; an existing
-legacy health record is read when it matches the target and destination.
+each destination with `agentsview replica pg status --all`.
 
 **Linux headless machines:** systemd `--user` services stop at logout and do not
 start at boot unless lingering is enabled for your user. `install` detects this

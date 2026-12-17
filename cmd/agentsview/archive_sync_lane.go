@@ -242,7 +242,7 @@ type pushTarget struct {
 	label  string
 	loop   *pushLoop
 	health *replicaWatchHealth
-	push   func(context.Context, pushReason, bool, func(storage.PushProgress)) error
+	push   func(context.Context, pushReason, bool) error
 	// fullPending asks the next push to resend every session. The first
 	// push that reaches the destination clears it, even if that push fails:
 	// each mirror records an unfinished full push and resumes it on the next
@@ -318,7 +318,7 @@ func (l *archiveSyncLane) push(
 	}
 	full := target.fullPending.Swap(false)
 	target.health.start()
-	err := target.push(ctx, reason, full, target.health.progress)
+	err := target.push(ctx, reason, full)
 	target.health.finish(err)
 	if err != nil {
 		if _, notStarted := errors.AsType[storage.PushNotStartedError](err); full && notStarted {

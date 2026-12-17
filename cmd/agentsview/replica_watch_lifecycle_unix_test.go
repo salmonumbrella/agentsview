@@ -17,7 +17,6 @@ func TestReplicaWatchLifecyclePublishesAndDeliversWake(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(cleanup)
 
-	require.ErrorContains(t, notifyReplicaWatchLifecycle(t.Context(), dir, "pg", "other"), "not running")
 	require.NoError(t, notifyReplicaWatchLifecycle(
 		t.Context(), dir, "pg", "team",
 	))

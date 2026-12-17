@@ -340,7 +340,7 @@ func TestArchiveSourcePushWatchStartupAllowsOfflineHistory(t *testing.T) {
 	}
 	require.True(t, lane.syncStartup(t.Context()), "offline history must not pause pushes from a current archive")
 	called := false
-	require.NoError(t, lane.push(t.Context(), reasonStartup, &pushTarget{push: func(ctx context.Context, _ pushReason, _ bool, _ func(storage.PushProgress)) error {
+	require.NoError(t, lane.push(t.Context(), reasonStartup, &pushTarget{push: func(ctx context.Context, _ pushReason, _ bool) error {
 		called = true
 		messages, err := backend.database.GetAllMessages(ctx, attachedPushSession)
 		require.NoError(t, err)

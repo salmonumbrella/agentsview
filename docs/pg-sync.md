@@ -362,15 +362,15 @@ interval; the first push can precede that collection by one interval.
 With `--all --watch`, one watcher visits each due target in turn at startup,
 after changes and on the periodic pass. Each target keeps its own project
 filters, watermark and retry delay. A failed push leaves the other targets
-on their usual schedules. When several targets share the watcher, a push with
-no progress for 15 minutes is canceled so the next target can run. Local source synchronization is excluded from this deadline.
-A watcher reads its target set at startup; restart it after changing targets.
+on their usual schedules. A push that hangs in flight delays the other targets
+until it finishes.
 With `--full`, a daemon-owned watcher requests a full source resync for each target.
 Remote host collection runs once per scheduled host, regardless of target count.
 
 Operational details:
 
-- A lock allows one PostgreSQL watcher per AgentsView data directory.
+- Only one watcher can run per AgentsView data directory; a runtime lock
+  prevents competing pushes from racing watermarks.
 - PostgreSQL connections reset after errors, so a transiently unavailable
   database does not crash the watcher. After a failed push, the watcher waits
   before it tries again. The first wait is the debounce window, and each

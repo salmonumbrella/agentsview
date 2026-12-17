@@ -37,8 +37,8 @@ type ReplicaPushConfig struct {
 	// Embed builds pending embeddings in this process before each push
 	// (pg push --embed). It requires the local archive writer.
 	Embed bool
-	// onProgress reports delegated watch pushes to the selected target.
-	onProgress func(storage.PushProgress)
+	// Health records watch progress for the selected target's status.
+	Health *replicaWatchHealth
 	// OnPushSuccess refreshes serve-side capabilities after a watch push. It
 	// is set only by the combined PG serve/watch owner.
 	OnPushSuccess func(context.Context)

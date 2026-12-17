@@ -255,11 +255,9 @@ interval later.
 With `--all --watch`, one watcher visits each due target in turn at startup,
 after changes and on the periodic pass. Each target keeps its own project
 filters, cursor and retry delay. A failed push leaves the other targets on their
-usual schedules. When several targets share the watcher, a push with no progress
-for 15 minutes is canceled so the next target can run. Local source
-synchronization is excluded from this deadline. A watcher reads its target set
-at startup; restart it after changing targets. With `--full`, a daemon-owned
-watcher requests a full source resync for each target.
+usual schedules. A push that hangs in flight delays the other targets until it
+finishes. With `--full`, a daemon-owned watcher requests a full source resync
+for each target.
 
 Operational details:
 
@@ -355,9 +353,9 @@ On the machine that owns the sessions, go to **Settings â†’ Search by meaning â†
 Turn on** to approve the download and build the local index without restarting.
 To set it up from the CLI instead, follow these steps:
 
-1. Build the local index. AgentsView uses Kit's shared local server with
-   Granite 30M by default; an explicit Nomic recipe can also use a running
-   Ollama server. For other providers, see
+1. Build the local index. AgentsView uses Kit's shared local server with Granite
+   30M by default; an explicit Nomic recipe can also use a running Ollama
+   server. For other providers, see
    [Enabling `[vector]`](/docs/semantic-search/#enabling-vector). The CLI asks
    before the first download, and declining stops the download and build.
    Passing `--yes` skips rebuild confirmation but does not approve this
@@ -476,9 +474,9 @@ default 15-minute interval, `--max-stale 10m` fails after 25 minutes without a
 finished push.
 
 When the record already shows a stall, `status` reports it without querying the
-replica, because a stuck push can hold locks that block the status query.
-Otherwise, the replica gets one minute to answer, and the check fails if it does
-not.
+replica, because a stuck push can hold locks that block the status query. With
+`--max-stale` or `--all`, each replica gets one minute to answer; the check
+reports an error if it does not.
 
 The check uses wall-clock time. After a machine wakes from a sleep longer than
 the interval plus the limit, the check fails until the watcher's next push:
@@ -839,11 +837,11 @@ The mirror is designed for MergeTree rather than copied from PostgreSQL SQL.
   it, or starts the `prepare_usage` view's refresh, only when the table is
   empty, prices changed, or the rows reads compute themselves reach
   one-fiftieth of the stored rows and the last rebuild or refresh is at least
-  an hour old. Other pushes write nothing to the table.
-  Where the view exists, it also refreshes the table once a day, at midnight
-  in the ClickHouse server's time zone, for a push that ended with errors or
-  whose refresh request failed. Rows of deleted sessions stay in the table
-  until the next rebuild, and reads skip them.
+  an hour old. Other pushes write nothing to the table. Where the view exists,
+  it also refreshes the table once a day, at midnight in the ClickHouse
+  server's time zone, for a push that ended with errors or whose refresh
+  request failed. Rows of deleted sessions stay in the table until the next
+  rebuild, and reads skip them.
 - **Lock of a stopped push.** A lock expires an hour after its push last renewed
   it, so a push stopped mid-rebuild makes later pushes skip their rebuilds for
   up to an hour. If the skip message names a held lock and you know no push is

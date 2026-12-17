@@ -430,7 +430,7 @@ func TestArchiveSyncLaneSyncsBeforeFinalPush(t *testing.T) {
 
 	var archived int
 	require.NoError(t, lane.push(t.Context(), reasonShutdown, &pushTarget{push: func(
-		ctx context.Context, _ pushReason, _ bool, _ func(storage.PushProgress),
+		ctx context.Context, _ pushReason, _ bool,
 	) error {
 		var err error
 		archived, err = database.CountSessionsForMirrorScope(ctx, nil, nil)
@@ -522,7 +522,7 @@ func TestArchiveSyncLaneSettlesBeforePush(t *testing.T) {
 	pushDone := make(chan error, 1)
 	go func() {
 		pushDone <- lane.push(t.Context(), reasonChange, &pushTarget{push: func(
-			context.Context, pushReason, bool, func(storage.PushProgress),
+			context.Context, pushReason, bool,
 		) error {
 			pushed.Store(true)
 			return nil
@@ -550,7 +550,7 @@ func TestArchiveSyncLaneKeepsFullUntilAPushReachesTheDestination(t *testing.T) {
 	push := func(results ...error) {
 		for _, result := range results {
 			target.push = func(
-				_ context.Context, _ pushReason, full bool, _ func(storage.PushProgress),
+				_ context.Context, _ pushReason, full bool,
 			) error {
 				fullArgs = append(fullArgs, full)
 				return result
