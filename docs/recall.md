@@ -21,7 +21,9 @@ default), meaning (`vector`), or both (`hybrid`).
 
 ## Current surface
 
-Right now, Recall runs locally on SQLite only. The CLI includes:
+SQLite stores the local corpus. You can also
+[read entries from a PostgreSQL hub](#read-from-a-postgresql-hub).
+The local CLI supports these operations.
 
 - `recall list`, `get`, and `stats` to inspect entries and corpus state;
 - `recall query` for ranked lexical, vector, or hybrid retrieval;
@@ -67,9 +69,9 @@ changes:
    entry or evidence write can interrupt a walk, even if it falls outside your
    filters.
 
-An archive created before Recall tracked changes can return a bounded result as
-long as it fits on one page. If more entries match, narrow your bounds or
-filters until they fit on a single page.
+On a PostgreSQL hub or an archive created before Recall tracked changes, a
+bounded result must fit on one page. Narrow the bounds or filters if more
+entries match.
 
 The top-level **Recall** page has two tabs:
 
@@ -203,6 +205,23 @@ The daemon exposes the same inspection and query operations over its HTTP API.
 Ordinary queries record measurement data when the SQLite store is writable,
 while read-only archives stay queryable without recording.
 
+### Read from a PostgreSQL hub
+
+Run `agentsview replica pg push` on each workstation. If `pg serve` was already
+running before the first push that installed the Recall tables, restart it so
+clients can discover Recall support.
+
+Use `--server` with `recall list`, `get`, `stats`, `query`, or `brief`. For example,
+`agentsview recall --server http://127.0.0.1:8080 query "release checklist"`
+searches entries and their evidence across the workstations. MCP clients can
+use `list_recall` and `query_recall`. The hub serves the last pushed review
+decisions. Extraction, imports, review, and the query ledger stay local.
+
+The hub supports lexical search only. It matches whole tokens without stemming.
+SQLite can also match word stems and uses BM25 to select up to 500 text
+candidates. The hub ranks all matching candidates, so results and scores can
+differ. Ranked hub searches return a single page.
+
 ### Review extracted entries
 
 To review an accepted `unreviewed_auto` entry, expand it in the Corpus table and
@@ -220,7 +239,7 @@ action.
 
 ![Review controls on an extracted Recall entry](/docs/assets/generated/screenshots/recall-review.png)
 
-Recall requires SQLite FTS5, which all standard builds include. Opening a
+Local Recall requires SQLite FTS5, which all standard builds include. Opening a
 writable archive upgrades the previous review-state schema when present and
 converts any old FTS4 Recall search indexes to FTS5 in the same transaction;
 index conversion also runs when the review-state schema is already current. The
@@ -556,7 +575,7 @@ and never delete or recreate the session archive as a Recall reset strategy.
 ## Experimental limits
 
 Recall remains an opt-in research feature. Automatic extraction never promotes
-entries into trusted Recall, and the session panel is inspection-only. There is
-no PostgreSQL or ClickHouse Recall backend, no stable end-user import workflow,
-and no pruning policy for the measurement ledger yet. Expect corpus rebuilds as
+entries into trusted Recall, and the session panel is inspection-only. ClickHouse
+and hosted raw sync do not serve Recall. The import workflow is experimental,
+and the measurement ledger has no pruning policy yet. Expect corpus rebuilds as
 the schema, scoring, extraction policy, and trust model evolve.

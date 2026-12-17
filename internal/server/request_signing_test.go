@@ -113,6 +113,7 @@ func TestRestrictedIngressGrantsRequireNativeAuth(t *testing.T) {
 			require.NoError(t, resp.Body.Close())
 			assert.Equal(t, tc.status, resp.StatusCode, string(body))
 			if tc.path == "/api/v1/version" && tc.status == 200 {
+				assert.Equal(t, "non-recording", resp.Header.Get("X-Agentsview-Recall-Queries"))
 				assert.Contains(t, string(body), `"read_only":true`)
 				assert.Contains(t, string(body), `"friction_can_enable":false`)
 				assert.NotContains(t, string(body), `"friction_readable":true`,

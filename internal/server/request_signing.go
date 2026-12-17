@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"go.kenn.io/agentsview/internal/requestsign"
-	"go.kenn.io/agentsview/internal/service"
 )
 
 func restrictedIngress(ctx context.Context) bool {
@@ -102,14 +101,9 @@ func (s *Server) RestrictedHandler(ctx context.Context, policyFile string) (http
 		provided, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		return ok && token != "" && hmac.Equal([]byte(provided), []byte(token))
 	}
-	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/version" && service.SupportsRecallQueries(s.sessions) {
-			w.Header().Set("X-Agentsview-Recall-Queries", "non-recording")
-		}
-		gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux))).ServeHTTP(w, r)
-	})
 	// Requests are logged only after signature verification, so unsigned
 	// traffic from the public terminator cannot write log lines.
+	dispatch := s.apiHandler()
 	return s.idle.Wrap(verifier.Wrap(dispatch, authenticate, authorize), s.basePath), replay.Close, nil
 }
 

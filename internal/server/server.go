@@ -1036,7 +1036,7 @@ func (s *Server) Handler() http.Handler {
 				s.protectedPath,
 				corsMiddleware(
 					allowedOrigins, bindAll, s.cfg.Port, bindAllIPs,
-					gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux))),
+					s.apiHandler(),
 				),
 			),
 		),
@@ -1104,6 +1104,19 @@ func CollectionOff(noSync, readOnly bool) bool {
 
 func (s *Server) collectionOff() bool {
 	return s.db != nil && CollectionOff(s.cfg.NoSync, s.db.ReadOnly())
+}
+
+// Both regular replicas and restricted readers can serve Recall without
+// recording queries. Writable archive requests still record by default.
+func (s *Server) apiHandler() http.Handler {
+	next := gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/version" && (restrictedIngress(r.Context()) || (s.db != nil && s.db.ReadOnly())) &&
+			service.SupportsRecallQueries(s.sessions) {
+			w.Header().Set("X-Agentsview-Recall-Queries", "non-recording")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) archiveStaleMiddleware(next http.Handler) http.Handler {

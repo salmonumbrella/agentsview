@@ -75,6 +75,13 @@ sessions, and `pg serve` reads from the shared database. The web UI includes the
 session browser, analytics dashboard, search, and, as of 0.23.0, the Usage
 dashboard.
 
+Each push also publishes [Recall entries](/docs/recall/#read-from-a-postgresql-hub),
+their evidence snippets, and review decisions for sessions the workstation owns
+on the hub. Entries whose sessions never reached the hub stay local. If an
+entry ID already belongs to another workstation, the push reports that ID and
+rolls back the affected session's Recall changes. A usage-only push removes
+the workstation's Recall entries and evidence from the hub.
+
 !!! note "Separate hosted raw sync"
 
     [Hosted Raw Sync](/docs/hosted-raw-sync/) is a separate path that keeps original
@@ -490,12 +497,13 @@ while a daemon owns the archive; run `agentsview daemon stop` first to build
 here. Watch mode builds in the background after each sync that commits changes
 with a 30-second debounce, and honors `[vector.embed] backstop_interval` to
 reconcile older imports. With `[vector.embed] recall = true`, it also keeps the
-Recall embeddings current. Built vectors reach PostgreSQL on the next interval
-push. Until the recipe's own generation is built, the watcher pushes no vectors,
-even if an older generation is still active locally. While another process holds
-`vectors.write.lock`, such as a direct `agentsview index embeddings build`, the
-watcher keeps pushing sessions, logs that embeddings have not started, and
-starts them on the first push after the lock frees.
+local Recall embeddings current. Only session vectors reach PostgreSQL on the
+next interval push. Until the recipe's own generation is built, the watcher
+pushes no vectors, even if an older generation is still active locally. While
+another process holds `vectors.write.lock`, such as a direct
+`agentsview index embeddings build`, the watcher keeps pushing sessions, logs
+that embeddings have not started, and starts them on the first push after the
+lock frees.
 
 A one-shot `pg push --embed` checks for a published recipe before it syncs, so a
 missing or ambiguous recipe fails before any session work. It then pushes

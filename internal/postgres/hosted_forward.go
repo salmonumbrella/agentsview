@@ -152,11 +152,11 @@ func (h *HostedStore) DeleteInsight(ctx context.Context, id int64) error {
 }
 
 func (h *HostedStore) ListRecallEntries(ctx context.Context, q db.RecallQuery) ([]db.RecallEntry, error) {
-	return h.physical.ListRecallEntries(ctx, q)
+	return nil, db.ErrReadOnly
 }
 
 func (h *HostedStore) GetRecallEntry(ctx context.Context, id string) (*db.RecallEntry, error) {
-	return h.physical.GetRecallEntry(ctx, id)
+	return nil, db.ErrReadOnly
 }
 
 func (h *HostedStore) ReviewRecallEntry(
@@ -166,7 +166,7 @@ func (h *HostedStore) ReviewRecallEntry(
 }
 
 func (h *HostedStore) QueryRecallEntries(ctx context.Context, q db.RecallQuery) (db.RecallPage, error) {
-	return h.physical.QueryRecallEntries(ctx, q)
+	return db.RecallPage{}, db.ErrReadOnly
 }
 
 func (h *HostedStore) RecordRecallQueryEvent(

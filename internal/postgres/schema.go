@@ -1210,6 +1210,9 @@ func ensureSchemaPG(
 		return false, fmt.Errorf("creating pg tables: %w", err)
 	}
 	optional = ensureFrustrationCountsPG(ctx, db) && optional
+	if _, err := db.ExecContext(ctx, recallDDL); err != nil {
+		return false, fmt.Errorf("creating pg recall tables: %w", err)
+	}
 	if _, err := db.ExecContext(ctx, frictionDDL); err != nil {
 		return false, fmt.Errorf("creating pg friction tables: %w", err)
 	}
@@ -2864,6 +2867,9 @@ func pushSchemaCurrent(ctx context.Context, db *sql.DB) bool {
 		!pgHasTable(ctx, db, "friction_filing_state") ||
 		!pgHasTable(ctx, db, "cursor_usage_events") ||
 		!pgHasTable(ctx, db, "cursor_usage_conversations") ||
+		!pgHasTable(ctx, db, "recall_entries") ||
+		!pgHasTable(ctx, db, "recall_evidence") ||
+		!pgHasTable(ctx, db, "recall_push_state") ||
 		!pgHasTable(ctx, db, "friction_findings") {
 		return false
 	}
