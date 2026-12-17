@@ -32,12 +32,13 @@ type FileDigestResult struct {
 // Tool use IDs can be absent or repeated.
 func (db *DB) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (FileDigestResult, error) {
 	const matches = `
-		SELECT o.session_id, m.ordinal, COALESCE(tc.call_index, 0) AS call_index,
+        WITH ranked_calls AS (SELECT tc.*, MAX(COALESCE(tc.call_index,0), ROW_NUMBER() OVER (PARTITION BY tc.message_id ORDER BY tc.call_index,tc.id)-1) AS resolved_index FROM tool_calls tc WHERE tc.message_id IN (SELECT t.message_id FROM image_text_occurrences o JOIN tool_calls t ON t.id=o.call_id WHERE o.image_hash=?1 UNION SELECT m.id FROM image_text_occurrences o JOIN tool_result_events e ON e.id=o.event_id JOIN messages m ON m.session_id=e.session_id AND m.ordinal=e.tool_call_message_ordinal WHERE o.image_hash=?1))
+		SELECT o.session_id, m.ordinal, tc.resolved_index AS call_index,
 		       COALESCE(tc.tool_use_id, '') AS tool_use_id, tc.tool_name,
 		       NULL AS event_index, o.image_index, o.rowid AS occurrence_id
 		FROM image_text_occurrences o
 		JOIN sessions s ON s.id=o.session_id AND s.deleted_at IS NULL
-		JOIN tool_calls tc ON tc.id=o.call_id AND tc.session_id=o.session_id
+		JOIN ranked_calls tc ON tc.id=o.call_id AND tc.session_id=o.session_id
 		JOIN messages m ON m.id=tc.message_id AND m.session_id=o.session_id
 		WHERE o.image_hash=?1
 		UNION ALL
@@ -47,8 +48,8 @@ func (db *DB) FileReferencesByDigest(ctx context.Context, digest string, offset,
 		JOIN sessions s ON s.id=o.session_id AND s.deleted_at IS NULL
 		JOIN tool_result_events e ON e.id=o.event_id AND e.session_id=o.session_id
 		JOIN messages m ON m.session_id=e.session_id AND m.ordinal=e.tool_call_message_ordinal
-		JOIN tool_calls tc ON tc.message_id=m.id AND tc.session_id=e.session_id
-			AND COALESCE(tc.call_index, 0)=e.call_index
+		JOIN ranked_calls tc ON tc.message_id=m.id AND tc.session_id=e.session_id
+			AND tc.resolved_index=e.call_index
 		WHERE o.image_hash=?1`
 	result := FileDigestResult{Occurrences: []FileDigestOccurrence{}}
 	if err := db.requireImageTextStorage(); err != nil {

@@ -67,7 +67,7 @@ func TestFileReferencesRetainedImages(t *testing.T) {
 	id := env.InsertSession(t)
 	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 	const inline = `[{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]`
-	const offloaded = `[{"type":"agentsview_image","image_ref":"asset://` + digest + `.png","media_type":"image/png","byte_size":3}]`
+	const offloaded = `[{"type":"agentsview_image","version":1,"image_ref":"asset://` + digest + `.png","media_type":"image/png","byte_size":3,"sha256":"` + digest + `"}]`
 	require.NoError(t, env.db.InsertMessages(t.Context(), []db.Message{{SessionID: id, Ordinal: 4, Role: "assistant", Content: "image", HasToolUse: true, ToolCalls: []db.ToolCall{
 		{ToolUseID: "read-1", ToolName: "Read", ResultContent: inline, ResultEvents: []db.ToolResultEvent{{EventIndex: 0, Source: "tool_result", Status: "completed", Content: offloaded}}},
 		{ToolUseID: "read-2", ToolName: "Read", ResultContent: inline},
@@ -330,7 +330,7 @@ func TestFileReferencesChecksRevisionAfterToolHydration(t *testing.T) {
 	_, env := newDirectTestSvc(t)
 	id := env.InsertSession(t)
 	image := func(digest string) []db.Message {
-		return []db.Message{{SessionID: id, Ordinal: 0, Role: "assistant", Content: "image", ToolCalls: []db.ToolCall{{ToolUseID: "read", ToolName: "Read", ResultEvents: []db.ToolResultEvent{{EventIndex: 0, Source: "tool_result", Status: "completed", Content: `[{"type":"agentsview_image","image_ref":"asset://` + digest + `.png","media_type":"image/png"}]`}}}}}}
+		return []db.Message{{SessionID: id, Ordinal: 0, Role: "assistant", Content: "image", ToolCalls: []db.ToolCall{{ToolUseID: "read", ToolName: "Read", ResultEvents: []db.ToolResultEvent{{EventIndex: 0, Source: "tool_result", Status: "completed", Content: `[{"type":"agentsview_image","version":1,"image_ref":"asset://` + digest + `.png","media_type":"image/png"}]`}}}}}}
 	}
 	require.NoError(t, env.db.ReplaceSessionMessages(t.Context(), id, image(strings.Repeat("a", 64))))
 	store := &hydratingFileReferenceStore{Store: env.db, replace: func() {
@@ -351,7 +351,7 @@ func TestFileReferencesByDigestLivePositions(t *testing.T) {
 	d := dbtest.OpenTestDB(t)
 	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 	const inline = `[{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]`
-	const pair = `[{"type":"input_image","image_url":"data:image/png;base64,YQ=="},{"type":"agentsview_image","image_ref":"asset://` + digest + `.png","media_type":"image/png","byte_size":3}]`
+	const pair = `[{"type":"input_image","image_url":"data:image/png;base64,YQ=="},{"type":"agentsview_image","version":1,"image_ref":"asset://` + digest + `.png","media_type":"image/png","byte_size":3,"sha256":"` + digest + `"}]`
 	for _, id := range []string{"b", "a"} {
 		dbtest.SeedSession(t, d, id, "demo")
 		require.NoError(t, d.InsertMessages(ctx, []db.Message{{
@@ -359,18 +359,20 @@ func TestFileReferencesByDigestLivePositions(t *testing.T) {
 			Content: "![ignored](asset://" + digest + ".png)",
 			ToolCalls: []db.ToolCall{
 				{ToolName: "Read", ResultContent: inline},
-				{ToolName: "Capture-" + id, CallIndex: 3, ToolUseID: "shared", ResultContent: inline,
+				{
+					ToolName: "Capture-" + id, CallIndex: 3, ToolUseID: "shared", ResultContent: inline,
 					ResultEvents: []db.ToolResultEvent{
 						{Source: "tool_result", Status: "completed", Content: inline},
 						{Source: "tool_result", Status: "completed", Content: pair},
-					}},
+					},
+				},
 			},
 		}}))
 	}
 	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
 	t.Setenv("DOCBANK_TEST_KEY", "test-key")
 	stub := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Error("digest lookup contacted Docbank")
+		assert.Fail(t, "digest lookup contacted Docbank")
 	}))
 	t.Cleanup(stub.Close)
 	svc := service.NewDirectBackend(d, nil, service.WithDocbank(docbank.New(config.DocbankIntegration{URL: stub.URL, APIKeyEnv: "DOCBANK_TEST_KEY"})))

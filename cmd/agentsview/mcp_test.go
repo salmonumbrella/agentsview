@@ -619,7 +619,7 @@ func TestMCPDaemonFileDigestCapability(t *testing.T) {
 	cfg := config.Config{DataDir: runtimeTestDir(t), ImageText: config.ImageTextConfig{Enabled: true}}
 	forbidStartBackgroundServeForTransport(t, "discovery must not start a daemon")
 	svc := newMCPDaemonService(cfg)
-	assert.True(t, service.SupportsFileDigestLookup(svc))
+	assert.False(t, service.SupportsFileDigestLookup(svc))
 	assert.False(t, service.SupportsFileReferences(svc))
 
 	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

@@ -190,10 +190,8 @@ func retainedFileOccurrences(messages []db.Message) []FileReferenceOccurrence {
 	add := func(ordinal int, toolID, toolName *string, event, callIndex *int, images []db.RetainedImage) {
 		for _, image := range images {
 			occurrences = append(occurrences, FileReferenceOccurrence{
-				FileReferencePosition: db.FileReferencePosition{
-					MessageOrdinal: ordinal, ToolUseID: toolID, ToolName: toolName,
-					EventIndex: event, CallIndex: callIndex, ImageIndex: image.Index, SHA256: image.SHA256,
-				},
+				MessageOrdinal: ordinal, ToolUseID: toolID, ToolName: toolName,
+				EventIndex: event, CallIndex: callIndex, ImageIndex: image.Index, SHA256: image.SHA256,
 				MediaType: image.MediaType, Size: image.Size, State: "unavailable", Matches: []docbank.Match{},
 			})
 		}
@@ -241,11 +239,22 @@ func FileReferencesByDigest(ctx context.Context, svc SessionService, digest stri
 }
 
 func (b *directBackend) SupportsFileDigestLookup() bool {
-	return b.local != nil && b.imageOccurrences && !b.local.ArchiveContent().OmitsToolContent()
+	if b.local == nil || !b.imageOccurrences || b.local.ArchiveContent().OmitsToolContent() {
+		return false
+	}
+	ready, err := b.local.ImageTextOccurrencesReady(context.Background())
+	return err == nil && ready
 }
 
 func (b *directBackend) FileReferencesByDigest(ctx context.Context, digest string, offset, limit int) (db.FileDigestResult, error) {
-	if !b.SupportsFileDigestLookup() {
+	if b.local == nil || !b.imageOccurrences || b.local.ArchiveContent().OmitsToolContent() {
+		return db.FileDigestResult{}, ErrFileDigestUnsupported
+	}
+	ready, err := b.local.ImageTextOccurrencesReady(ctx)
+	if err != nil {
+		return db.FileDigestResult{}, err
+	}
+	if !ready {
 		return db.FileDigestResult{}, ErrFileDigestUnsupported
 	}
 	return b.local.FileReferencesByDigest(ctx, digest, offset, limit)

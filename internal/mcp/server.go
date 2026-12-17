@@ -53,8 +53,10 @@ const (
 	ToolListFrictionErrorGroups = "list_friction_error_groups"
 )
 
-const ToolGetSessionFileReferences = "get_session_file_references"
-const ToolFindSessionsByFileDigest = "find_sessions_by_file_digest"
+const (
+	ToolGetSessionFileReferences = "get_session_file_references"
+	ToolFindSessionsByFileDigest = "find_sessions_by_file_digest"
+)
 
 const ToolGetCompactionSummaries = "get_compaction_summaries"
 

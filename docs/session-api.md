@@ -1895,7 +1895,7 @@ returns HTTP 422. HTTP 501 means the backend has no index. Check
 builds the index in the background when it retains tool results and either
 [Docbank](/docs/configuration/#find-transcript-images-in-docbank) or
 [image text](/docs/configuration/#image-text) is enabled. On first enablement,
-existing images appear once the initial scan finishes. Replicas lack this index.
+the endpoint returns HTTP 501 until the initial scan finishes successfully. Replicas lack this index.
 
 ## Commit lookups
 

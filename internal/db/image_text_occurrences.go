@@ -5,7 +5,18 @@ import (
 	"fmt"
 )
 
-const imageTextBackfillKey = "image_text_occurrences_backfill_v2"
+const imageTextBackfillKey = "image_text_occurrences_backfill_v3"
+const oldImageTextBackfillKey = "image_text_occurrences_backfill_v2"
+
+// ImageTextOccurrencesReady reports whether the current index was committed.
+func (db *DB) ImageTextOccurrencesReady(ctx context.Context) (bool, error) {
+	if err := db.requireImageTextStorage(); err != nil {
+		return false, err
+	}
+	var ready bool
+	err := db.getReader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stats WHERE key=? AND value!=0)`, imageTextBackfillKey).Scan(&ready)
+	return ready, err
+}
 
 func (db *DB) BackfillImageTextOccurrences(ctx context.Context) error {
 	db.mu.Lock()
@@ -24,6 +35,15 @@ func (db *DB) BackfillImageTextOccurrences(ctx context.Context) error {
 			return err
 		}
 		return tx.Commit()
+	}
+	if err := markImageTextSessionsModifiedTx(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM image_text_occurrences`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM stats WHERE key=?`, oldImageTextBackfillKey); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO stats(key,value) VALUES (?,1)`, imageTextBackfillKey); err != nil {
 		return err
@@ -140,8 +160,11 @@ func imageTextOccurrencesQuery(tx transactionQueries, sessionID, callFilter, eve
 	queryArgs := append([]any{sessionID}, args...)
 	queryArgs = append(queryArgs, sessionID)
 	queryArgs = append(queryArgs, args...)
-	rows, err := tx.Query(`SELECT tc.id, 0, COALESCE(tc.result_content, '') FROM tool_calls tc
-		WHERE tc.session_id=? AND (tc.result_content LIKE '%image%' OR tc.result_content LIKE '%data:%') AND NOT EXISTS (SELECT 1 FROM tool_result_events e WHERE e.session_id=tc.session_id AND e.tool_use_id=tc.tool_use_id AND tc.tool_use_id<>'') `+callFilter+`
+	rows, err := tx.Query(`WITH ranked_calls AS (
+ SELECT tc.*, m.ordinal, MAX(COALESCE(tc.call_index,0), ROW_NUMBER() OVER (PARTITION BY tc.message_id ORDER BY tc.call_index,tc.id)-1) AS resolved_index
+ FROM tool_calls tc JOIN messages m ON m.id=tc.message_id WHERE tc.session_id=?
+ ) SELECT tc.id, 0, COALESCE(tc.result_content, '') FROM ranked_calls tc
+		WHERE (tc.result_content LIKE '%image%' OR tc.result_content LIKE '%data:%') AND NOT EXISTS (SELECT 1 FROM tool_result_events e WHERE e.session_id=tc.session_id AND e.tool_call_message_ordinal=tc.ordinal AND e.call_index=tc.resolved_index) `+callFilter+`
 		UNION ALL SELECT 0, e.id, e.content FROM tool_result_events e WHERE e.session_id=? AND (e.content LIKE '%image%' OR e.content LIKE '%data:%') `+eventFilter, queryArgs...)
 	if err != nil {
 		return nil, err

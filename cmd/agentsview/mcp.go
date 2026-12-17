@@ -300,7 +300,7 @@ func (s *mcpDaemonService) SupportsFileReferences() bool {
 }
 
 func (s *mcpDaemonService) SupportsFileDigestLookup() bool {
-	return s.servingFileCapability(service.SupportsFileDigestLookup, config.Config.ImageOccurrencesEnabled)
+	return s.servingFileCapability(service.SupportsFileDigestLookup, func(config.Config) bool { return false })
 }
 
 // Use the serving daemon's capabilities. A daemon started on demand will
@@ -311,8 +311,7 @@ func (s *mcpDaemonService) servingFileCapability(
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := context.Background()
 	runtime := FindDaemonRuntime(ctx, cfg.DataDir, cfg.AuthToken)
 	if runtime == nil {
 		return configured(cfg)

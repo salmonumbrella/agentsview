@@ -23,7 +23,9 @@ func TestVersionReportsDocbankConfiguration(t *testing.T) {
 		if enabled {
 			cfg.Integrations.Docbank = config.DocbankIntegration{URL: "https://example.com", APIKeyEnv: "DOCBANK_TEST_KEY"}
 		}
-		s := New(cfg, dbtest.OpenTestDB(t), nil)
+		d := dbtest.OpenTestDB(t)
+		require.NoError(t, d.BackfillImageTextOccurrences(t.Context()))
+		s := New(cfg, d, nil)
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:0/api/v1/version", nil))
 		require.Equal(t, http.StatusOK, rec.Code)
@@ -65,6 +67,7 @@ func TestFileDigestRoute(t *testing.T) {
 	cfg.ImageText.Enabled = true
 	get(New(cfg, struct{ db.Store }{d}, nil), digest, http.StatusNotImplemented)
 	s := New(cfg, d, nil)
+	get(s, digest, http.StatusNotImplemented)
 	for _, suffix := range []string{"short", strings.Repeat("g", 64)} {
 		get(s, suffix, http.StatusUnprocessableEntity)
 	}

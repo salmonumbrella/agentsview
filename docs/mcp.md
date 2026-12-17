@@ -840,7 +840,9 @@ In the full profile, call `find_sessions_by_file_digest` with `sha256` and
 optional `limit` and `offset`. It returns the same `occurrences` and `total` as
 the [digest endpoint](/docs/session-api/#find-sessions-by-image-digest). The
 tool appears when the backend supports the local image index, including when
-only image text is enabled. It makes no Docbank request.
+only image text is enabled, after the initial scan completes. If no daemon is
+running, reconnect after the daemon has built the index to discover the tool. It
+makes no Docbank request.
 
 ## Review call outcomes
 
