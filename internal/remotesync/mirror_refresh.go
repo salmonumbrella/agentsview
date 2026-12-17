@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -16,10 +17,14 @@ import (
 // staged journal is the rollback marker until it becomes the live journal.
 type mirrorRefresh struct {
 	live, next, previous string
+	link                 func(string, string) error
+	rename               func(string, string) error
+	replace              func(string, string) error
+	syncDirectory        func(string) error
 }
 
 func newMirrorRefresh(root string) mirrorRefresh {
-	return mirrorRefresh{live: root, next: root + ".next", previous: root + ".previous"}
+	return mirrorRefresh{live: root, next: root + ".next", previous: root + ".previous", link: os.Link, rename: atomicfile.RenameNoReplace, replace: atomicfile.Replace, syncDirectory: newMirrorJournalStore().syncDirectory}
 }
 
 // recover rolls back any interrupted publish before the manifest comparison.
@@ -65,7 +70,7 @@ func (r mirrorRefresh) stage(ctx context.Context) error {
 		if err := os.MkdirAll(filepath.Dir(dst), extractDirPerm); err != nil {
 			return err
 		}
-		if err := os.Link(file.path, dst); err != nil {
+		if err := r.link(file.path, dst); err != nil {
 			// Some mirror filesystems cannot create hard links.
 			if err := copyMirrorFile(ctx, file, dst); err != nil {
 				return err
@@ -95,7 +100,16 @@ func copyMirrorFile(ctx context.Context, file mirrorFile, dst string) error {
 // apply stages the entire refresh before publishing either the mirror or
 // its import journal. The caller holds the lock through import.
 func (r mirrorRefresh) apply(ctx context.Context, prepared *PreparedRemote, journal MirrorChangeJournal, transfer func() error) (retErr error) {
-	defer func() { retErr = errors.Join(retErr, r.recover()) }()
+	committed := false
+	defer func() {
+		if err := r.recover(); err != nil {
+			if committed {
+				log.Printf("remote sync: clean up committed mirror refresh: %v", err)
+			} else {
+				retErr = errors.Join(retErr, err)
+			}
+		}
+	}()
 	if err := r.stage(ctx); err != nil {
 		return fmt.Errorf("stage mirror: %w", err)
 	}
@@ -109,16 +123,20 @@ func (r mirrorRefresh) apply(ctx context.Context, prepared *PreparedRemote, jour
 	if err := prepared.replaceJournal(pending, journal); err != nil {
 		return fmt.Errorf("stage mirror journal: %w", err)
 	}
-	if err := atomicfile.RenameNoReplace(r.live, r.previous); err != nil && !os.IsNotExist(err) {
+	if err := r.rename(r.live, r.previous); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := atomicfile.RenameNoReplace(r.next, r.live); err != nil {
+	if err := r.rename(r.next, r.live); err != nil {
 		return err
 	}
-	if err := atomicfile.Replace(pending, mirrorJournalPath(r.live)); err != nil {
+	if err := r.replace(pending, mirrorJournalPath(r.live)); err != nil {
 		return err
 	}
-	return newMirrorJournalStore().syncDirectory(filepath.Dir(r.live))
+	committed = true
+	if err := r.syncDirectory(filepath.Dir(r.live)); err != nil {
+		log.Printf("remote sync: sync committed mirror directory: %v", err)
+	}
+	return nil
 }
 
 func (r mirrorRefresh) deleteFiles(paths []string) error {

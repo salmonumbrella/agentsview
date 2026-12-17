@@ -530,7 +530,9 @@ func (hs RemoteSync) prepare(
 		}
 	}()
 	if hs.DataDir == "" {
-		prepared.fetchOriginMetadata(ctx)
+		if err := prepared.fetchOriginMetadata(ctx); err != nil {
+			return nil, err
+		}
 		prepared.root, err = hs.downloadAndExtract(ctx, targets)
 		if err != nil {
 			return nil, err
@@ -560,7 +562,9 @@ func (hs RemoteSync) prepare(
 	// manifest so concurrent syncs serialize cursor reads and every snapshot at
 	// or before this revision corresponds to transcripts already on the
 	// remote's disk when the transfer starts.
-	prepared.fetchOriginMetadata(ctx)
+	if err := prepared.fetchOriginMetadata(ctx); err != nil {
+		return nil, err
+	}
 	dirScoped, fileScoped := targets.SplitFileScoped()
 	hs.reportProgressDetail("Fetching and comparing session manifest from " + hs.Host)
 	// The mirror is compared while the manifest streams in. The diff only
@@ -1399,18 +1403,21 @@ func (hs RemoteSync) prepareMirror(
 	}, nil
 }
 
-func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) {
+func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) error {
 	if !p.targets.OriginMetadataSupported || p.sync.DB == nil {
-		return
+		return nil
 	}
 	source, ok := p.sync.Source.(OriginMetadataSource)
 	if !ok {
-		return
+		return nil
 	}
 	cursor, err := p.sync.DB.LoadRemoteOriginMetadataCursor(ctx, p.sync.Host)
 	if err != nil {
+		if p.targets.CollectionRestricted {
+			return fmt.Errorf("read origin metadata cursor: %w", err)
+		}
 		log.Printf("remote sync (%s): read origin metadata cursor: %v", p.sync.Host, err)
-		return
+		return nil
 	}
 	p.originMetadataCursor = cursor
 	p.originTargetDirs = originTargetDirsKey(p.targets)
@@ -1428,13 +1435,17 @@ func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) {
 	resp, err := source.OriginMetadata(ctx, req)
 	logRemotePhase(p.sync.Host, "origin-metadata", started)
 	if err != nil {
+		if p.targets.CollectionRestricted {
+			return fmt.Errorf("fetch origin metadata: %w", err)
+		}
 		log.Printf("remote sync (%s): fetch origin metadata: %v", p.sync.Host, err)
-		return
+		return nil
 	}
 	if !resp.Available {
-		return
+		return nil
 	}
 	p.originMetadata = &resp
+	return nil
 }
 
 func (p *PreparedRemote) originMetadataProvider() syncpkg.OriginMetadataProvider {
@@ -1496,7 +1507,11 @@ func originTargetDirsKey(targets TargetSet) string {
 		}
 	}
 	slices.Sort(dirs)
-	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(dirs), "\x01")))
+	key := strings.Join(slices.Compact(dirs), "\x01")
+	if targets.CollectionRestricted {
+		key += "\x00restricted"
+	}
+	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:8])
 }
 

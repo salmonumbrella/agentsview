@@ -126,3 +126,14 @@ func TestCollectionRestrictionRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteCollectionSkipsListedRootInsideExcludedRoot(t *testing.T) {
+	cfg, root := serveTestConfig(t)
+	personal := filepath.Join(root, "personal")
+	writeServeTestSession(t, personal)
+	cfg.AgentDirs[parser.AgentClaude] = []string{root, personal}
+	cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {personal}}
+	targets, err := ResolveTargets(t.Context(), cfg)
+	require.NoError(t, err)
+	assert.Empty(t, targets.Dirs[parser.AgentClaude])
+}

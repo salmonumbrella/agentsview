@@ -400,6 +400,13 @@ func filterForbiddenTargets(t TargetSet) TargetSet {
 		fileScopedAgents[agent] = struct{}{}
 	}
 	for agent, dirs := range t.Dirs {
+		if t.CollectionRestricted {
+			for _, dir := range dirs {
+				if forbidden.within(dir) {
+					log.Printf("remote sync: omitting %s source %q because it is inside an excluded source", agent, dir)
+				}
+			}
+		}
 		kept := withoutForbidden(dirs, forbidden)
 		if len(kept) == 0 {
 			delete(t.Dirs, agent)

@@ -508,8 +508,10 @@ syncable source corpus for it.
    fetches the file again.
 1. The collector stages changes beside the mirror, preserving remote
    modification times. It hard-links unchanged files and copies them on
-   filesystems without hard links. Appends use private copies. If any transfer
-   or extraction fails, the previous mirror stays intact.
+   filesystems without hard links. Each changed pull walks the entire mirror and
+   needs space for copied files when hard links are unavailable. Appends use
+   private copies. If any transfer or extraction fails, the previous mirror
+   stays intact.
 1. Once all transfers finish, the collector replaces the mirror and activates
    its recovery journal. When more than 8,192 files change or their paths
    exceed 2 MiB, the journal records one full import and the collector re-reads

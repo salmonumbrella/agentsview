@@ -243,14 +243,23 @@ func TestRemoteSyncOriginMetadataHTTPWorktreeCatchUpAndUpdates(t *testing.T) {
 
 type flakyOriginSource struct {
 	remotesync.HTTPSource
-	failOrigin atomic.Bool
-	calls      atomic.Int32
+	failOrigin  atomic.Bool
+	restricted  atomic.Bool
+	calls       atomic.Int32
+	lastRequest remotesync.OriginMetadataRequest
+}
+
+func (f *flakyOriginSource) Targets(ctx context.Context) (remotesync.TargetSet, error) {
+	targets, err := f.HTTPSource.Targets(ctx)
+	targets.CollectionRestricted = f.restricted.Load()
+	return targets, err
 }
 
 func (f *flakyOriginSource) OriginMetadata(
 	ctx context.Context, req remotesync.OriginMetadataRequest,
 ) (remotesync.OriginMetadataResponse, error) {
 	f.calls.Add(1)
+	f.lastRequest = req
 	if f.failOrigin.Load() {
 		return remotesync.OriginMetadataResponse{}, errors.New("temporary origin metadata error")
 	}
@@ -330,6 +339,21 @@ func TestRemoteSyncOriginMetadataRetryLegacyAndRebuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "gadgets_wt", sBefore.Project)
 
+	// A restricted refresh must stop before changing the existing mirror.
+	mirror := remotesync.MirrorDir(collectorDataDir, "devbox")
+	mirrored := remotesync.RemappedDir(mirror, filepath.Join(projDir, "sess-r1.jsonl"))
+	before, err := os.ReadFile(mirrored)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(projDir, "sess-r1.jsonl"), []byte("changed"), 0o644))
+	flaky.restricted.Store(true)
+	_, err = (remotesync.RemoteSync{Host: "devbox", Source: flaky, DB: collectorDB, DataDir: collectorDataDir}).Prepare(ctx)
+	require.ErrorContains(t, err, "fetch origin metadata")
+	after, err := os.ReadFile(mirrored)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	require.NoError(t, os.WriteFile(filepath.Join(projDir, "sess-r1.jsonl"), before, 0o644))
+	flaky.restricted.Store(false)
+
 	// Sync 2 (idle): origin metadata succeeds -> repairs sess-r1 and advances cursor.
 	flaky.failOrigin.Store(false)
 	p2, err := (remotesync.RemoteSync{
@@ -342,6 +366,18 @@ func TestRemoteSyncOriginMetadataRetryLegacyAndRebuild(t *testing.T) {
 	_, err = p2.ImportActive(ctx)
 	require.NoError(t, err)
 	require.NoError(t, p2.Close())
+
+	// Lifting a restriction must request identities again even if the
+	// advertised directories did not change.
+	for _, restricted := range []bool{true, false} {
+		flaky.restricted.Store(restricted)
+		prepared, prepareErr := (remotesync.RemoteSync{Host: "devbox", Source: flaky, DB: collectorDB, DataDir: collectorDataDir}).Prepare(ctx)
+		require.NoError(t, prepareErr)
+		assert.Equal(t, remotesync.OriginMetadataRequest{}, flaky.lastRequest)
+		_, importErr := prepared.ImportActive(ctx)
+		require.NoError(t, importErr)
+		require.NoError(t, prepared.Close())
+	}
 
 	sAfter, err := collectorDB.GetSession(ctx, "devbox~sess-r1")
 	require.NoError(t, err)
