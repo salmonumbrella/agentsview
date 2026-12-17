@@ -36,6 +36,8 @@ type FrictionFinding struct {
 	// ListFrictionFindings reads the current project and machine from the session.
 	Project string
 	Machine string
+	// ListFrictionFindings resolves SkillName from archived tool calls at read time.
+	SkillName string
 	// Retry is resolved on the findings read path from archived tool results.
 	Retry *FrictionRetry
 }

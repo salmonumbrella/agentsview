@@ -50,6 +50,7 @@ type FrictionFindingFilter struct {
 	Kind        string
 	SessionID   string
 	Project     string
+	SkillName   string
 	Fingerprint string
 	Limit       int
 	Cursor      string
@@ -142,6 +143,10 @@ func (db *DB) ListFrictionFindings(
 	if f.Project != "" {
 		add("s.project = ?", f.Project)
 	}
+	skill := FrictionSkillSQL(true)
+	if f.SkillName != "" {
+		add(skill+" = ?", f.SkillName)
+	}
 	if f.Fingerprint != "" {
 		add("ff.fingerprint = ?", f.Fingerprint)
 	}
@@ -154,7 +159,7 @@ func (db *DB) ListFrictionFindings(
 			ORDER BY ff.session_id, ff.seq, ff.id LIMIT ? OFFSET ?
 		)
 		SELECT ff.session_id, ff.project, ff.machine, ff.kind, ff.detector, ff.message_ordinal,
-			ff.call_index, ff.tool_name, ff.label, ff.text, ff.evidence,
+			ff.call_index, ff.tool_name, ` + skill + `, ff.label, ff.text, ff.evidence,
 			ff.title, ff.fingerprint, ff.occurred_at, ff.seq, ff.rules_version, ` + retryCols + `
 		FROM page ff ` + retryJoin + `
 		ORDER BY ff.session_id, ff.seq, ff.id`
@@ -173,7 +178,7 @@ func (db *DB) ListFrictionFindings(
 			occurred                 sql.NullString
 		)
 		if err := rows.Scan(&r.SessionID, &r.Project, &r.Machine, &r.Kind, &r.Detector, &ordinal,
-			&callIndex, &r.ToolName, &r.Label, &r.Text, &r.Evidence,
+			&callIndex, &r.ToolName, &r.SkillName, &r.Label, &r.Text, &r.Evidence,
 			&r.Title, &r.Fingerprint, &occurred, &r.Seq, &r.RulesVersion, &retryOrdinal, &retryIndex); err != nil {
 			return nil, "", fmt.Errorf("scanning friction finding: %w", err)
 		}

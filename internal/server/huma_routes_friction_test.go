@@ -222,8 +222,10 @@ func TestFrictionListRoutes(t *testing.T) {
 	te := setup(t)
 	seedFrictionDigest(t, te.db, "2026-09-14")
 	require.NoError(t, te.db.UpsertSession(t.Context(), db.Session{ID: "claude:s1", Project: "p", Machine: "m", Agent: "claude", MessageCount: 1}))
+	dbtest.SeedMessages(t, te.db, db.Message{SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}, {ToolName: "Bash"}}})
 	require.NoError(t, te.db.UpdateSessionSignals(t.Context(), "claude:s1", db.SessionSignalUpdate{Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Hash: "h", Findings: []db.FrictionFinding{
-		{SessionID: "claude:s1", Kind: "error", Detector: "error", ToolName: "Bash", Title: "t1", Fingerprint: "fl1:x", Seq: 0, RulesVersion: friction.RulesVersion},
+		{SessionID: "claude:s1", Kind: "error", Detector: "error", ToolName: "Bash", MessageOrdinal: new(1), CallIndex: new(1), Title: "t1", Fingerprint: "fl1:x", Seq: 0, RulesVersion: friction.RulesVersion},
 		{SessionID: "claude:s1", Kind: "workaround", Detector: "workaround", Label: "for now", Title: "t2", Fingerprint: "fl1:y", Seq: 1, RulesVersion: friction.RulesVersion},
 		{SessionID: "claude:s1", Kind: "frustration", Detector: "frustration", Text: "why is this still broken", Title: "t3", Fingerprint: "fl1:z", Seq: 2, RulesVersion: friction.RulesVersion},
 	}}}))
@@ -237,6 +239,8 @@ func TestFrictionListRoutes(t *testing.T) {
 	}{
 		{"findings_all", "/api/v1/friction/findings", http.StatusOK, 3, ""},
 		{"findings_project", "/api/v1/friction/findings?project=p&kind=error", http.StatusOK, 1, ""},
+		{"findings_skill", "/api/v1/friction/findings?skill_name=alpha", http.StatusOK, 1, ""},
+		{"findings_unknown_skill", "/api/v1/friction/findings?skill_name=missing", http.StatusOK, 0, ""},
 		{"findings_unknown_project", "/api/v1/friction/findings?project=missing&limit=1", http.StatusOK, 0, ""},
 		{"findings_kind", "/api/v1/friction/findings?kind=error", http.StatusOK, 1, ""},
 		{"findings_kind_frustration", "/api/v1/friction/findings?kind=frustration", http.StatusOK, 1, ""},
@@ -270,6 +274,12 @@ func TestFrictionListRoutes(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, "p", item["project"])
 				assert.Equal(t, "m", item["machine"])
+				if tt.name == "findings_skill" {
+					assert.Equal(t, "alpha", item["skill_name"])
+				}
+				if tt.name == "findings_kind_frustration" {
+					assert.Equal(t, "", item["skill_name"])
+				}
 			}
 			assert.Equal(t, tt.next, body["next_cursor"])
 		})

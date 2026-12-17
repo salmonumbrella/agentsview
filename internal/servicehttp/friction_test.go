@@ -77,7 +77,7 @@ func TestHTTPFrictionService(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/version":
-			_, _ = w.Write([]byte(`{"api_version":80,"data_version":1,"friction_readable":true}`))
+			_, _ = w.Write([]byte(`{"api_version":83,"data_version":1,"friction_readable":true}`))
 		case "/api/v1/friction/groups":
 			w.WriteHeader(http.StatusNotImplemented)
 			_, _ = w.Write([]byte(`{"error":"upgrade the writable archive"}`))
@@ -89,6 +89,10 @@ func TestHTTPFrictionService(t *testing.T) {
 			w.Header().Set("Content-Type", "text/markdown")
 			_, _ = w.Write([]byte("# Friction Log — 2026-09-14\n"))
 		case "/api/v1/friction/findings":
+			if r.URL.Query().Get("skill_name") == "alpha" {
+				_, _ = w.Write([]byte(`{"findings":[{"session_id":"claude:s1","skill_name":"alpha"}],"next_cursor":""}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"findings":[{"session_id":"claude:s1","project":"demo","machine":"runner","kind":"error","detector":"error","message_ordinal":9,"call_index":null,"tool_name":"Bash","label":"","text":"boom","evidence":"","title":"t","fingerprint":"fl1:x","occurred_at":null,"seq":0,"rules_version":"friction-v1"}],"next_cursor":"1"}`))
 		case "/api/v1/friction/patterns":
 			_, _ = w.Write([]byte(`{"patterns":[{"fingerprint":"fl1:x","kind":"error","title":"t","first_seen_date":"2026-09-10","last_seen_date":"2026-09-14","occurrence_count":4,"session_count":3,"last_subject_id":"claude:s1","last_ordinal":9}],"next_cursor":""}`))
@@ -127,6 +131,21 @@ func TestHTTPFrictionService(t *testing.T) {
 	assert.Equal(t, "runner", findings.Findings[0].Machine)
 	assert.Equal(t, "1", findings.NextCursor)
 	assert.Contains(t, paths, "/api/v1/friction/findings?date=2026-09-14&kind=error&limit=1&project=demo")
+
+	filter := service.FrictionFindingFilter{SkillName: "alpha"}
+	findings, err = fs.FrictionFindings(t.Context(), filter)
+	require.NoError(t, err)
+	require.Len(t, findings.Findings, 1)
+	assert.Equal(t, new("alpha"), findings.Findings[0].SkillName)
+	assert.Contains(t, paths, "/api/v1/friction/findings?skill_name=alpha")
+
+	beforeSkills := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 82, FrictionReadable: true}).(service.FrictionService)
+	_, err = beforeSkills.FrictionFindings(t.Context(), filter)
+	require.ErrorContains(t, err, "server API version 82 does not support")
+	findings, err = beforeSkills.FrictionFindings(t.Context(), service.FrictionFindingFilter{})
+	require.NoError(t, err)
+	require.Len(t, findings.Findings, 1)
+	assert.Nil(t, findings.Findings[0].SkillName)
 
 	old := NewHTTPBackendForServer(ts.URL, "", HTTPServerCapabilities{APIVersion: 79, FrictionReadable: true}).(service.FrictionService)
 	_, err = old.FrictionFindings(t.Context(), service.FrictionFindingFilter{Project: "demo"})

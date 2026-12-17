@@ -5884,6 +5884,9 @@ components:
           type: integer
         session_id:
           type: string
+        skill_name:
+          description: Latest skill marker at or before the finding in this session since compaction, or an empty string if none.
+          type: string
         text:
           type: string
         title:
@@ -5899,6 +5902,7 @@ components:
         - message_ordinal
         - call_index
         - tool_name
+        - skill_name
         - label
         - text
         - evidence
@@ -16643,6 +16647,13 @@ paths:
           name: project
           schema:
             description: Exact session project name
+            type: string
+        - description: Exact skill name attributed to the finding
+          explode: false
+          in: query
+          name: skill_name
+          schema:
+            description: Exact skill name attributed to the finding
             type: string
         - description: Pattern fingerprint (fl1:<sha256>)
           explode: false

@@ -133,6 +133,66 @@ func TestListFrictionFindings(t *testing.T) {
 	}
 }
 
+func TestListFrictionFindingsSkill(t *testing.T) {
+	d := testDB(t)
+	const sid = "claude:skills"
+	insertSession(t, d, sid, "proj")
+	insertSession(t, d, "claude:other", "proj")
+	insertMessages(t, d, Message{SessionID: "claude:other", Ordinal: 0, Role: "assistant",
+		ToolCalls: []ToolCall{{ToolName: "Skill", SkillName: "other"}}})
+
+	calls := []ToolCall{{ToolName: "Skill", SkillName: " alpha "}}
+	for range 20 {
+		calls = append(calls, ToolCall{ToolName: "Bash"})
+	}
+	calls[19].SkillName = "   "
+	calls = append(calls, ToolCall{ToolName: "Skill", SkillName: "beta"})
+	insertMessages(t, d,
+		Message{SessionID: sid, Ordinal: 0, Role: "user"},
+		Message{SessionID: sid, Ordinal: 1, Role: "assistant", ToolCalls: calls},
+		Message{SessionID: sid, Ordinal: 2, Role: "assistant", ToolCalls: []ToolCall{{ToolName: "Bash"}}},
+		Message{SessionID: sid, Ordinal: 3, Role: "user", IsCompactBoundary: true},
+		Message{SessionID: sid, Ordinal: 4, Role: "user"},
+	)
+	require.NoError(t, d.replaceSessionFriction(t.Context(), sid, []FrictionFinding{
+		{Seq: 0, Kind: "correction", MessageOrdinal: new(0)},
+		{Seq: 1, Kind: "error", MessageOrdinal: new(1), CallIndex: new(0)},
+		{Seq: 2, Kind: "error", MessageOrdinal: new(1), CallIndex: new(20)},
+		{Seq: 3, Kind: "correction", MessageOrdinal: new(1)},
+		{Seq: 4, Kind: "error", MessageOrdinal: new(2), CallIndex: new(0)},
+		{Seq: 5, Kind: "correction", MessageOrdinal: new(3)},
+		{Seq: 6, Kind: "deferral", MessageOrdinal: new(4)},
+		{Seq: 7, Kind: "pattern", Detector: "pattern.context_pressure"},
+	}, "friction-v1", "hash"))
+
+	rows, _, err := d.ListFrictionFindings(t.Context(), FrictionFindingFilter{})
+	require.NoError(t, err)
+	var skills []string
+	for _, row := range rows {
+		skills = append(skills, row.SkillName)
+	}
+	assert.Equal(t, []string{"", "alpha", "alpha", "beta", "beta", "", "", ""}, skills)
+
+	for _, tt := range []struct {
+		name       string
+		filter     FrictionFindingFilter
+		want       []findingKey
+		wantCursor string
+	}{
+		{"all_matches", FrictionFindingFilter{SkillName: "alpha"}, []findingKey{{sid, 1}, {sid, 2}}, ""},
+		{"page_one", FrictionFindingFilter{SkillName: "alpha", Limit: 1}, []findingKey{{sid, 1}}, "1"},
+		{"page_two", FrictionFindingFilter{SkillName: "alpha", Limit: 1, Cursor: "1"}, []findingKey{{sid, 2}}, ""},
+		{"exact", FrictionFindingFilter{SkillName: "Alpha"}, []findingKey{}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rows, next, err := d.ListFrictionFindings(t.Context(), tt.filter)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, findingKeys(rows))
+			assert.Equal(t, tt.wantCursor, next)
+		})
+	}
+}
+
 func TestListFrictionDigests(t *testing.T) {
 	d := testDB(t)
 	seedFrictionListFixture(t, d)

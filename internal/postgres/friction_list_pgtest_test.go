@@ -20,14 +20,32 @@ import (
 type frictionFixtureFinding struct {
 	sid, kind, detector, fp string
 	seq                     int
-	ord                     *int
+	ord, call               *int
 }
 
 var frictionFixtureFindings = []frictionFixtureFinding{
-	{"claude:s1", "correction", "correction.coding", "fl1:aaa", 0, new(3)},
-	{"claude:s1", "error", "error", "fl1:bbb", 1, new(5)},
-	{"claude:s2", "pattern", "pattern.retry_loop", "fl1:ccc", 0, nil},
-	{"claude:gone", "error", "error", "fl1:bbb", 0, new(1)},
+	{"claude:s1", "error", "error", "fl1:bbb", 0, new(3), new(0)},
+	{"claude:s1", "correction", "correction.coding", "fl1:aaa", 1, new(3), nil},
+	{"claude:s1", "error", "error", "fl1:bbb", 2, new(5), new(0)},
+	{"claude:s1", "error", "error", "fl1:bbb", 3, new(5), new(1)},
+	{"claude:s1", "deferral", "deferral", "fl1:ddd", 4, new(7), nil},
+	{"claude:s2", "pattern", "pattern.retry_loop", "fl1:ccc", 0, nil, nil},
+	{"claude:gone", "error", "error", "fl1:bbb", 0, new(1), nil},
+}
+
+func frictionFixtureMessages() []db.Message {
+	return []db.Message{
+		{SessionID: "claude:s1", Ordinal: 3, Role: "assistant", ToolCalls: []db.ToolCall{
+			{ToolName: "Bash"}, {ToolName: "Skill", SkillName: " alpha "},
+		}},
+		{SessionID: "claude:s1", Ordinal: 5, Role: "assistant", ToolCalls: []db.ToolCall{
+			{ToolName: "Bash"}, {ToolName: "Skill", SkillName: "beta"},
+		}},
+		{SessionID: "claude:s1", Ordinal: 6, Role: "user", IsCompactBoundary: true},
+		{SessionID: "claude:s2", Ordinal: 2, Role: "assistant", ToolCalls: []db.ToolCall{
+			{ToolName: "Skill", SkillName: "other"},
+		}},
+	}
 }
 
 var frictionFixtureAt = time.Date(2026, 9, 14, 10, 0, 0, 0, time.UTC)
@@ -79,11 +97,12 @@ func seedFrictionSQLite(t *testing.T) *db.DB {
 		dbtest.SeedSession(t, d, f.sid, project, func(s *db.Session) { s.Machine = machine })
 		bySession[f.sid] = append(bySession[f.sid], db.FrictionFinding{
 			SessionID: f.sid, Kind: f.kind, Detector: f.detector,
-			MessageOrdinal: f.ord, Title: "[friction/" + f.kind + "] " + f.sid,
+			MessageOrdinal: f.ord, CallIndex: f.call, Title: "[friction/" + f.kind + "] " + f.sid,
 			Fingerprint: f.fp, OccurredAt: &frictionFixtureAt, Seq: f.seq,
 			RulesVersion: "friction-v1",
 		})
 	}
+	dbtest.SeedMessages(t, d, frictionFixtureMessages()...)
 	for sid, rows := range bySession {
 		require.NoError(t, d.UpdateSessionSignals(ctx, sid, db.SessionSignalUpdate{
 			Friction: &db.SessionFrictionUpdate{Findings: rows, RulesVersion: "friction-v1", Hash: "hash-" + sid},
@@ -128,10 +147,22 @@ func seedFrictionPG(t *testing.T, store *Store) {
 			INSERT INTO friction_findings (session_id, kind, detector,
 				message_ordinal, call_index, tool_name, label, text, evidence,
 				title, fingerprint, occurred_at, seq, rules_version)
-			VALUES ($1,$2,$3,$4,NULL,'','','','',$5,$6,$7,$8,'friction-v1')`,
-			f.sid, f.kind, f.detector, f.ord, "[friction/"+f.kind+"] "+f.sid,
+			VALUES ($1,$2,$3,$4,$5,'','','','',$6,$7,$8,$9,'friction-v1')`,
+			f.sid, f.kind, f.detector, f.ord, f.call, "[friction/"+f.kind+"] "+f.sid,
 			f.fp, frictionFixtureAt, f.seq)
 		require.NoError(t, err, "insert finding")
+	}
+	for _, m := range frictionFixtureMessages() {
+		_, err := pg.ExecContext(ctx, `INSERT INTO messages
+			(session_id, ordinal, role, content, is_compact_boundary) VALUES ($1,$2,$3,'',$4)`,
+			m.SessionID, m.Ordinal, m.Role, m.IsCompactBoundary)
+		require.NoError(t, err)
+		for i, call := range m.ToolCalls {
+			_, err := pg.ExecContext(ctx, `INSERT INTO tool_calls
+				(session_id, message_ordinal, call_index, tool_name, category, skill_name)
+				VALUES ($1,$2,$3,$4,'',$5)`, m.SessionID, m.Ordinal, i, call.ToolName, call.SkillName)
+			require.NoError(t, err)
+		}
 	}
 	for _, dg := range frictionFixtureDigests() {
 		require.NoError(t, store.SaveFrictionDigest(ctx, dg.d,
@@ -159,6 +190,8 @@ func TestFrictionListParity(t *testing.T) {
 		"project_page_one": {Project: "proj", Limit: 1},
 		"project_page_two": {Project: "proj", Limit: 1, Cursor: "1"},
 		"unknown_project":  {Project: "missing", Limit: 1},
+		"skill_page_one":   {SkillName: "alpha", Limit: 1},
+		"skill_page_two":   {SkillName: "alpha", Limit: 1, Cursor: "1"},
 		"fingerprint":      {Fingerprint: "fl1:bbb"},
 		"date":             {Date: "2026-09-14"},
 		"page_one":         {Limit: 2},
@@ -178,6 +211,13 @@ func TestFrictionListParity(t *testing.T) {
 			}
 			assert.Equal(t, want, got)
 			assert.Equal(t, wantNext, gotNext)
+			if name == "all" {
+				var skills []string
+				for _, r := range got {
+					skills = append(skills, r.SkillName)
+				}
+				assert.Equal(t, []string{"", "alpha", "alpha", "beta", "", ""}, skills)
+			}
 		})
 	}
 

@@ -561,6 +561,7 @@ func newFrictionFindingsCommand() *cobra.Command {
 	cmd.Flags().StringVar(&f.Kind, "kind", "", "correction, error, workaround, deferral, pattern, frustration or interruption")
 	cmd.Flags().StringVar(&f.SessionID, "session", "", "Session ID")
 	cmd.Flags().StringVar(&f.Project, "project", "", "Only findings from this exact project name")
+	cmd.Flags().StringVar(&f.SkillName, "skill", "", "Only findings attributed to this exact skill name")
 	cmd.Flags().IntVar(&f.Limit, "limit", 0, "Page size (default 100, max 1000)")
 	cmd.Flags().StringVar(&f.Cursor, "cursor", "", "Cursor from a previous page")
 	cmd.Flags().StringVar(&format, "format", "table", "Output format: table or json")

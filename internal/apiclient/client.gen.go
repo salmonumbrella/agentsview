@@ -26673,6 +26673,9 @@ type GetAPIV1FrictionFindingsQuery struct {
 	// Project Exact session project name
 	Project *string `json:"project,omitempty"`
 
+	// SkillName Exact skill name attributed to the finding
+	SkillName *string `json:"skill_name,omitempty"`
+
 	// Fingerprint Pattern fingerprint (fl1:<sha256>)
 	Fingerprint *string `json:"fingerprint,omitempty"`
 
@@ -34091,9 +34094,12 @@ type FrictionFindingItem struct {
 	RulesVersion   string           `json:"rules_version" validate:"required"`
 	Seq            int64            `json:"seq"`
 	SessionID      string           `json:"session_id" validate:"required"`
-	Text           string           `json:"text" validate:"required"`
-	Title          string           `json:"title" validate:"required"`
-	ToolName       string           `json:"tool_name" validate:"required"`
+
+	// SkillName Latest skill marker at or before the finding in this session since compaction, or an empty string if none.
+	SkillName string `json:"skill_name" validate:"required"`
+	Text      string `json:"text" validate:"required"`
+	Title     string `json:"title" validate:"required"`
+	ToolName  string `json:"tool_name" validate:"required"`
 }
 
 func (f FrictionFindingItem) Validate() error {
@@ -34136,6 +34142,9 @@ func (f FrictionFindingItem) Validate() error {
 	}
 	if err := typesValidator.Var(f.SessionID, "required"); err != nil {
 		errors = errors.Append("SessionID", err)
+	}
+	if err := typesValidator.Var(f.SkillName, "required"); err != nil {
+		errors = errors.Append("SkillName", err)
 	}
 	if err := typesValidator.Var(f.Text, "required"); err != nil {
 		errors = errors.Append("Text", err)

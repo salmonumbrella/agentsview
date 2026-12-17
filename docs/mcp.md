@@ -117,7 +117,7 @@ client sees these tools:
 | `agentsview_skills`           | List and read the bundled conversation-history guide                                                      |
 | `search_docs`                 | Search the AgentsView guides bundled with this version                                                    |
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
-| `list_friction_findings`      | Page through individual findings with each session's project and machine                                  |
+| `list_friction_findings`      | Page through findings with their project, machine, and attributed skill                                   |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
 | `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
 
@@ -158,6 +158,12 @@ and the project filter require daemon API version 80 or later. Pass
 `next_cursor` as `cursor` with the same filters until it is empty. An unknown
 project returns an empty `findings` array and an empty cursor. The page `limit`
 accepts 1–100 and defaults to 20 when omitted or out of range.
+
+Each finding also includes `skill_name`, the latest skill recorded in the
+session at or before the finding. Compaction clears the skill. An empty string
+means no skill applies. If an older daemon omits the field, MCP returns `null`.
+To filter by exact skill name, use `agentsview friction findings --skill NAME`
+or the HTTP query parameter `skill_name` with daemon API version 83 or later.
 
 `list_friction_patterns` accepts `kind`, `since`, and `limit` (default 20, max
 100). Each returned pattern includes its linked [Kata](/docs/kata/) issue as
