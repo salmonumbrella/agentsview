@@ -308,7 +308,7 @@ func TestPGRecallVectorScopedCoverageAndSwitch(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"north"}, page.ExcludedWorkstations)
 	}
-	_, err = s.pg.ExecContext(ctx, `UPDATE recall_vector_push_state SET publication=NULL WHERE entry_id='apple'`)
+	_, err = s.pg.ExecContext(ctx, `DELETE FROM vector_generation_machines WHERE machine IN (SELECT publication FROM recall_vector_push_state WHERE entry_id='apple')`)
 	require.NoError(t, err)
 	_, err = store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: "vector"})
 	require.ErrorIs(t, err, db.ErrSemanticUnavailable)
@@ -354,7 +354,12 @@ func TestPGRecallVectorDropAndSnapshot(t *testing.T) {
 	s.vectorSource = src
 	pushRecallFixture(t, s, false)
 	_, err = store.QueryRecallEntries(ctx, db.RecallQuery{Mode: "vector", Text: "warehouse"})
-	require.ErrorContains(t, err, "2 compatible Recall generations")
+	require.ErrorContains(t, err, "ambiguous Recall generations")
+	for _, part := range []string{"fruit", "fruit-v1", "fruit-v2", "orchard", "other"} {
+		assert.ErrorContains(t, err, part)
+	}
+	_, err = store.QueryRecallEntries(ctx, db.RecallQuery{Text: "inventory"})
+	require.NoError(t, err)
 	gens, err := ListVectorGenerations(ctx, s.pg)
 	require.NoError(t, err)
 	require.Len(t, gens, 2)
@@ -385,4 +390,37 @@ func TestPGRecallEmptyPendingPublication(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, countRows(t, s.pg, "SELECT count(*) FROM vector_generations WHERE fingerprint='fruit'"))
 	pushRecallFixture(t, s, false)
+}
+
+func TestPGRecallScopedWitnessFreshness(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, store, src := recallStation(t, testPGSchemaURL(t, pgPushTestSchema), "north", "apple", []float32{1, 0, 0})
+	s.projects = []string{"orchard"}
+	s.syncStateTarget = pushSyncStateScope("", s.projects, nil)
+	s.syncState = newScopedSyncStateStore(s.local, s.syncStateTarget, false)
+	pushRecallFixture(t, s, false)
+	installRecallSearcher(t, store, src.gen, 0, fixedEncoder([]float32{1, 0, 0}))
+	s.projects, s.syncState, s.syncStateTarget = nil, nil, ""
+	s.vectorSource = nil
+	editRecallFixture(t, s.local, "UPDATE recall_entries SET title='Pack apples'")
+	pushRecallFixture(t, s, false)
+	for _, mode := range []string{"vector", "hybrid"} {
+		_, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "inventory", Mode: mode})
+		require.ErrorIs(t, err, db.ErrSemanticUnavailable)
+		assert.ErrorContains(t, err, "north (lag 1 revision)")
+	}
+	src.gen.CorpusRevision, _ = s.local.RecallCorpusRevision(ctx)
+	s.vectorSource = src
+	pushRecallFixture(t, s, true)
+	assert.Equal(t, 1, countRows(t, s.pg, "SELECT count(*) FROM vector_generation_machines"))
+	seedRecall(t, s.local, "new-source", "new-entry")
+	s.vectorSource = nil
+	pushRecallFixture(t, s, false)
+	installRecallSearcher(t, store, src.gen, 10, fixedEncoder([]float32{1, 0, 0}))
+	for _, mode := range []string{"vector", "hybrid"} {
+		page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "inventory", Mode: mode})
+		require.NoError(t, err)
+		assert.Empty(t, page.ExcludedWorkstations)
+	}
 }

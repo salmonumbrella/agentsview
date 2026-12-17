@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"go.kenn.io/agentsview/internal/db"
 )
@@ -23,6 +25,15 @@ type VectorGenerationInfo struct {
 
 func (g VectorGenerationInfo) IsRecall() bool {
 	return g.Params["doc_unit_scheme"] == "recall_entry_v2"
+}
+
+// RecallGenerationAmbiguity describes incompatible extraction corpora sharing a recipe.
+func RecallGenerationAmbiguity(gens []VectorGenerationInfo) string {
+	parts := make([]string, 0, len(gens))
+	for _, g := range gens {
+		parts = append(parts, fmt.Sprintf("model %q, generation fingerprint %q, corpus fingerprint %q", g.Model, g.Fingerprint, g.Params["corpus_fingerprint"]))
+	}
+	return "ambiguous Recall generations: " + strings.Join(parts, "; ") + "; align extraction settings and repush, or remove obsolete generations with 'agentsview replica pg vectors drop <id>'"
 }
 
 // VectorPushChunk is one embedded slice of a document. ChunkIndex is stable

@@ -23,10 +23,10 @@ CREATE TABLE IF NOT EXISTS recall_vector_push_state (
     generation_id BIGINT NOT NULL REFERENCES vector_generations(id) ON DELETE CASCADE,
     entry_id TEXT NOT NULL REFERENCES recall_vector_documents(entry_id) ON DELETE CASCADE,
     doc_agg_hash TEXT NOT NULL,
+    publication TEXT NOT NULL,
     PRIMARY KEY (generation_id, entry_id)
 );
 CREATE INDEX IF NOT EXISTS idx_recall_vector_state_entry ON recall_vector_push_state(entry_id);
-ALTER TABLE recall_vector_push_state ADD COLUMN IF NOT EXISTS publication TEXT;
 `
 
 func (s *Sync) prepareRecallVectors(ctx context.Context, info storage.VectorGenerationInfo, res *storage.VectorPushResult) error {
@@ -156,7 +156,7 @@ func (s *Sync) advanceRecallCorpus(ctx context.Context, key, revision string, ge
 		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT m.generation_id FROM vector_generation_machines m
 			JOIN vector_generations g ON g.id=m.generation_id
 			WHERE g.params->>'doc_unit_scheme'='recall_entry_v2' AND m.generation_id<>$1
-			AND (m.machine=$2 OR ($3 AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
+			AND (m.machine=$2 OR ($3 AND $4<>'' AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
 		if err != nil {
 			return err
 		}
@@ -191,7 +191,7 @@ func (s *Sync) advanceRecallCorpus(ctx context.Context, key, revision string, ge
 		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM vector_generation_machines m USING vector_generations g
 			WHERE g.id=m.generation_id AND g.params->>'doc_unit_scheme'='recall_entry_v2' AND m.generation_id<>$1
-			AND (m.machine=$2 OR ($3 AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
+			AND (m.machine=$2 OR ($3 AND $4<>'' AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$4))`, genID, key, !s.isFiltered(), owner.markerID)
 		if err != nil {
 			return err
 		}
@@ -201,8 +201,9 @@ func (s *Sync) advanceRecallCorpus(ctx context.Context, key, revision string, ge
 		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE vector_generation_machines m SET corpus_revision=$2
-		FROM vector_generations g WHERE g.id=m.generation_id AND m.machine=$1
-		AND g.params->>'doc_unit_scheme'='recall_entry_v2' AND corpus_revision IS DISTINCT FROM $2`, key, revision)
+		FROM vector_generations g WHERE g.id=m.generation_id
+		AND (m.machine=$1 OR ($3<>'' AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$3))
+		AND g.params->>'doc_unit_scheme'='recall_entry_v2' AND corpus_revision IS DISTINCT FROM $2`, key, revision, owner.markerID)
 	if err != nil {
 		return err
 	}
@@ -343,6 +344,13 @@ func (s *Sync) pushRecallVectors(ctx context.Context, exp storage.VectorExport, 
 		return err
 	} else if n == 0 {
 		return errors.New("Recall generation changed during push, retry")
+	}
+	// A completed unfiltered export replaces this owner's scoped witnesses.
+	if !s.isFiltered() && completed != "" && completed == revision && owner.markerID != "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM vector_generation_machines m WHERE m.generation_id=$1 AND m.machine<>$2
+			AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=$3`, res.GenerationID, key, owner.markerID); err != nil {
+			return err
+		}
 	}
 	if err := bumpRecallRevisionTx(ctx, tx); err != nil {
 		return err

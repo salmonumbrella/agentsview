@@ -58,13 +58,6 @@ type Export struct {
 	gen  ActiveExport
 }
 
-// CorpusFingerprint identifies the extraction corpus used by the last
-// Recall mirror refresh, even while the first build is still filling.
-func (ix *Index) CorpusFingerprint(ctx context.Context) (string, error) {
-	value, _, err := ix.metaGet(ctx, corpusFingerprintMetaKey)
-	return value, err
-}
-
 // BeginExport opens one snapshot for the requested scope. The rebuild marker
 // is read before the snapshot opens; a rebuild that starts afterwards
 // invalidates stamps, which the in-snapshot coverage check then reports as

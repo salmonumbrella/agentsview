@@ -192,7 +192,7 @@ func TestReplicaRecallRecipeSelection(t *testing.T) {
 		{"Recall alone", []storage.VectorGenerationInfo{first}, ""},
 		{"shared model", []storage.VectorGenerationInfo{first, msg}, ""},
 		{"different model keeps message adoption", []storage.VectorGenerationInfo{other, msg}, other.Fingerprint},
-		{"two corpora", []storage.VectorGenerationInfo{first, second}, "2 compatible Recall generations"},
+		{"two corpora", []storage.VectorGenerationInfo{first, second}, "ambiguous Recall generations"},
 		{"no Recall", []storage.VectorGenerationInfo{msg}, "no matching Recall generation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -207,6 +207,11 @@ func TestReplicaRecallRecipeSelection(t *testing.T) {
 				assert.Empty(t, p.opened)
 				if len(tc.gens) == 2 && tc.gens[1].IsRecall() {
 					assert.Contains(t, store.reason, "pg vectors drop <id>")
+					for _, g := range tc.gens {
+						assert.Contains(t, store.reason, g.Model)
+						assert.Contains(t, store.reason, g.Fingerprint)
+						assert.Contains(t, store.reason, g.Params["corpus_fingerprint"])
+					}
 				}
 				return
 			}

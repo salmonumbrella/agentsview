@@ -183,7 +183,7 @@ func wireReplicaRecallVectorSearch(ctx context.Context, cfg config.VectorConfig,
 		recallStore.SetRecallSemanticUnavailableReason(reason)
 		recallStore.SetRecallVectorSearcher(searcher)
 	default:
-		recallStore.SetRecallSemanticUnavailableReason(fmt.Sprintf("%d compatible Recall generations, remove obsolete ones with 'agentsview replica pg vectors drop <id>'", len(matches)))
+		recallStore.SetRecallSemanticUnavailableReason(storage.RecallGenerationAmbiguity(matches))
 	}
 	return nil
 }

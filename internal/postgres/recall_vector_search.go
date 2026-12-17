@@ -84,21 +84,39 @@ func (*recallVectorSearcher) MaxRecallSearchCandidates() int { return 0 }
 
 func (v *recallVectorSearcher) currentSnapshot(ctx context.Context) (db.RecallVectorSnapshot, error) {
 	var snap db.RecallVectorSnapshot
-	// Another workstation may publish a different extraction corpus after
-	// startup. Never keep serving just the first compatible generation.
-	var compatible int
-	err := v.queryExecutor().QueryRowContext(ctx, `SELECT g.fingerprint, revision::text,
-		(SELECT count(*) FROM vector_generations other
-		 WHERE other.model=g.model AND other.dimension=g.dimension
-		   AND other.params - 'corpus_fingerprint' = g.params - 'corpus_fingerprint')
-		FROM vector_generations g CROSS JOIN recall_revision WHERE g.id=$1`, v.genID).Scan(&snap.GenerationFingerprint, &snap.CorpusRevision, &compatible)
-	if err == nil && compatible > 1 {
-		return snap, db.NewSemanticUnavailableError(fmt.Sprintf("%d compatible Recall generations, remove obsolete ones with 'agentsview replica pg vectors drop <id>'", compatible))
-	}
+	err := v.queryExecutor().QueryRowContext(ctx, `SELECT g.fingerprint, revision::text
+  FROM vector_generations g CROSS JOIN recall_revision WHERE g.id=$1`, v.genID).Scan(&snap.GenerationFingerprint, &snap.CorpusRevision)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && snap.GenerationFingerprint != v.fingerprint) {
 		return snap, db.NewSemanticUnavailableError("Recall generation changed, restart pg serve")
 	}
-	return snap, err
+	if err != nil {
+		return snap, err
+	}
+	rows, err := v.queryExecutor().QueryContext(ctx, `SELECT other.fingerprint, other.model, other.params->>'corpus_fingerprint'
+  FROM vector_generations g JOIN vector_generations other ON other.model=g.model AND other.dimension=g.dimension
+   AND other.params - 'corpus_fingerprint' = g.params - 'corpus_fingerprint'
+  WHERE g.id=$1 ORDER BY other.id`, v.genID)
+	if err != nil {
+		return snap, err
+	}
+	defer rows.Close()
+	var gens []storage.VectorGenerationInfo
+	for rows.Next() {
+		var g storage.VectorGenerationInfo
+		var corpus sql.NullString
+		if err := rows.Scan(&g.Fingerprint, &g.Model, &corpus); err != nil {
+			return snap, err
+		}
+		g.Params = map[string]string{"corpus_fingerprint": corpus.String}
+		gens = append(gens, g)
+	}
+	if err := rows.Err(); err != nil {
+		return snap, err
+	}
+	if len(gens) > 1 {
+		return snap, db.NewSemanticUnavailableError(storage.RecallGenerationAmbiguity(gens))
+	}
+	return snap, nil
 }
 
 func (v *recallVectorSearcher) ValidateRecallSnapshot(ctx context.Context, snap db.RecallVectorSnapshot) error {
@@ -121,13 +139,12 @@ func (v *recallVectorSearcher) ValidateRecallSnapshot(ctx context.Context, snap 
 }
 
 func (v *recallVectorSearcher) checkFreshness(ctx context.Context) error {
-	// Older publications do not identify their scope. Their chunks cannot be
-	// attributed safely until their owner republishes them.
+	// Chunks without a publication witness cannot be attributed safely.
 	var unknown bool
 	if err := v.queryExecutor().QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM recall_vector_push_state p WHERE p.generation_id=$1 AND
-		(p.publication IS NULL OR NOT EXISTS (SELECT 1 FROM vector_generation_machines m
-		 WHERE m.generation_id=p.generation_id AND m.machine=p.publication)))`, v.genID).Scan(&unknown); err != nil {
+		NOT EXISTS (SELECT 1 FROM vector_generation_machines m
+		 WHERE m.generation_id=p.generation_id AND m.machine=p.publication))`, v.genID).Scan(&unknown); err != nil {
 		return err
 	}
 	if unknown {
@@ -242,11 +259,11 @@ func (v *recallVectorSearcher) excludedWorkstations(ctx context.Context, q db.Re
 	rows, err := v.queryExecutor().QueryContext(ctx, `SELECT DISTINCT COALESCE(meta.value, s.machine) FROM sessions s
  LEFT JOIN sync_metadata meta ON split_part(meta.key, ':scope:', 1) = 'push_marker:' || s.owner_marker AND s.owner_marker <> ''
  JOIN (SELECT id, source_session_id FROM recall_entries WHERE `+where+`) e ON e.source_session_id=s.id
- WHERE NOT EXISTS (SELECT 1 FROM recall_vector_push_state p
- JOIN vector_generation_machines m ON m.generation_id=p.generation_id AND m.machine=p.publication
- WHERE p.generation_id=`+gen+` AND p.entry_id=e.id
+ WHERE NOT EXISTS (SELECT 1 FROM vector_generation_machines m
+ WHERE m.generation_id=`+gen+` AND s.owner_marker <> ''
  AND split_part(split_part(m.machine, '|push_marker:', 2), ':scope:', 1)=s.owner_marker
- AND s.owner_marker <> '')`, b.Args()...)
+ AND (position(':scope:' in m.machine)=0 OR EXISTS (SELECT 1 FROM recall_vector_push_state p
+ WHERE p.generation_id=m.generation_id AND p.publication=m.machine AND p.entry_id=e.id)))`, b.Args()...)
 	if err != nil {
 		return nil, err
 	}
