@@ -3107,6 +3107,11 @@ and collapsing whitespace, and removing trailing `.`, `!` and `?`. For example,
 stays separate. JSON returns the normalized reply in `tool_name` and the latest
 `session_id` and `message_ordinal`, with no `call_index`.
 
+After an upgrade, the writable archive backfills error keys from saved
+transcripts with Friction Log enabled. Run a push to publish the new findings to
+your replica. The group keys are independent of the pattern fingerprints used
+by Kata.
+
 Older sessions get correction keys the next time Friction Log reviews them,
 such as when their transcripts change. Upgrading alone leaves them out of
 correction groups. Push after review to publish the keys to a replica. Grouping

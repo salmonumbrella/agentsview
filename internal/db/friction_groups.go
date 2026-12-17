@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -37,9 +36,6 @@ type FrictionErrorGroup struct {
 // FrictionErrorGroups reads the archive without starting a backfill. Old
 // read-only archives continue to serve existing findings and patterns.
 func (db *DB) FrictionErrorGroups(ctx context.Context, kind, sessionID string, limit int) ([]FrictionErrorGroup, error) {
-	if !slices.Contains(FrictionGroupKinds, kind) {
-		return nil, fmt.Errorf("invalid friction group kind %q", kind)
-	}
 	release, err := db.acquireBulkRead(ctx)
 	if err != nil {
 		return nil, err
@@ -65,9 +61,6 @@ func ReadFrictionErrorGroups(
 	ctx context.Context, query func(context.Context, string, ...any) (*sql.Rows, error),
 	pg bool, kind, sessionID string, limit int,
 ) ([]FrictionErrorGroup, error) {
-	if !slices.Contains(FrictionGroupKinds, kind) {
-		return nil, fmt.Errorf("invalid friction group kind %q", kind)
-	}
 	corrections := kind == string(friction.KindCorrection)
 	prefix := friction.ErrorGroupKeyPrefix
 	if corrections {

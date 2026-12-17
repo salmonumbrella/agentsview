@@ -16,9 +16,6 @@ const (
 
 // NormalizeCorrection preserves wording and internal punctuation.
 func NormalizeCorrection(text string) string {
-	if !utf8.ValidString(text) {
-		return ""
-	}
 	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(text), " ")), " .!?")
 }
 

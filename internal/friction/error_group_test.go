@@ -62,7 +62,7 @@ func TestCorrectionGroupKey(t *testing.T) {
 		assert.Equal(t, key, CorrectionGroupKey(text))
 	}
 	assert.Equal(t, "no, été? try v2.1", NormalizeCorrection("No, ÉTÉ? Try V2.1!"))
-	for _, text := range []string{"", " \t", ".?! ", "no, use \xff"} {
+	for _, text := range []string{"", " \t", ".?! "} {
 		assert.Empty(t, CorrectionGroupKey(text))
 	}
 	assert.NotEqual(t, key, CorrectionGroupKey("don't use npm here"))

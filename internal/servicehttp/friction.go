@@ -183,14 +183,9 @@ func (b *httpBackend) FrictionErrorGroups(
 ) ([]db.FrictionErrorGroup, error) {
 	q := &apiclient.GetAPIV1FrictionGroupsQuery{SessionID: optionalString(sessionID)}
 	version := service.FrictionErrorGroupsAPIVersion
-	switch kind {
-	case string(friction.KindError):
-		// Omit the default kind for servers that predate the query parameter.
-	case string(friction.KindCorrection):
+	if kind == string(friction.KindCorrection) {
 		version = service.FrictionCorrectionGroupsAPIVersion
 		q.Kind = new(apiclient.Correction)
-	default:
-		return nil, fmt.Errorf("invalid friction group kind %q", kind)
 	}
 	if err := b.requireAPIVersion(ctx, version, "friction "+kind+" groups"); err != nil {
 		return nil, err

@@ -103,8 +103,6 @@ func TestFrictionErrorGroupsCountOnlyLiveCallCoordinates(t *testing.T) {
 func TestFrictionCorrectionGroups(t *testing.T) {
 	ctx := t.Context()
 	d := testDB(t)
-	_, err := d.FrictionErrorGroups(ctx, "pattern", "", 100)
-	require.ErrorContains(t, err, "kind")
 	empty, err := d.FrictionErrorGroups(ctx, "correction", "", 100)
 	require.NoError(t, err)
 	assert.Equal(t, []FrictionErrorGroup{}, empty)

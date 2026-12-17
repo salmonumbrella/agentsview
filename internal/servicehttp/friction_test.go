@@ -129,8 +129,6 @@ func TestHTTPFrictionService(t *testing.T) {
 	_, err = fs.FrictionErrorGroups(t.Context(), "error", "", 1)
 	require.ErrorContains(t, err, "upgrade the writable archive")
 	assert.Contains(t, paths, "/api/v1/friction/groups?limit=1")
-	_, err = fs.FrictionErrorGroups(t.Context(), "pattern", "", 1)
-	require.ErrorContains(t, err, "invalid friction group kind")
 
 	patterns, err := fs.FrictionPatterns(t.Context(), service.FrictionPatternFilter{Kind: "error", Since: "2026-09-01", Limit: 5, Cursor: "5"})
 	require.NoError(t, err)
