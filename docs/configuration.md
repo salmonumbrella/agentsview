@@ -648,11 +648,6 @@ archive and print a notice to stderr when a remote is configured.
 
 ## Remote Hosts
 
-On the workstation that stores the sessions, set the top-level
-`remote_collection_sources` list to [limit remote collection](/docs/remote-access/#limit-remote-collection).
-Each pair must match a local `[[session_sources]]` entry. The workstation
-can still index all its configured sources.
-
 Add `[[remote_hosts]]` entries when you want a bare `agentsview source sync` to
 pull raw session files from other machines. Set `transport` to `"http"` (the
 default when omitted) or `"ssh"`. An HTTP entry needs an AgentsView daemon on

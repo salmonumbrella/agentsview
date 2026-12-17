@@ -258,10 +258,9 @@ fetch originating-machine session project identity snapshots (Git remote,
 worktree relationship, and repository project label) incrementally by revision
 and apply them to imported sessions without probing the collector's local
 filesystem. With a nonempty remote collection restriction, each pull refreshes
-all eligible identity snapshots instead of fetching only revisions, which can
-increase transfer and processing costs. Remotes without an archive or running
-an older AgentsView continue
-syncing transcripts with unresolved project identity as before.
+all eligible identity snapshots instead of fetching only revisions. Remotes
+without an archive or running an older AgentsView continue syncing transcripts
+with unresolved project identity as before.
 
 The daemon on the remote machine must bind to a non-loopback interface by
 setting `host = "0.0.0.0"` with `require_auth = true` in its `config.toml`, or
@@ -511,10 +510,8 @@ syncable source corpus for it.
    fetches the file again.
 1. The collector stages changes beside the mirror, preserving remote
    modification times. It hard-links unchanged files and copies them on
-   filesystems without hard links. Each changed pull walks the entire mirror and
-   needs space for copied files when hard links are unavailable. Appends use
-   private copies. If any transfer or extraction fails, the previous mirror
-   stays intact.
+   filesystems without hard links. Appends use private copies. If any transfer
+   or extraction fails, the previous mirror stays intact.
 1. Once all transfers finish, the collector merges the changed paths with any
    pending recovery journal, replaces the mirror and activates the merged
    journal. When more than 8,192 files change or their paths

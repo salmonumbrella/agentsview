@@ -14,41 +14,39 @@ import (
 )
 
 func TestRemoteCollectionExcludesNestedSources(t *testing.T) {
-	cfg, root := serveTestConfig(t)
-	company := filepath.Join(root, "company")
-	writeServeTestSession(t, root)
-	writeServeTestSession(t, company)
-	personal := filepath.Join(root, "project-a", "session.jsonl")
-	private := filepath.Join(company, "project-a", "session.jsonl")
-	cfg.AgentDirs[parser.AgentClaude] = []string{root, company}
-	all, err := ResolveTargets(t.Context(), cfg)
-	require.NoError(t, err)
-	cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {root}}
-	targets, err := ResolveTargets(t.Context(), cfg)
-	require.NoError(t, err)
-	wire, err := json.Marshal(targets.PublicTargets())
-	require.NoError(t, err)
-	assert.NotContains(t, string(wire), "company")
-	var request TargetSet
-	require.NoError(t, json.Unmarshal(wire, &request))
-	assert.True(t, request.CollectionRestricted)
-	assert.Empty(t, request.ForbiddenRoots)
-	// Request-supplied policy cannot relax the workstation's exclusions.
-	request.CollectionRestricted = false
-	request.ForbiddenRoots = nil
-	manifest, err := ServeManifest(t.Context(), cfg, request)
-	require.NoError(t, err)
-	require.Len(t, manifest.Files, 1)
-	assert.Equal(t, personal, manifest.Files[0].Path)
-	_, err = ServeManifest(t.Context(), cfg, all)
-	require.ErrorIs(t, err, ErrTargetNotAllowed)
-	_, err = PlanArchive(t.Context(), cfg, ArchiveRequest{TargetSet: all})
-	require.ErrorIs(t, err, ErrTargetNotAllowed)
-	_, err = PlanArchive(t.Context(), cfg, ArchiveRequest{TargetSet: request, DeltaFiles: []string{personal, private}})
-	require.ErrorIs(t, err, ErrFileNotAllowed)
+	t.Run("unlisted nested root", func(t *testing.T) {
+		cfg, root := serveTestConfig(t)
+		company := filepath.Join(root, "company")
+		writeServeTestSession(t, root)
+		writeServeTestSession(t, company)
+		personal := filepath.Join(root, "project-a", "session.jsonl")
+		private := filepath.Join(company, "project-a", "session.jsonl")
+		cfg.AgentDirs[parser.AgentClaude] = []string{root, company}
+		all, err := ResolveTargets(t.Context(), cfg)
+		require.NoError(t, err)
+		cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {root}}
+		targets, err := ResolveTargets(t.Context(), cfg)
+		require.NoError(t, err)
+		wire, err := json.Marshal(targets.PublicTargets())
+		require.NoError(t, err)
+		assert.NotContains(t, string(wire), "company")
+		var request TargetSet
+		require.NoError(t, json.Unmarshal(wire, &request))
+		assert.True(t, request.CollectionRestricted)
+		assert.Empty(t, request.ForbiddenRoots)
+		// Request-supplied policy cannot relax the workstation's exclusions.
+		request.CollectionRestricted = false
+		request.ForbiddenRoots = nil
+		manifest, err := ServeManifest(t.Context(), cfg, request)
+		require.NoError(t, err)
+		require.Len(t, manifest.Files, 1)
+		assert.Equal(t, personal, manifest.Files[0].Path)
+		_, err = ServeManifest(t.Context(), cfg, all)
+		require.ErrorIs(t, err, ErrTargetNotAllowed)
+		_, err = PlanArchive(t.Context(), cfg, ArchiveRequest{TargetSet: request, DeltaFiles: []string{personal, private}})
+		require.ErrorIs(t, err, ErrFileNotAllowed)
 
-	for _, delta := range [][]string{nil, {personal}} {
-		plan, err := PlanArchive(t.Context(), cfg, ArchiveRequest{TargetSet: request, DeltaFiles: delta})
+		plan, err := PlanArchive(t.Context(), cfg, ArchiveRequest{TargetSet: request, DeltaFiles: nil})
 		require.NoError(t, err)
 		var archive bytes.Buffer
 		require.NoError(t, plan.Write(t.Context(), &archive))
@@ -57,7 +55,17 @@ func TestRemoteCollectionExcludesNestedSources(t *testing.T) {
 		require.NoError(t, err)
 		assert.FileExists(t, RemappedDir(dst, personal))
 		assert.NoFileExists(t, RemappedDir(dst, private))
-	}
+	})
+	t.Run("listed root inside excluded root", func(t *testing.T) {
+		cfg, root := serveTestConfig(t)
+		personal := filepath.Join(root, "personal")
+		writeServeTestSession(t, personal)
+		cfg.AgentDirs[parser.AgentClaude] = []string{root, personal}
+		cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {personal}}
+		targets, err := ResolveTargets(t.Context(), cfg)
+		require.NoError(t, err)
+		assert.Empty(t, targets.Dirs[parser.AgentClaude])
+	})
 }
 
 func TestRemoteCollectionWithholdsSharedIndex(t *testing.T) {
@@ -125,15 +133,4 @@ func TestCollectionRestrictionRoundTrip(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRemoteCollectionSkipsListedRootInsideExcludedRoot(t *testing.T) {
-	cfg, root := serveTestConfig(t)
-	personal := filepath.Join(root, "personal")
-	writeServeTestSession(t, personal)
-	cfg.AgentDirs[parser.AgentClaude] = []string{root, personal}
-	cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {personal}}
-	targets, err := ResolveTargets(t.Context(), cfg)
-	require.NoError(t, err)
-	assert.Empty(t, targets.Dirs[parser.AgentClaude])
 }

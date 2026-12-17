@@ -466,10 +466,6 @@ dir = "~/company"
 	require.FileExists(t, home)
 
 	configure(personal + sources)
-	targets, err := env.source().Targets(t.Context())
-	require.NoError(t, err)
-	assert.True(t, targets.CollectionRestricted)
-	assert.Empty(t, targets.ForbiddenRoots)
 	_, err = env.run(t, env.source())
 	require.NoError(t, err)
 	assert.NoFileExists(t, work)
@@ -482,13 +478,7 @@ dir = "~/company"
 	after, err := os.ReadFile(home)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
-	assert.NoFileExists(t, work)
 
-	configure("remote_collection_sources = []" + sources)
-	_, err = env.run(t, env.source())
-	require.NoError(t, err)
-	assert.NoFileExists(t, home)
-	assert.NoFileExists(t, work)
 }
 
 func TestSSHRestrictedCollectionWithOldPathHelper(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/agentsview/internal/parser"
 )
 
 func TestMirrorRefreshCopyFallbackAndTransferFailure(t *testing.T) {
@@ -43,13 +42,23 @@ func TestMirrorRefreshCopyFallbackAndTransferFailure(t *testing.T) {
 	require.NoDirExists(t, r.next)
 }
 
-func TestOriginTargetDirsKeyRestrictionTransition(t *testing.T) {
-	targets := TargetSet{Dirs: map[parser.AgentType][]string{parser.AgentClaude: {"/personal"}}}
-	unrestricted := originTargetDirsKey(targets)
-	targets.CollectionRestricted = true
-	require.NotEqual(t, unrestricted, originTargetDirsKey(targets))
-	targets.CollectionRestricted = false
-	require.Equal(t, unrestricted, originTargetDirsKey(targets))
+func TestMirrorRefreshSharesUnchangedFiles(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mirror")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	path := filepath.Join(root, "session.jsonl")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
+	probe := root + ".probe"
+	if err := os.Link(path, probe); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	require.NoError(t, os.Remove(probe))
+	r := newMirrorRefresh(root)
+	require.NoError(t, r.stage(t.Context()))
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	after, err := os.Stat(filepath.Join(r.next, "session.jsonl"))
+	require.NoError(t, err)
+	require.True(t, os.SameFile(before, after))
 }
 
 func TestMirrorRefreshPublicationFailures(t *testing.T) {

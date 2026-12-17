@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,31 +28,38 @@ machine = "workstation"
 	initial, err := LoadMinimal()
 	require.NoError(t, err)
 	const pair = `{agent="claude", dir="~/personal/."}`
-	for _, tc := range []struct{ name, policy, wantErr string }{
-		{"absent", "", ""},
-		{"deny all", "[]", ""},
-		{"one", "[" + pair + "]", ""},
-		{"local ID", "[" + pair + "]", ""},
-		{"misplaced", "[]", "top level"},
-		{"removed", `[` + pair + `, {agent="claude", dir="~/removed"}]`, `entry 2 (claude): dir "~/removed" matches no [[session_sources]] entry`},
-		{"default", `[{agent="claude",dir="~/.claude/projects"}]`, "matches no [[session_sources]] entry"},
-		{"wrong agent", `[{agent="codex",dir="~/personal"}]`, "matches no [[session_sources]] entry"},
-		{"unknown", `[{agent="unknown",dir="~/personal"}]`, "unknown agent"},
-		{"blocked", `[{agent="trae",dir="~/personal"}]`, "blocked"},
-		{"nonlocal", `[{agent="claude",dir="~/company"}]`, "another machine"},
-		{"duplicate", `[` + pair + `, {agent="claude",dir="~/personal"}]`, "duplicate"},
-		{"extra key", `[{agent="claude",dir="~/personal",machine="other"}]`, "machine"},
+	for _, tc := range []struct{ name, policy, wantErr, body, state string }{
+		{"absent", "", "", "", "absent"},
+		{"deny all", "[]", "", "", "empty"},
+		{"one", "[" + pair + "]", "", "", "one"},
+		{"local ID", "[" + pair + "]", "", "remote_collection_sources = [" + pair + "]\n" + `
+[[session_sources]]
+agent = "claude"
+dir = "~/personal"
+machine = "` + initial.InstallationID + `"
+
+[[session_sources]]
+agent = "claude"
+dir = "~/company"
+machine = "workstation"
+`, "one"},
+		{"misplaced", "[]", "top level", sources + "remote_collection_sources = []", ""},
+		{"removed", `[` + pair + `, {agent="claude", dir="~/removed"}]`, `entry 2 (claude): dir "~/removed" matches no [[session_sources]] entry`, "", ""},
+		{"default", `[{agent="claude",dir="~/.claude/projects"}]`, "matches no [[session_sources]] entry", "", ""},
+		{"wrong agent", `[{agent="codex",dir="~/personal"}]`, "matches no [[session_sources]] entry", "", ""},
+		{"unknown", `[{agent="unknown",dir="~/personal"}]`, "unknown agent", "", ""},
+		{"blocked", `[{agent="trae",dir="~/personal"}]`, "blocked", "", ""},
+		{"nonlocal", `[{agent="claude",dir="~/company"}]`, "another machine", "", ""},
+		{"duplicate", `[` + pair + `, {agent="claude",dir="~/personal"}]`, "duplicate", "", ""},
+		{"extra key", `[{agent="claude",dir="~/personal",machine="other"}]`, "machine", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := sources
 			if tc.policy != "" {
 				body = "remote_collection_sources = " + tc.policy + "\n" + sources
 			}
-			switch tc.name {
-			case "local ID":
-				body = strings.Replace(body, `dir = "~/personal"`, `dir = "~/personal"`+"\n"+`machine = "`+initial.InstallationID+`"`, 1)
-			case "misplaced":
-				body = sources + "remote_collection_sources = []"
+			if tc.body != "" {
+				body = tc.body
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(dir, configFileName), []byte(body), 0o600))
 			cfg, err := LoadMinimal()
@@ -69,19 +75,23 @@ machine = "workstation"
 			require.NoError(t, cfg.SaveSettings(map[string]any{"no_browser": true}))
 			saved, err := LoadReadOnlyFor(ScopeLocal)
 			require.NoError(t, err)
-			var running Config
-			running.AdoptSessionSources(saved)
-			switch tc.name {
+			switch tc.state {
 			case "absent":
-				assert.Nil(t, running.RemoteCollection)
-			case "deny all":
-				assert.NotNil(t, running.RemoteCollection)
-				assert.Empty(t, running.RemoteCollection)
-			case "one", "local ID":
-				require.Len(t, saved.RemoteCollection[parser.AgentClaude], 1)
-				saved.RemoteCollection[parser.AgentClaude][0] = "changed"
-				assert.Equal(t, []string{filepath.Join(home, "personal")}, running.RemoteCollection[parser.AgentClaude])
+				assert.Nil(t, saved.RemoteCollection)
+			case "empty":
+				assert.NotNil(t, saved.RemoteCollection)
+				assert.Empty(t, saved.RemoteCollection)
+			case "one":
+				assert.Equal(t, []string{filepath.Join(home, "personal")}, saved.RemoteCollection[parser.AgentClaude])
 			}
 		})
 	}
+}
+
+func TestAdoptSessionSourcesClonesRemoteCollection(t *testing.T) {
+	saved := Config{RemoteCollection: map[parser.AgentType][]string{parser.AgentClaude: {"/personal"}}}
+	var running Config
+	running.AdoptSessionSources(saved)
+	saved.RemoteCollection[parser.AgentClaude][0] = "changed"
+	assert.Equal(t, []string{"/personal"}, running.RemoteCollection[parser.AgentClaude])
 }
