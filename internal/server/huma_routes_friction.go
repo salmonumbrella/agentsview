@@ -52,6 +52,7 @@ type frictionFindingsInput struct {
 	Date        string `query:"date" doc:"Only findings from sessions in this digest (YYYY-MM-DD)"`
 	Kind        string `query:"kind" doc:"correction, error, workaround, deferral, pattern, frustration or interruption"`
 	SessionID   string `query:"session_id" doc:"Session ID"`
+	Project     string `query:"project" doc:"Exact session project name"`
 	Fingerprint string `query:"fingerprint" doc:"Pattern fingerprint (fl1:<sha256>)"`
 	Limit       int    `query:"limit" doc:"Page size, 1-1000 (default 100)"`
 	Cursor      string `query:"cursor" doc:"Cursor from next_cursor"`
@@ -180,6 +181,8 @@ type frictionFindingsResponse struct {
 
 type frictionFindingItem struct {
 	SessionID      string            `json:"session_id"`
+	Project        string            `json:"project"`
+	Machine        string            `json:"machine"`
 	Kind           string            `json:"kind"`
 	Detector       string            `json:"detector"`
 	MessageOrdinal *int              `json:"message_ordinal"`
@@ -551,7 +554,7 @@ func (s *Server) humaListFrictionFindings(
 		return nil, err
 	}
 	rows, next, err := fr.ListFrictionFindings(ctx, db.FrictionFindingFilter{
-		Date: in.Date, Kind: in.Kind, SessionID: in.SessionID,
+		Date: in.Date, Kind: in.Kind, SessionID: in.SessionID, Project: in.Project,
 		Fingerprint: in.Fingerprint, Limit: in.Limit, Cursor: in.Cursor,
 	})
 	if err != nil {
@@ -560,7 +563,8 @@ func (s *Server) humaListFrictionFindings(
 	out := make([]frictionFindingItem, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, frictionFindingItem{
-			SessionID: r.SessionID, Kind: r.Kind, Detector: r.Detector,
+			SessionID: r.SessionID, Project: r.Project, Machine: r.Machine,
+			Kind: r.Kind, Detector: r.Detector,
 			MessageOrdinal: r.MessageOrdinal, CallIndex: r.CallIndex,
 			ToolName: r.ToolName, Label: r.Label, Text: r.Text, Evidence: r.Evidence,
 			Title: r.Title, Fingerprint: r.Fingerprint, OccurredAt: r.OccurredAt,

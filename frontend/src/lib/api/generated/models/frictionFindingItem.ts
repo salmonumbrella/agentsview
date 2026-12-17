@@ -11,10 +11,12 @@ export interface FrictionFindingItem {
   fingerprint: string;
   kind: string;
   label: string;
+  machine: string;
   /** @nullable */
   message_ordinal: number | null;
   /** @nullable */
   occurred_at: string | null;
+  project: string;
   /** First later call in this session with the same tool and retained input and an explicitly successful outcome, when available. */
   retry?: DbFrictionRetry;
   rules_version: string;

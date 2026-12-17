@@ -16,6 +16,10 @@ export type GetApiV1FrictionFindingsParams = {
    */
   session_id?: string;
   /**
+   * Exact session project name
+   */
+  project?: string;
+  /**
    * Pattern fingerprint (fl1:<sha256>)
    */
   fingerprint?: string;

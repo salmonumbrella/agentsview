@@ -535,7 +535,7 @@ func newFrictionFindingsCommand() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:          "findings",
-		Short:        "List stored friction findings",
+		Short:        "List stored friction findings with session project and machine",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -560,6 +560,7 @@ func newFrictionFindingsCommand() *cobra.Command {
 	cmd.Flags().StringVar(&f.Date, "date", "", "Only sessions in this digest date (YYYY-MM-DD)")
 	cmd.Flags().StringVar(&f.Kind, "kind", "", "correction, error, workaround, deferral, pattern, frustration or interruption")
 	cmd.Flags().StringVar(&f.SessionID, "session", "", "Session ID")
+	cmd.Flags().StringVar(&f.Project, "project", "", "Only findings from this exact project name")
 	cmd.Flags().IntVar(&f.Limit, "limit", 0, "Page size (default 100, max 1000)")
 	cmd.Flags().StringVar(&f.Cursor, "cursor", "", "Cursor from a previous page")
 	cmd.Flags().StringVar(&format, "format", "table", "Output format: table or json")
@@ -610,7 +611,7 @@ func printFrictionFindings(w io.Writer, page *service.FrictionFindingPage) error
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "SESSION\tMSG\tRETRY\tKIND\tDETECTOR\tTITLE")
+	_, _ = fmt.Fprintln(tw, "SESSION\tPROJECT\tMACHINE\tMSG\tRETRY\tKIND\tDETECTOR\tTITLE")
 	for _, f := range page.Findings {
 		msg, retry := "-", "-"
 		if f.MessageOrdinal != nil {
@@ -619,7 +620,8 @@ func printFrictionFindings(w io.Writer, page *service.FrictionFindingPage) error
 		if f.Retry != nil {
 			retry = fmt.Sprintf("%d:%d", f.Retry.MessageOrdinal, f.Retry.CallIndex)
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", sanitizeTerminal(f.SessionID), msg, retry,
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			sanitizeTerminal(f.SessionID), sanitizeTerminal(f.Project), sanitizeTerminal(f.Machine), msg, retry,
 			sanitizeTerminal(f.Kind), sanitizeTerminal(f.Detector), sanitizeTerminal(f.Title))
 	}
 	if err := tw.Flush(); err != nil {

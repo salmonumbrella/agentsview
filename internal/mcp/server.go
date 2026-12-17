@@ -48,6 +48,7 @@ const (
 	ToolSearchDocs           = "search_docs"
 	ToolResolveProject       = "resolve_project"
 	ToolGetFrictionDigest    = "get_friction_digest"
+	ToolListFrictionFindings = "list_friction_findings"
 	ToolListFrictionPatterns = "list_friction_patterns"
 
 	ToolListFrictionErrorGroups = "list_friction_error_groups"
@@ -405,6 +406,12 @@ func newServer(opts ServeOptions) *mcp.Server {
 				"Findings are deterministic heuristics, not ground truth.",
 			Annotations: readOnly,
 		}, t.frictionDigest)
+		mcp.AddTool(s, &mcp.Tool{
+			Name: ToolListFrictionFindings,
+			Description: "List stored Friction Log findings with each session's project and machine. " +
+				"Follow next_cursor until empty.",
+			Annotations: readOnly,
+		}, t.listFrictionFindings)
 		mcp.AddTool(s, &mcp.Tool{
 			Name: ToolListFrictionPatterns,
 			Description: "List recurring friction patterns ranked by occurrences across digests. Includes " +

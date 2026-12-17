@@ -117,6 +117,7 @@ client sees these tools:
 | `agentsview_skills`           | List and read the bundled conversation-history guide                                                      |
 | `search_docs`                 | Search the AgentsView guides bundled with this version                                                    |
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
+| `list_friction_findings`      | Page through individual findings with each session's project and machine                                  |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
 | `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
 
@@ -145,11 +146,19 @@ their session ID and ordinal. With `active_since`, you can narrow the results:
 Read those IDs individually with `session_id`. When you resume with `cursor`,
 keep the same `active_since` and filters, even if a page has no summaries.
 
-When your backend stores the Friction Log, the server also exposes
-`get_friction_digest`, `list_friction_patterns`, and
-`list_friction_error_groups`. These tools are outside the `memory` profile.
+The full profile offers Friction Log tools when the backend stores findings.
 `get_friction_digest` returns the latest digest by default, or you can pass
 `date` (YYYY-MM-DD) and `format` (`markdown` or `summary`).
+
+Use `list_friction_findings` to read individual findings. Filter by `project`
+(exact name), `kind`, `session_id`, or pattern `fingerprint`. Set `date`
+(YYYY-MM-DD) to select sessions included in that day's digest. Each finding
+includes the session's current `project` and `machine`. Over HTTP these fields
+and the project filter require daemon API version 80 or later. Pass
+`next_cursor` as `cursor` with the same filters until it is empty. An unknown
+project returns an empty `findings` array and an empty cursor. The page `limit`
+accepts 1–100 and defaults to 20 when omitted or out of range.
+
 `list_friction_patterns` accepts `kind`, `since`, and `limit` (default 20, max
 100). Each returned pattern includes its linked [Kata](/docs/kata/) issue as
 `issue`, or explains why automatic filing has not linked it in `filing`.
@@ -186,8 +195,8 @@ non-loopback address or `require_auth` is set, does not offer the tool, since
 its callers may be on another machine. The tool is not part of the `memory`
 profile.
 
-With Docbank and all optional tools, the full tool list is about 106 KB.
-`TestNewServer_CatalogFitsBudget` fails if it grows past 106 KB.
+With Docbank and all optional tools, the full tool list is about 108 KB.
+`TestNewServer_CatalogFitsBudget` fails if it grows past 108 KB.
 
 Call `agentsview_skills` with `{}` to list the bundled guides, or with
 `{"name":"agentsview-finding-history"}` to read the conversation-history

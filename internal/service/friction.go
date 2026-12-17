@@ -16,6 +16,9 @@ var ErrFrictionDigestNotFound = errors.New("friction digest not found")
 // FrictionErrorGroupsAPIVersion introduced GET /api/v1/friction/groups.
 const FrictionErrorGroupsAPIVersion = 74
 
+// FrictionFindingProjectAPIVersion adds project filtering and session metadata to findings.
+const FrictionFindingProjectAPIVersion = 80
+
 // FrictionCapability is implemented by services that can read friction
 // digests and patterns. MCP registers the friction tools only when true.
 type FrictionCapability interface {
@@ -71,6 +74,7 @@ type FrictionFindingFilter struct {
 	Date        string
 	Kind        string
 	SessionID   string
+	Project     string
 	Fingerprint string
 	Limit       int
 	Cursor      string
@@ -79,6 +83,8 @@ type FrictionFindingFilter struct {
 // FrictionFindingView is one stored finding.
 type FrictionFindingView struct {
 	SessionID      string            `json:"session_id"`
+	Project        string            `json:"project"`
+	Machine        string            `json:"machine"`
 	Kind           string            `json:"kind"`
 	Detector       string            `json:"detector"`
 	MessageOrdinal *int              `json:"message_ordinal"`

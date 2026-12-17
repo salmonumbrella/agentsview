@@ -62,13 +62,21 @@ func frictionFixtureDigests() []struct {
 	}
 }
 
+func frictionFixtureSession(id string) (project, machine string) {
+	if id == "claude:s2" {
+		return "other", "laptop"
+	}
+	return "proj", "worker"
+}
+
 func seedFrictionSQLite(t *testing.T) *db.DB {
 	t.Helper()
 	d := dbtest.OpenTestDB(t)
 	ctx := t.Context()
 	bySession := map[string][]db.FrictionFinding{}
 	for _, f := range frictionFixtureFindings {
-		dbtest.SeedSession(t, d, f.sid, "proj")
+		project, machine := frictionFixtureSession(f.sid)
+		dbtest.SeedSession(t, d, f.sid, project, func(s *db.Session) { s.Machine = machine })
 		bySession[f.sid] = append(bySession[f.sid], db.FrictionFinding{
 			SessionID: f.sid, Kind: f.kind, Detector: f.detector,
 			MessageOrdinal: f.ord, Title: "[friction/" + f.kind + "] " + f.sid,
@@ -108,11 +116,12 @@ func seedFrictionPG(t *testing.T, store *Store) {
 			if f.sid == "claude:gone" {
 				deleted = frictionFixtureAt
 			}
+			project, machine := frictionFixtureSession(f.sid)
 			_, err = pg.ExecContext(ctx, `
 				INSERT INTO sessions (id, machine, project, agent, first_message,
 					message_count, user_message_count, deleted_at)
-				VALUES ($1, 'test-machine', 'proj', 'claude', 'test', 1, 0, $2)`,
-				f.sid, deleted)
+				VALUES ($1, $2, $3, 'claude', 'test', 1, 0, $4)`,
+				f.sid, machine, project, deleted)
 			require.NoError(t, err, "insert session %s", f.sid)
 		}
 		_, err := pg.ExecContext(ctx, `
@@ -143,13 +152,17 @@ func TestFrictionListParity(t *testing.T) {
 	ctx := t.Context()
 
 	findingFilters := map[string]db.FrictionFindingFilter{
-		"all":         {},
-		"kind":        {Kind: "error"},
-		"session":     {SessionID: "claude:s2"},
-		"fingerprint": {Fingerprint: "fl1:bbb"},
-		"date":        {Date: "2026-09-14"},
-		"page_one":    {Limit: 2},
-		"page_two":    {Limit: 2, Cursor: "2"},
+		"all":              {},
+		"kind":             {Kind: "error"},
+		"session":          {SessionID: "claude:s2"},
+		"project":          {Project: "other"},
+		"project_page_one": {Project: "proj", Limit: 1},
+		"project_page_two": {Project: "proj", Limit: 1, Cursor: "1"},
+		"unknown_project":  {Project: "missing", Limit: 1},
+		"fingerprint":      {Fingerprint: "fl1:bbb"},
+		"date":             {Date: "2026-09-14"},
+		"page_one":         {Limit: 2},
+		"page_two":         {Limit: 2, Cursor: "2"},
 	}
 	for name, f := range findingFilters {
 		t.Run("findings_"+name, func(t *testing.T) {

@@ -49,6 +49,7 @@ type FrictionFindingFilter struct {
 	Date        string
 	Kind        string
 	SessionID   string
+	Project     string
 	Fingerprint string
 	Limit       int
 	Cursor      string
@@ -138,18 +139,21 @@ func (db *DB) ListFrictionFindings(
 	if f.SessionID != "" {
 		add("ff.session_id = ?", f.SessionID)
 	}
+	if f.Project != "" {
+		add("s.project = ?", f.Project)
+	}
 	if f.Fingerprint != "" {
 		add("ff.fingerprint = ?", f.Fingerprint)
 	}
 	retryCols, retryJoin := FrictionRetrySQL(true)
 	query := `WITH page AS (
-			SELECT ff.*, s.agent,
+			SELECT ff.*, s.agent, s.project, s.machine,
 				(s.friction_rules_version <> '' AND s.friction_rules_version = ff.rules_version) AS finding_current
 			FROM friction_findings ff JOIN sessions s ON s.id = ff.session_id
 			WHERE ` + strings.Join(preds, " AND ") + `
 			ORDER BY ff.session_id, ff.seq, ff.id LIMIT ? OFFSET ?
 		)
-		SELECT ff.session_id, ff.kind, ff.detector, ff.message_ordinal,
+		SELECT ff.session_id, ff.project, ff.machine, ff.kind, ff.detector, ff.message_ordinal,
 			ff.call_index, ff.tool_name, ff.label, ff.text, ff.evidence,
 			ff.title, ff.fingerprint, ff.occurred_at, ff.seq, ff.rules_version, ` + retryCols + `
 		FROM page ff ` + retryJoin + `
@@ -168,7 +172,7 @@ func (db *DB) ListFrictionFindings(
 			retryOrdinal, retryIndex sql.NullInt64
 			occurred                 sql.NullString
 		)
-		if err := rows.Scan(&r.SessionID, &r.Kind, &r.Detector, &ordinal,
+		if err := rows.Scan(&r.SessionID, &r.Project, &r.Machine, &r.Kind, &r.Detector, &ordinal,
 			&callIndex, &r.ToolName, &r.Label, &r.Text, &r.Evidence,
 			&r.Title, &r.Fingerprint, &occurred, &r.Seq, &r.RulesVersion, &retryOrdinal, &retryIndex); err != nil {
 			return nil, "", fmt.Errorf("scanning friction finding: %w", err)

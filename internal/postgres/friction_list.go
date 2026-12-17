@@ -37,6 +37,9 @@ func (s *Store) ListFrictionFindings(
 	if f.SessionID != "" {
 		preds = append(preds, "ff.session_id = "+pb.add(f.SessionID))
 	}
+	if f.Project != "" {
+		preds = append(preds, "s.project = "+pb.add(f.Project))
+	}
 	if f.Fingerprint != "" {
 		preds = append(preds, "ff.fingerprint = "+pb.add(f.Fingerprint))
 	}
@@ -44,13 +47,13 @@ func (s *Store) ListFrictionFindings(
 	offsetParam := pb.add(offset)
 	retryCols, retryJoin := db.FrictionRetrySQL(false)
 	rows, err := s.pg.QueryContext(ctx, `WITH page AS (
-			SELECT ff.*, s.agent,
+			SELECT ff.*, s.agent, s.project, s.machine,
 				(s.friction_rules_version <> '' AND s.friction_rules_version = ff.rules_version) AS finding_current
 			FROM friction_findings ff JOIN sessions s ON s.id = ff.session_id
 			WHERE `+strings.Join(preds, " AND ")+`
 			ORDER BY ff.session_id, ff.seq, ff.id LIMIT `+limitParam+` OFFSET `+offsetParam+`
 		)
-		SELECT ff.session_id, ff.kind, ff.detector, ff.message_ordinal,
+		SELECT ff.session_id, ff.project, ff.machine, ff.kind, ff.detector, ff.message_ordinal,
 			ff.call_index, ff.tool_name, ff.label, ff.text, ff.evidence,
 			ff.title, ff.fingerprint, ff.occurred_at, ff.seq, ff.rules_version, `+retryCols+`
 		FROM page ff `+retryJoin+`
@@ -67,7 +70,7 @@ func (s *Store) ListFrictionFindings(
 			retryOrdinal, retryIndex sql.NullInt64
 			occurred                 sql.NullTime
 		)
-		if err := rows.Scan(&r.SessionID, &r.Kind, &r.Detector, &ordinal,
+		if err := rows.Scan(&r.SessionID, &r.Project, &r.Machine, &r.Kind, &r.Detector, &ordinal,
 			&callIndex, &r.ToolName, &r.Label, &r.Text, &r.Evidence,
 			&r.Title, &r.Fingerprint, &occurred, &r.Seq, &r.RulesVersion, &retryOrdinal, &retryIndex); err != nil {
 			return nil, "", fmt.Errorf("scanning friction finding: %w", err)

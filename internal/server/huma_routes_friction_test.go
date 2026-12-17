@@ -236,6 +236,8 @@ func TestFrictionListRoutes(t *testing.T) {
 		next   string
 	}{
 		{"findings_all", "/api/v1/friction/findings", http.StatusOK, 3, ""},
+		{"findings_project", "/api/v1/friction/findings?project=p&kind=error", http.StatusOK, 1, ""},
+		{"findings_unknown_project", "/api/v1/friction/findings?project=missing&limit=1", http.StatusOK, 0, ""},
 		{"findings_kind", "/api/v1/friction/findings?kind=error", http.StatusOK, 1, ""},
 		{"findings_kind_frustration", "/api/v1/friction/findings?kind=frustration", http.StatusOK, 1, ""},
 		{"findings_kind_interruption", "/api/v1/friction/findings?kind=interruption", http.StatusOK, 0, ""},
@@ -263,6 +265,12 @@ func TestFrictionListRoutes(t *testing.T) {
 			items, ok := body[key].([]any)
 			require.True(t, ok, "%s must be a non-null array", key)
 			assert.Len(t, items, tt.count)
+			if key == "findings" && len(items) > 0 {
+				item, ok := items[0].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, "p", item["project"])
+				assert.Equal(t, "m", item["machine"])
+			}
 			assert.Equal(t, tt.next, body["next_cursor"])
 		})
 	}
