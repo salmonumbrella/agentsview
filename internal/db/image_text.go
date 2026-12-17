@@ -150,7 +150,23 @@ func (db *DB) HasImageTextData(ctx context.Context) (bool, error) {
 // deferred post-listen cleanup runs immediately once a startup rebuild reopens
 // the writer instead of waiting on task backoff.
 func (db *DB) ClearImageText(ctx context.Context) error {
-	has, err := db.HasImageTextData(ctx)
+	return db.clearImageText(ctx, false)
+}
+
+// ClearImageTextCache removes OCR results and publishes their removal while
+// preserving the occurrence index and its incremental maintenance marker.
+func (db *DB) ClearImageTextCache(ctx context.Context) error {
+	return db.clearImageText(ctx, true)
+}
+
+func (db *DB) clearImageText(ctx context.Context, keepOccurrences bool) error {
+	var has bool
+	var err error
+	if keepOccurrences {
+		err = db.getReader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM image_text_cache)`).Scan(&has)
+	} else {
+		has, err = db.HasImageTextData(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -162,11 +178,13 @@ func (db *DB) ClearImageText(ctx context.Context) error {
 			if err := markImageTextSessionsModifiedTx(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM image_text_occurrences`); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM stats WHERE key=?`, imageTextBackfillKey); err != nil {
-				return err
+			if !keepOccurrences {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM image_text_occurrences`); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM stats WHERE key=?`, imageTextBackfillKey); err != nil {
+					return err
+				}
 			}
 			_, err := tx.ExecContext(ctx, `DELETE FROM image_text_cache`)
 			return err

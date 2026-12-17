@@ -2748,6 +2748,49 @@ func TestFileReferencesTool(t *testing.T) {
 	assert.Empty(t, out.Occurrences)
 }
 
+func TestFindSessionsByFileDigestTool(t *testing.T) {
+	ctx := t.Context()
+	d := dbtest.OpenTestDB(t)
+	dbtest.SeedSession(t, d, "image", "demo")
+	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	const image = `[{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]`
+	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
+	require.NoError(t, d.InsertMessages(ctx, []db.Message{{
+		SessionID: "image", Role: "assistant", Ordinal: 2, ToolCalls: []db.ToolCall{
+			{ToolName: "Read", ResultContent: image}, {ToolName: "Capture", ToolUseID: "shot", ResultContent: image},
+		},
+	}}))
+	daemon := httptest.NewUnstartedServer(nil)
+	cfg := config.Config{
+		Host: "127.0.0.1", Port: daemon.Listener.Addr().(*net.TCPAddr).Port, DataDir: t.TempDir(),
+		ImageText: config.ImageTextConfig{Enabled: true},
+	}
+	daemon.Config.Handler = server.New(cfg, d, nil).Handler()
+	daemon.Start()
+	t.Cleanup(daemon.Close)
+	caps, err := servicehttp.ProbeHTTPServerCapabilities(ctx, daemon.URL, "")
+	require.NoError(t, err)
+	for name, svc := range map[string]service.SessionService{
+		"local": service.NewDirectBackend(d, nil, service.WithConfiguredDocbank(cfg)),
+		"http":  servicehttp.NewHTTPBackendForServer(daemon.URL, "", caps),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.False(t, service.SupportsFileReferences(svc))
+			st, ct := newInMemoryPair(t, newServer(ServeOptions{Service: svc}))
+			t.Cleanup(func() { require.NoError(t, ct.Close()); require.NoError(t, st.Wait()) })
+			res, err := ct.CallTool(ctx, callParams(ToolFindSessionsByFileDigest, map[string]any{"sha256": digest, "offset": 1, "limit": 1}))
+			require.NoError(t, err)
+			require.False(t, res.IsError, "%v", res.Content)
+			raw, err := json.Marshal(res.StructuredContent)
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"total":2,"occurrences":[{"session_id":"image","message_ordinal":2,"call_index":1,"tool_use_id":"shot","tool_name":"Capture","event_index":null,"image_index":0,"sha256":"`+digest+`"}]}`, string(raw))
+			res, err = ct.CallTool(ctx, callParams(ToolFindSessionsByFileDigest, map[string]any{"sha256": "bad"}))
+			require.NoError(t, err)
+			assert.True(t, res.IsError)
+		})
+	}
+}
+
 func TestSearchContent_LexicalChildScope(t *testing.T) {
 	_, d := newTestToolset(t)
 	dbtest.SeedLexicalScope(t, d)

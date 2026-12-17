@@ -42,6 +42,7 @@ func (s *Server) registerSessionRoutes() {
 	s.get(group, "/sessions/{id}/messages", "List session messages", s.humaGetMessages)
 	s.get(group, "/sessions/{id}/commits", "List session commits", s.humaSessionCommits)
 	s.get(group, "/sessions/{id}/file-references", "Find session images in Docbank", s.humaFileReferences)
+	s.get(group, "/file-references/by-digest/{sha256}", "Find retained tool-result images by SHA-256", s.humaFileReferencesByDigest)
 	s.get(group, "/sessions/{id}/tool-calls", "List session tool calls", s.humaToolCalls)
 	s.get(group, "/sessions/{id}/tool-sequences", "Get session tool sequences", s.humaToolSequences)
 	s.get(group, "/sessions/{id}/children", "List child sessions", s.humaGetChildSessions)
@@ -2256,8 +2257,26 @@ func (s *Server) humaFileReferences(ctx context.Context, in *idPathInput) (*json
 	return &jsonOutput[service.FileReferencesResult]{Body: result}, nil
 }
 
+type fileDigestInput struct {
+	SHA256 string `path:"sha256" doc:"SHA-256 digest in hexadecimal"`
+	Limit  int    `query:"limit" minimum:"1" default:"50" doc:"Maximum occurrences to return, capped at 50"`
+	Offset int    `query:"offset" minimum:"0" default:"0" doc:"Occurrences to skip"`
+}
+
+func (s *Server) humaFileReferencesByDigest(ctx context.Context, in *fileDigestInput) (*jsonOutput[db.FileDigestResult], error) {
+	result, err := service.FileReferencesByDigest(ctx, s.sessions, in.SHA256, in.Offset, in.Limit)
+	if err != nil {
+		return nil, fileReferencesError(err)
+	}
+	return &jsonOutput[db.FileDigestResult]{Body: result}, nil
+}
+
 func fileReferencesError(err error) error {
 	switch {
+	case errors.Is(err, service.ErrInvalidFileDigest):
+		return apiError(http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, service.ErrFileDigestUnsupported):
+		return apiError(http.StatusNotImplemented, err.Error())
 	case errors.Is(err, service.ErrSessionNotFound):
 		return apiError(http.StatusNotFound, "session not found")
 	case errors.Is(err, service.ErrRevisionBoundReadUnavailable):

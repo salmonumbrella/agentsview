@@ -1627,6 +1627,17 @@ func (t *toolset) fileReferences(ctx context.Context, _ *mcp.CallToolRequest, in
 	return nil, result, err
 }
 
+type fileDigestIn struct {
+	SHA256 string `json:"sha256" jsonschema:"64 hexadecimal digits of the image SHA-256."`
+	Limit  int    `json:"limit,omitempty" jsonschema:"Occurrences to return (default and maximum 50)."`
+	Offset int    `json:"offset,omitempty" jsonschema:"Occurrences to skip (default 0)."`
+}
+
+func (t *toolset) findSessionsByFileDigest(ctx context.Context, _ *mcp.CallToolRequest, in fileDigestIn) (*mcp.CallToolResult, db.FileDigestResult, error) {
+	result, err := service.FileReferencesByDigest(ctx, t.svc, in.SHA256, in.Offset, in.Limit)
+	return nil, result, err
+}
+
 type resolveProjectIn struct {
 	Cwd string `json:"cwd" jsonschema:"Absolute directory path."`
 }

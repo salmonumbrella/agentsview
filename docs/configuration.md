@@ -3216,6 +3216,12 @@ Results refresh when a session reopens and when its transcript changes, at most
 every 15 seconds while matches are already shown, and successful Docbank answers
 are reused for one minute. No migration or resync is needed.
 
+When the SQLite archive keeps tool results, enabling Docbank also indexes
+retained tool-result images for [lookup by SHA-256](/docs/session-api/#find-sessions-by-image-digest).
+The daemon backfills existing results after startup. This works with image text
+disabled. Turning off image text clears extracted text but keeps the index
+while Docbank is enabled. Turning off both removes the index on restart.
+
 ## Image text
 
 Enable image text extraction when a local GLM-OCR service is available:

@@ -46,6 +46,8 @@ type directBackend struct {
 	engine         *sync.Engine
 	evidenceSource string
 	skipUnindexed  bool
+	// imageOccurrences enables reverse lookup independently of OCR.
+	imageOccurrences bool
 	// localMachine names the machine whose project mapping rules resolve a
 	// directory when there is no sync engine to ask.
 	localMachine   string

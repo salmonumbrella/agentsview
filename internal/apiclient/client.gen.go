@@ -824,6 +824,59 @@ func (o *GetAPIV1EventsRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
+// GetAPIV1FileReferencesByDigestSha256RequestOptions is the options needed to make a request to GetAPIV1FileReferencesByDigestSha256.
+type GetAPIV1FileReferencesByDigestSha256RequestOptions struct {
+	PathParams *GetAPIV1FileReferencesByDigestSha256Path
+	Query      *GetAPIV1FileReferencesByDigestSha256Query
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *GetAPIV1FileReferencesByDigestSha256RequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.PathParams != nil {
+		if v, ok := any(o.PathParams).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *GetAPIV1FileReferencesByDigestSha256RequestOptions) GetPathParams() (map[string]any, error) {
+	return runtime.AsMap[any](o.PathParams)
+}
+
+// GetQuery returns the query params as a map.
+func (o *GetAPIV1FileReferencesByDigestSha256RequestOptions) GetQuery() (map[string]any, error) {
+	return runtime.AsMap[any](o.Query)
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *GetAPIV1FileReferencesByDigestSha256RequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *GetAPIV1FileReferencesByDigestSha256RequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // GetAPIV1FrictionDigestsRequestOptions is the options needed to make a request to GetAPIV1FrictionDigests.
 type GetAPIV1FrictionDigestsRequestOptions struct {
 	Query *GetAPIV1FrictionDigestsQuery
@@ -6602,6 +6655,7 @@ type ClientInterface interface {
 	GetAPIV1EventsWithResponse(ctx context.Context, options *GetAPIV1EventsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1EventsResp, error)
 	GetAPIV1EventsStreamWithResponse(ctx context.Context, options *GetAPIV1EventsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1EventsResp, error)
 	PostAPIV1ExportConversationsInitializeWithResponse(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1ExportConversationsInitializeResp, error)
+	GetAPIV1FileReferencesByDigestSha256WithResponse(ctx context.Context, options *GetAPIV1FileReferencesByDigestSha256RequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FileReferencesByDigestSha256Resp, error)
 	GetAPIV1FrictionDigestsWithResponse(ctx context.Context, options *GetAPIV1FrictionDigestsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FrictionDigestsResp, error)
 	GetAPIV1FrictionDigestsDateWithResponse(ctx context.Context, options *GetAPIV1FrictionDigestsDateRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FrictionDigestsDateResp, error)
 	GetAPIV1FrictionDigestsDateMdWithResponse(ctx context.Context, options *GetAPIV1FrictionDigestsDateMdRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FrictionDigestsDateMdResp, error)
@@ -11533,6 +11587,229 @@ func (c *Client) PostAPIV1ExportConversationsInitializeWithResponse(ctx context.
 					ContentType:   resp.Headers.Get("Content-Type"),
 					ContentLength: len(bodyBytes),
 					TargetType:    "PostAPIV1ExportConversationsInitializeErrorResponseJSON504",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	default:
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
+// GetAPIV1FileReferencesByDigestSha256 Find retained tool-result images by SHA-256
+func (c *Client) GetAPIV1FileReferencesByDigestSha256WithResponse(ctx context.Context, options *GetAPIV1FileReferencesByDigestSha256RequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1FileReferencesByDigestSha256Resp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/file-references/by-digest/{sha256}",
+		Method:     "GET",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/file-references/by-digest/{sha256}")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &GetAPIV1FileReferencesByDigestSha256Resp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 200:
+		out.JSON200 = new(GetAPIV1FileReferencesByDigestSha256Response)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256Response",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, nil
+	case 400:
+		out.JSON400 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON400); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 401:
+		out.JSON401 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON401); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 403:
+		out.JSON403 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON403)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON403); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON403",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 404:
+		out.JSON404 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON404)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON404); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON404",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 409:
+		out.JSON409 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON409)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON409); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON409",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 422:
+		out.JSON422 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON422)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON422); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON422",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 500:
+		out.JSON500 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON500)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON500); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON500",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 501:
+		out.JSON501 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON501)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON501); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON501",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 502:
+		out.JSON502 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON502)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON502); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON502",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 503:
+		out.JSON503 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON503)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON503); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON503",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 504:
+		out.JSON504 = new(GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON504)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON504); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON504",
 					Body:          bodyBytes,
 					Err:           err,
 				}
@@ -25956,6 +26233,15 @@ type PostAPIV1EmbeddingsGenerationsIDRetirePath struct {
 	ID int64 `json:"id"`
 }
 
+type GetAPIV1FileReferencesByDigestSha256Path struct {
+	// Sha256 SHA-256 digest in hexadecimal
+	Sha256 string `json:"sha256" validate:"required"`
+}
+
+func (g GetAPIV1FileReferencesByDigestSha256Path) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
 type GetAPIV1FrictionDigestsDatePath struct {
 	// Date Digest date (YYYY-MM-DD)
 	Date string `json:"date" validate:"required"`
@@ -26650,6 +26936,18 @@ type GetAPIV1EmbeddingsStatusQuery struct {
 type GetAPIV1EventsQuery struct {
 	// Session Session IDs to watch; repeat for each session
 	Session []string `json:"session,omitempty"`
+}
+
+type GetAPIV1FileReferencesByDigestSha256Query struct {
+	// Limit Maximum occurrences to return, capped at 50
+	Limit *int64 `json:"limit,omitempty" validate:"omitempty,gte=1"`
+
+	// Offset Occurrences to skip
+	Offset *int64 `json:"offset,omitempty" validate:"omitempty,gte=0"`
+}
+
+func (g GetAPIV1FileReferencesByDigestSha256Query) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
 }
 
 type GetAPIV1FrictionDigestsQuery struct {
@@ -28473,6 +28771,30 @@ type PostAPIV1ExportConversationsInitializeErrorResponseJSON502 = APIErrorRespon
 type PostAPIV1ExportConversationsInitializeErrorResponseJSON503 = APIErrorResponse
 
 type PostAPIV1ExportConversationsInitializeErrorResponseJSON504 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256Response = db.FileDigestResult
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponse = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON403 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON404 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON409 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON422 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON500 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON501 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON502 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON503 = APIErrorResponse
+
+type GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON504 = APIErrorResponse
 
 type GetAPIV1FrictionDigestsResponse = FrictionDigestsResponse
 
@@ -30437,6 +30759,24 @@ type PostAPIV1ExportConversationsInitializeResp struct {
 	JSON502      *PostAPIV1ExportConversationsInitializeErrorResponseJSON502
 	JSON503      *PostAPIV1ExportConversationsInitializeErrorResponseJSON503
 	JSON504      *PostAPIV1ExportConversationsInitializeErrorResponseJSON504
+}
+
+type GetAPIV1FileReferencesByDigestSha256Resp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetAPIV1FileReferencesByDigestSha256Response
+	JSON400      *GetAPIV1FileReferencesByDigestSha256ErrorResponse
+	JSON401      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON
+	JSON403      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON403
+	JSON404      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON404
+	JSON409      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON409
+	JSON422      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON422
+	JSON500      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON500
+	JSON501      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON501
+	JSON502      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON502
+	JSON503      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON503
+	JSON504      *GetAPIV1FileReferencesByDigestSha256ErrorResponseJSON504
 }
 
 type GetAPIV1FrictionDigestsResp struct {
@@ -32573,6 +32913,23 @@ func (d DBFileActivity) Validate() error {
 	}
 	return errors
 }
+
+type DBFileDigestOccurrence struct {
+	CallIndex      *int64  `json:"call_index"`
+	EventIndex     *int64  `json:"event_index"`
+	ImageIndex     int64   `json:"image_index"`
+	MessageOrdinal int64   `json:"message_ordinal"`
+	SessionID      string  `json:"session_id" validate:"required"`
+	Sha256         string  `json:"sha256" validate:"required"`
+	ToolName       *string `json:"tool_name" validate:"required"`
+	ToolUseID      *string `json:"tool_use_id" validate:"required"`
+}
+
+func (d DBFileDigestOccurrence) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(d))
+}
+
+type DBFileDigestResult = db.FileDigestResult
 
 type DBFileToolCall struct {
 	CallIndex int64   `json:"call_index"`
@@ -36456,6 +36813,7 @@ type VersionInfo struct {
 	Commit                     string `json:"commit" validate:"required"`
 	DataVersion                int64  `json:"data_version"`
 	DocbankEnabled             *bool  `json:"docbank_enabled,omitempty"`
+	FileDigestLookup           *bool  `json:"file_digest_lookup,omitempty"`
 	FrictionAutoFile           *bool  `json:"friction_auto_file,omitempty"`
 	FrictionAvailable          bool   `json:"friction_available"`
 	FrictionBuildAllowed       bool   `json:"friction_build_allowed"`

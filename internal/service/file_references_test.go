@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/integrations/docbank"
 	"go.kenn.io/agentsview/internal/service"
 )
@@ -343,4 +344,58 @@ func TestFileReferencesChecksRevisionAfterToolHydration(t *testing.T) {
 	assert.Equal(t, *current.TranscriptRevision, out.TranscriptRevision)
 	require.Len(t, out.Occurrences, 1)
 	assert.Equal(t, strings.Repeat("b", 64), out.Occurrences[0].SHA256)
+}
+
+func TestFileReferencesByDigestLivePositions(t *testing.T) {
+	ctx := t.Context()
+	d := dbtest.OpenTestDB(t)
+	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	const inline = `[{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]`
+	const pair = `[{"type":"input_image","image_url":"data:image/png;base64,YQ=="},{"type":"agentsview_image","image_ref":"asset://` + digest + `.png","media_type":"image/png","byte_size":3}]`
+	for _, id := range []string{"b", "a"} {
+		dbtest.SeedSession(t, d, id, "demo")
+		require.NoError(t, d.InsertMessages(ctx, []db.Message{{
+			SessionID: id, Ordinal: 4, Role: "assistant",
+			Content: "![ignored](asset://" + digest + ".png)",
+			ToolCalls: []db.ToolCall{
+				{ToolName: "Read", ResultContent: inline},
+				{ToolName: "Capture-" + id, CallIndex: 3, ToolUseID: "shared", ResultContent: inline,
+					ResultEvents: []db.ToolResultEvent{
+						{Source: "tool_result", Status: "completed", Content: inline},
+						{Source: "tool_result", Status: "completed", Content: pair},
+					}},
+			},
+		}}))
+	}
+	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
+	t.Setenv("DOCBANK_TEST_KEY", "test-key")
+	stub := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("digest lookup contacted Docbank")
+	}))
+	t.Cleanup(stub.Close)
+	svc := service.NewDirectBackend(d, nil, service.WithDocbank(docbank.New(config.DocbankIntegration{URL: stub.URL, APIKeyEnv: "DOCBANK_TEST_KEY"})))
+	page, err := service.FileReferencesByDigest(ctx, svc, strings.ToUpper(digest), 1, 3)
+	require.NoError(t, err)
+	assert.Equal(t, 6, page.Total)
+	raw, err := json.Marshal(page.Occurrences)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[
+		{"session_id":"a","message_ordinal":4,"call_index":3,"tool_use_id":"shared","tool_name":"Capture-a","event_index":0,"image_index":0,"sha256":"`+digest+`"},
+		{"session_id":"a","message_ordinal":4,"call_index":3,"tool_use_id":"shared","tool_name":"Capture-a","event_index":1,"image_index":1,"sha256":"`+digest+`"},
+		{"session_id":"b","message_ordinal":4,"call_index":0,"tool_use_id":"","tool_name":"Read","event_index":null,"image_index":0,"sha256":"`+digest+`"}
+	]`, string(raw))
+
+	require.NoError(t, d.SoftDeleteSession(ctx, "a"))
+	page, err = service.FileReferencesByDigest(ctx, svc, digest, 2, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 3, page.Total)
+	require.Len(t, page.Occurrences, 1)
+	assert.Equal(t, "b", page.Occurrences[0].SessionID)
+	assert.Equal(t, new("Capture-b"), page.Occurrences[0].ToolName)
+	_, err = d.RestoreSession(ctx, "a")
+	require.NoError(t, err)
+	page, err = service.FileReferencesByDigest(ctx, svc, digest, 6, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 6, page.Total)
+	assert.Empty(t, page.Occurrences)
 }

@@ -63,11 +63,32 @@ func TestNewServer_RegistersReadOnlyTools(t *testing.T) {
 	require.NotNil(t, srv)
 
 	tools := listCatalog(t, srv)
-	require.Len(t, tools.Tools, 27)
+	require.Len(t, tools.Tools, 28)
 	for _, tl := range tools.Tools {
 		require.NotNil(t, tl.Annotations, "tool %s missing annotations", tl.Name)
 		require.True(t, tl.Annotations.ReadOnlyHint,
 			"tool %s should be annotated read-only", tl.Name)
+	}
+}
+
+func TestFileDigestToolRequiresIndex(t *testing.T) {
+	d := dbtest.OpenTestDB(t)
+	for name, svc := range map[string]service.SessionService{
+		"disabled":     service.NewDirectBackend(d, nil),
+		"replica":      service.NewReadOnlyBackend(d, withTestDocbank()),
+		"older daemon": servicehttp.NewHTTPBackendForServer("http://127.0.0.1:1", "", servicehttp.HTTPServerCapabilities{DocbankEnabled: true}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog := listCatalog(t, newServer(ServeOptions{Service: svc}))
+			var names []string
+			for _, tool := range catalog.Tools {
+				names = append(names, tool.Name)
+			}
+			assert.NotContains(t, names, ToolFindSessionsByFileDigest)
+			if name != "disabled" {
+				assert.Contains(t, names, ToolGetSessionFileReferences)
+			}
+		})
 	}
 }
 
@@ -94,7 +115,7 @@ func TestNewServer_ToolSchemas(t *testing.T) {
 func TestNewServer_MemoryProfileRegistersOnlyEvidenceTools(t *testing.T) {
 	d := dbtest.OpenTestDB(t)
 	srv := newServer(ServeOptions{
-		Service: service.NewDirectBackend(d, nil),
+		Service: service.NewDirectBackend(d, nil, withTestDocbank()),
 		Profile: ProfileMemory,
 		Now:     func() time.Time { return fixedNow },
 	})
@@ -222,10 +243,10 @@ func TestServer_GetMemoryStatus(t *testing.T) {
 	assert.Equal(t, service.MemoryPartial, status.Status)
 }
 
-// Measured catalogs: full 105,846 bytes, memory 25,800 bytes.
+// Measured catalogs: full 107,181 bytes, memory 25,800 bytes.
 // Increases need review and matching docs/mcp.md updates.
 const (
-	fullCatalogBudget   = 106_000
+	fullCatalogBudget   = 108_000
 	memoryCatalogBudget = 26_000
 )
 

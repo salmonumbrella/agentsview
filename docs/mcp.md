@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-15
+last_edited: 2026-12-16
 title: MCP Server
 description: Connect assistant clients to your AgentsView session history with MCP
 ---
@@ -90,35 +90,36 @@ For local desktop MCP clients, configure the server over stdio:
 Restart or reload your MCP client after adding the entry. Once connected, your
 client sees these tools:
 
-| Tool                          | Purpose                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `search_sessions`             | Full-text search across recorded sessions                                                                 |
-| `list_sessions`               | List recent or filtered sessions                                                                          |
-| `resolve_project`             | Resolve a working directory to its project and the `project_key` that scopes other tools                  |
-| `get_session_overview`        | Fetch metadata, a message preview, and whether the session may still be working                           |
-| `get_compaction_summaries`    | Read compaction summaries for one or more sessions                                                        |
-| `get_messages`                | Read paginated message bodies from one session                                                            |
-| `get_memory_status`           | Report archive, lexical, semantic, and source readiness                                                   |
-| `search_content`              | Substring, regex, terms, semantic, or hybrid search over session text                                     |
-| `get_usage_summary`           | Aggregate token and cost usage                                                                            |
-| `get_session_usage`           | Show one session's tokens and cost by model and by request                                                |
-| `list_recall`                 | List Recall entries, optionally changed or created since a time, when the backend supports Recall queries |
-| `query_recall`                | Search extracted Recall entries when the backend supports Recall queries                                  |
-| `get_session_file_references` | Find retained image bytes in Docbank, including prior versions and trash                                  |
-| `get_tool_calls`              | List tool calls, inputs, result sizes, and optional result text                                           |
-| `get_recent_edits`            | Find which sessions edited a file, newest edit first                                                      |
-| `get_recent_reads`            | Find which sessions read a path, newest read first                                                        |
-| `get_child_sessions`          | List the sub-agent and fork sessions started from one session                                             |
-| `compare_usage`               | Compare token usage and cost between two models or two projects                                           |
-| `get_activity_report`         | Report agent time, sessions, and cost for a day, week, month, or range                                    |
-| `get_tool_usage`              | Count tool calls by category, agent, and tool name                                                        |
-| `get_quality_signals`         | Show health grades, outcomes, failures, and example sessions                                              |
-| `get_term_trends`             | Legacy term-frequency counts over time, kept for agent harnesses                                          |
-| `agentsview_skills`           | List and read the bundled conversation-history guide                                                      |
-| `search_docs`                 | Search the AgentsView guides bundled with this version                                                    |
-| `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
-| `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
-| `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
+| Tool                           | Purpose                                                                                                   |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `search_sessions`              | Full-text search across recorded sessions                                                                 |
+| `list_sessions`                | List recent or filtered sessions                                                                          |
+| `resolve_project`              | Resolve a working directory to its project and the `project_key` that scopes other tools                  |
+| `get_session_overview`         | Fetch metadata, a message preview, and whether the session may still be working                           |
+| `get_compaction_summaries`     | Read compaction summaries for one or more sessions                                                        |
+| `get_messages`                 | Read paginated message bodies from one session                                                            |
+| `get_memory_status`            | Report archive, lexical, semantic, and source readiness                                                   |
+| `search_content`               | Substring, regex, terms, semantic, or hybrid search over session text                                     |
+| `get_usage_summary`            | Aggregate token and cost usage                                                                            |
+| `get_session_usage`            | Show one session's tokens and cost by model and by request                                                |
+| `list_recall`                  | List Recall entries, optionally changed or created since a time, when the backend supports Recall queries |
+| `query_recall`                 | Search extracted Recall entries when the backend supports Recall queries                                  |
+| `get_session_file_references`  | Find retained image bytes in Docbank, including prior versions and trash                                  |
+| `find_sessions_by_file_digest` | Find sessions and tool calls that retained an image by SHA-256                                            |
+| `get_tool_calls`               | List tool calls, inputs, result sizes, and optional result text                                           |
+| `get_recent_edits`             | Find which sessions edited a file, newest edit first                                                      |
+| `get_recent_reads`             | Find which sessions read a path, newest read first                                                        |
+| `get_child_sessions`           | List the sub-agent and fork sessions started from one session                                             |
+| `compare_usage`                | Compare token usage and cost between two models or two projects                                           |
+| `get_activity_report`          | Report agent time, sessions, and cost for a day, week, month, or range                                    |
+| `get_tool_usage`               | Count tool calls by category, agent, and tool name                                                        |
+| `get_quality_signals`          | Show health grades, outcomes, failures, and example sessions                                              |
+| `get_term_trends`              | Legacy term-frequency counts over time, kept for agent harnesses                                          |
+| `agentsview_skills`            | List and read the bundled conversation-history guide                                                      |
+| `search_docs`                  | Search the AgentsView guides bundled with this version                                                    |
+| `get_friction_digest`          | Read a dated Friction Log digest as Markdown or the summary object                                        |
+| `list_friction_patterns`       | List recurring friction patterns ranked by occurrences                                                    |
+| `list_friction_error_groups`   | Rank groups of current tool failures by call count                                                        |
 
 Every session tool accepts a plain UUID. Ambiguous IDs list up to five matches.
 A trashed exact ID is reported missing. Remote raw ID lookup requires server API
@@ -186,8 +187,8 @@ non-loopback address or `require_auth` is set, does not offer the tool, since
 its callers may be on another machine. The tool is not part of the `memory`
 profile.
 
-With Docbank and all optional tools, the full tool list is about 106 KB.
-`TestNewServer_CatalogFitsBudget` fails if it grows past 106 KB.
+With Docbank and all optional tools, the full tool list is about 107 KB.
+`TestNewServer_CatalogFitsBudget` fails if it grows past 108 KB.
 
 Call `agentsview_skills` with `{}` to list the bundled guides, or with
 `{"name":"agentsview-finding-history"}` to read the conversation-history
@@ -832,6 +833,14 @@ an empty list. For coverage and limits, see
 [Docbank configuration](/docs/configuration/#find-transcript-images-in-docbank).
 Database reads and Docbank requests each have a separate five-second budget.
 Claude pasted images aren't covered yet.
+
+### Trace an image back to sessions
+
+In the full profile, call `find_sessions_by_file_digest` with `sha256` and
+optional `limit` and `offset`. It returns the same `occurrences` and `total` as
+the [digest endpoint](/docs/session-api/#find-sessions-by-image-digest). The
+tool appears when the backend supports the local image index, including when
+only image text is enabled. It makes no Docbank request.
 
 ## Review call outcomes
 

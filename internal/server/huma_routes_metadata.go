@@ -303,6 +303,7 @@ func (s *Server) humaGetVersion(
 	if s.db != nil && s.db.ReadOnly() {
 		version.ReadOnly = true
 	}
+	version.FileDigestLookup = service.SupportsFileDigestLookup(s.sessions)
 	version.DocbankEnabled = s.cfg.Integrations.Docbank.Enabled()
 	if database, ok := s.db.(*db.DB); ok {
 		if err := setArchiveState(ctx, database, &version); err != nil {

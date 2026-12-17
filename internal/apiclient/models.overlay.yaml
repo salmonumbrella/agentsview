@@ -336,6 +336,12 @@ actions:
       x-go-type-import:
         path: go.kenn.io/agentsview/internal/db
         name: db
+  - target: $.components.schemas.DbFileDigestResult
+    update:
+      x-go-type: db.FileDigestResult
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/db
+        name: db
   - target: $.components.schemas.ServiceFileReferencesResult
     update:
       x-go-type: service.FileReferencesResult

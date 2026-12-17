@@ -4,6 +4,7 @@
 import type {
   ArtifactSessionPushEnvelope,
   BatchDeleteInputBody,
+  DbFileDigestResult,
   DbSession,
   DbSessionActivityResponse,
   DbSessionCommitList,
@@ -15,6 +16,8 @@ import type {
   DeleteApiV1SessionsByIdPermanentPathParameters,
   EmptyTrashResponse,
   GetApiV1EventsParams,
+  GetApiV1FileReferencesByDigestBySha256Params,
+  GetApiV1FileReferencesByDigestBySha256PathParameters,
   GetApiV1SessionIdsResolveParams,
   GetApiV1SessionsByIdActivityPathParameters,
   GetApiV1SessionsByIdChildrenPathParameters,
@@ -104,6 +107,42 @@ export const getApiV1Events = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getGetApiV1FileReferencesByDigestBySha256Url = (
+  { sha256 }: GetApiV1FileReferencesByDigestBySha256PathParameters,
+  params?: GetApiV1FileReferencesByDigestBySha256Params,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/file-references/by-digest/${encodeURIComponent(String(sha256))}?${stringifiedParams}`
+    : `/api/v1/file-references/by-digest/${encodeURIComponent(String(sha256))}`;
+};
+
+/**
+ * @summary Find retained tool-result images by SHA-256
+ */
+export const getApiV1FileReferencesByDigestBySha256 = async (
+  { sha256 }: GetApiV1FileReferencesByDigestBySha256PathParameters,
+  params?: GetApiV1FileReferencesByDigestBySha256Params,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<DbFileDigestResult> => {
+  return orvalFetch<DbFileDigestResult>(
+    getGetApiV1FileReferencesByDigestBySha256Url({ sha256 }, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getGetApiV1SessionIdsResolveUrl = (params: GetApiV1SessionIdsResolveParams) => {

@@ -948,12 +948,16 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		prLinksDone := startDeferredArchiveTaskAfter(ctx, workerStartupDone, idleTracker, "pull request link backfill", database.BackfillPRLinks)
 		defer func() { requestRestart(nil); <-prLinksDone }()
 		if imageTextManager == nil {
-			imageTextClearDone := make(chan struct{})
-			go func() {
-				defer close(imageTextClearDone)
-				runDeferredArchiveTask(ctx, idleTracker, "image text cleanup", database.ClearImageText)
-			}()
-			defer func() { requestRestart(nil); <-imageTextClearDone }()
+			// Only the initial scan needs to wait for startup sync. Keep
+			// disabled-feature cleanup independent of that worker.
+			var ready <-chan struct{}
+			if cfg.ImageOccurrencesEnabled() {
+				ready = workerStartupDone
+			}
+			imageDone := startDeferredArchiveTaskAfter(ctx, ready, idleTracker, "image index maintenance", func(ctx context.Context) error {
+				return maintainImagesWithoutOCR(ctx, cfg, database)
+			})
+			defer func() { requestRestart(nil); <-imageDone }()
 		}
 	}
 	if onServePostListenScheduled != nil {
