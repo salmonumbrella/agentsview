@@ -34,6 +34,11 @@ type OriginMetadataResponse struct {
 func ServeCollectorOriginMetadata(
 	ctx context.Context, cfg config.Config, database *db.DB, req OriginMetadataRequest,
 ) (OriginMetadataResponse, error) {
+	// Exclusions can change without changing advertised roots. A full snapshot
+	// avoids missing previously withheld identities when the scope widens.
+	if cfg.RemoteCollection != nil {
+		req = OriginMetadataRequest{}
+	}
 	resp, err := ServeOriginMetadata(ctx, cfg, database, req)
 	if err != nil || cfg.RemoteCollection == nil || len(resp.Sessions) == 0 {
 		return resp, err
@@ -42,7 +47,7 @@ func ServeCollectorOriginMetadata(
 	if err != nil {
 		return OriginMetadataResponse{}, err
 	}
-	excluded := newForbiddenRootMatcher(targets.excludedRoots())
+	excluded := newForbiddenRootMatcher(targets.ForbiddenRoots)
 	// Curated providers and Aider can have one target per session. Match
 	// these exactly instead of scanning the whole file list for each row.
 	files := make(map[string]bool)
@@ -66,16 +71,18 @@ func ServeCollectorOriginMetadata(
 	}
 	resp.Sessions = slices.DeleteFunc(resp.Sessions, func(session db.RemoteOriginSessionIdentity) bool {
 		path := session.FilePath
-		if container, _, ok := parser.ParseVirtualSourcePath(path); ok {
-			path = container
+		eligible := func(path string) bool {
+			return path != "" && !excluded.within(path) && (files[filepath.Clean(path)] || slices.ContainsFunc(roots, func(root string) bool { return within(root, path) }))
 		}
-		if path == "" || (!files[filepath.Clean(path)] && !slices.ContainsFunc(roots, func(root string) bool {
-			return within(root, path)
-		})) {
-			return true
+		if eligible(path) {
+			return false
 		}
-		// A literal '#' can also be part of an excluded directory name.
-		return excluded.within(path) || (path != session.FilePath && excluded.within(session.FilePath))
+		// A virtual member is recognized only when its container is a known
+		// selected file. Literal hashes in directory names stay intact.
+		if container, _, ok := parser.ParseVirtualSourcePath(path); ok && files[filepath.Clean(container)] {
+			return !eligible(container) || excluded.within(path)
+		}
+		return true
 	})
 	return resp, nil
 }

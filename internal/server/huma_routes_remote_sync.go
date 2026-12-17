@@ -59,7 +59,7 @@ func (s *Server) humaRemoteSyncTargets(
 	}
 	return &remoteSyncTargetsOutput{
 		ProtocolVersion: strconv.Itoa(remotesync.ProtocolVersion),
-		Body:            targets,
+		Body:            targets.PublicTargets(),
 	}, nil
 }
 

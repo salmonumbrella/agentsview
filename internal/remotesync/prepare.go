@@ -1025,7 +1025,7 @@ func (hs RemoteSync) prepareMirror(
 	}
 	// With private exclusions the collector cannot know which missing
 	// scopes were revoked. Only replay files still explicitly advertised.
-	restricted := prepared.targets.collectionRestricted()
+	restricted := prepared.targets.CollectionRestricted
 	if restricted {
 		for agent, dirs := range journal.FileScopedDirs {
 			kept := slices.DeleteFunc(dirs, func(dir string) bool { return !slices.Contains(targets.fileScoped.Dirs[agent], dir) })
@@ -1421,7 +1421,7 @@ func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) {
 	// A directory the remote starts serving can hold sessions its archive
 	// indexed long ago. Their identities are older than the cursor, so ask
 	// for every identity again whenever the served directories change.
-	if p.sync.Full || cursor.TargetDirs != p.originTargetDirs {
+	if p.sync.Full || p.targets.CollectionRestricted || cursor.TargetDirs != p.originTargetDirs {
 		req = OriginMetadataRequest{}
 	}
 	started := time.Now()

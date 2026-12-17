@@ -7518,6 +7518,8 @@ components:
               type: string
             type: array
           type: object
+        collection_restricted:
+          type: boolean
         delta_appends:
           items:
             $ref: "#/components/schemas/RemotesyncDeltaAppend"
@@ -7639,6 +7641,8 @@ components:
               type: string
             type: array
           type: object
+        collection_restricted:
+          type: boolean
         dirs:
           additionalProperties:
             items:

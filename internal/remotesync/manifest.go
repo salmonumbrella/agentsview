@@ -46,7 +46,7 @@ func BuildManifest(ctx context.Context, targets TargetSet) (Manifest, error) {
 		return Manifest{}, errors.New("manifest not supported for sanitized file-scoped agents")
 	}
 	m := Manifest{Files: []ManifestEntry{}}
-	forbidden := newForbiddenRootMatcher(targets.excludedRoots())
+	forbidden := newForbiddenRootMatcher(targets.ForbiddenRoots)
 	snapshotTargets := sqliteSnapshotTargets(targets)
 	snapshotPaths := make(map[string]struct{}, len(snapshotTargets)*4)
 	for stateDB := range snapshotTargets {

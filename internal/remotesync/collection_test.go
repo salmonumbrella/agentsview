@@ -26,11 +26,16 @@ func TestRemoteCollectionExcludesNestedSources(t *testing.T) {
 	cfg.RemoteCollection = map[parser.AgentType][]string{parser.AgentClaude: {root}}
 	targets, err := ResolveTargets(t.Context(), cfg)
 	require.NoError(t, err)
-	wire, err := json.Marshal(targets)
+	wire, err := json.Marshal(targets.PublicTargets())
 	require.NoError(t, err)
 	assert.NotContains(t, string(wire), "company")
 	var request TargetSet
 	require.NoError(t, json.Unmarshal(wire, &request))
+	assert.True(t, request.CollectionRestricted)
+	assert.Empty(t, request.ForbiddenRoots)
+	// Request-supplied policy cannot relax the workstation's exclusions.
+	request.CollectionRestricted = false
+	request.ForbiddenRoots = nil
 	manifest, err := ServeManifest(t.Context(), cfg, request)
 	require.NoError(t, err)
 	require.Len(t, manifest.Files, 1)
@@ -99,5 +104,25 @@ func TestRemoteCollectionWithholdsHermesCompanions(t *testing.T) {
 	for _, file := range []string{state, state + "-wal", filepath.Join(sessions, "project-a", "session.jsonl")} {
 		_, ok := SelectAllowedFiles(targets, []string{file})
 		assert.False(t, ok)
+	}
+}
+
+func TestCollectionRestrictionRoundTrip(t *testing.T) {
+	for _, restricted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "absent", true: "restricted"}[restricted], func(t *testing.T) {
+			targets := TargetSet{Dirs: map[parser.AgentType][]string{parser.AgentClaude: {"/personal"}}, CollectionRestricted: restricted}
+			wire, err := json.Marshal(ArchiveRequest{TargetSet: targets})
+			require.NoError(t, err)
+			var decoded ArchiveRequest
+			require.NoError(t, json.Unmarshal(wire, &decoded))
+			assert.Equal(t, restricted, decoded.CollectionRestricted)
+			generated := generatedTargets(targets)
+			if restricted {
+				require.NotNil(t, generated.CollectionRestricted)
+				assert.True(t, *generated.CollectionRestricted)
+			} else {
+				assert.Nil(t, generated.CollectionRestricted)
+			}
+		})
 	}
 }

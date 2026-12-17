@@ -228,7 +228,6 @@ func (c *Config) AdoptSessionSources(src Config) {
 	c.agentDirSource = maps.Clone(src.agentDirSource)
 	c.SessionSources = slices.Clone(src.SessionSources)
 	c.RemoteCollection = cloneAgentMap(src.RemoteCollection, slices.Clone)
-	c.remoteCollectionSources = slices.Clone(src.remoteCollectionSources)
 	c.SourceMachines = cloneAgentMap(src.SourceMachines, maps.Clone)
 	c.SourceIdentities = maps.Clone(src.SourceIdentities)
 	c.ProviderMetadata = cloneAgentMap(src.ProviderMetadata,

@@ -348,11 +348,15 @@ func generatedProviderPaths(paths map[parser.AgentType][]string) map[string][]st
 }
 
 func generatedTargets(targets TargetSet) apiclient.RemotesyncTargetSet {
-	return apiclient.RemotesyncTargetSet{
+	result := apiclient.RemotesyncTargetSet{
 		Dirs: generatedProviderPaths(targets.Dirs), Files: generatedProviderPaths(targets.Files),
 		ProviderExtraFiles: generatedProviderPaths(targets.ProviderExtraFiles), ExtraFiles: targets.ExtraFiles,
 		CodexIndexFiles: targets.CodexIndexFiles, ForbiddenRoots: targets.ForbiddenRoots,
 	}
+	if targets.CollectionRestricted {
+		result.CollectionRestricted = new(true)
+	}
+	return result
 }
 
 func (s HTTPSource) requestArchive(
@@ -362,6 +366,7 @@ func (s HTTPSource) requestArchive(
 	body := apiclient.RemotesyncArchiveRequest{
 		Dirs: targets.Dirs, Files: targets.Files, ProviderExtraFiles: targets.ProviderExtraFiles,
 		ExtraFiles: targets.ExtraFiles, CodexIndexFiles: targets.CodexIndexFiles, ForbiddenRoots: targets.ForbiddenRoots,
+		CollectionRestricted: targets.CollectionRestricted,
 	}
 	if request.DeltaFiles != nil {
 		body.DeltaFiles = new(request.DeltaFiles)

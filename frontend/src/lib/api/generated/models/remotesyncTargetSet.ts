@@ -8,6 +8,7 @@ import type { RemotesyncTargetSetProviderExtraFiles } from "./remotesyncTargetSe
 
 export interface RemotesyncTargetSet {
   codex_index_files?: RemotesyncTargetSetCodexIndexFiles;
+  collection_restricted?: boolean;
   dirs: RemotesyncTargetSetDirs;
   extra_files?: string[];
   files?: RemotesyncTargetSetFiles;

@@ -535,7 +535,7 @@ func TestRemoteSyncOriginMetadataResendsWhenRemoteAddsDirectory(t *testing.T) {
 func TestCollectorOriginMetadataScope(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	personal := filepath.Join(home, "personal")
+	personal := filepath.Join(home, "personal#1")
 	company := filepath.Join(personal, "company")
 	aider := filepath.Join(home, "aider")
 	for _, dir := range []string{company, aider} {
@@ -579,7 +579,8 @@ func TestCollectorOriginMetadataScope(t *testing.T) {
 	source := remotesync.HTTPSource{URL: ts.URL, Token: "remote-token"}
 	targets, err := source.Targets(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{}, targets.ForbiddenRoots)
+	assert.Empty(t, targets.ForbiddenRoots)
+	assert.True(t, targets.CollectionRestricted)
 	remote, err := source.OriginMetadata(ctx, remotesync.OriginMetadataRequest{})
 	require.NoError(t, err)
 	var ids []string
@@ -587,6 +588,19 @@ func TestCollectorOriginMetadataScope(t *testing.T) {
 		ids = append(ids, session.SessionID)
 	}
 	assert.ElementsMatch(t, []string{"allowed", "aider:run"}, ids)
+	// Removing a nested exclusion does not change the advertised personal root.
+	// The unchanged database cursor must still receive the older identity.
+	cfg.AgentDirs[parser.AgentClaude] = []string{personal}
+	widened, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{
+		DatabaseID: remote.DatabaseID, AfterRevision: remote.Revision,
+	})
+	require.NoError(t, err)
+	assert.True(t, widened.Full)
+	ids = nil
+	for _, session := range widened.Sessions {
+		ids = append(ids, session.SessionID)
+	}
+	assert.ElementsMatch(t, []string{"allowed", "withheld", "aider:run"}, ids)
 	cfg.RemoteCollection = map[parser.AgentType][]string{}
 	none, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
 	require.NoError(t, err)

@@ -29,11 +29,6 @@ func ResolveTargets(ctx context.Context, cfg config.Config) (TargetSet, error) {
 	codexIndexFiles := make(map[string][]string)
 	var forbiddenRoots []string
 	var metadata parser.CodexMetadata
-	if cfg.RemoteCollection != nil {
-		// All exclusions stay on the workstation. An explicitly empty list
-		// tells the collector to replay only currently advertised scopes.
-		forbiddenRoots = []string{}
-	}
 	for _, factory := range parser.ProviderFactories() {
 		def := factory.Definition()
 		resolvedDirs := cfg.ResolveDirs(def.Type)
@@ -199,8 +194,8 @@ func ResolveTargets(ctx context.Context, cfg config.Config) (TargetSet, error) {
 	return filterForbiddenTargets(TargetSet{
 		Dirs: dirs, Files: files, ProviderExtraFiles: providerExtraFiles,
 		CodexIndexFiles:         codexIndexFiles,
-		ForbiddenRoots:          forbiddenRoots,
-		withheld:                collectionExclusions(cfg, metadata, dirs[parser.AgentHermes]),
+		ForbiddenRoots:          append(forbiddenRoots, collectionExclusions(cfg, metadata, dirs[parser.AgentHermes])...),
+		CollectionRestricted:    cfg.RemoteCollection != nil,
 		InstallationID:          cfg.InstallationID,
 		OriginMetadataSupported: true,
 	}), nil
@@ -396,10 +391,10 @@ func collectionExclusions(
 // hand-crafted requests. Registry order does not matter here: the filter
 // runs after every excluded agent has contributed its roots.
 func filterForbiddenTargets(t TargetSet) TargetSet {
-	if len(t.ForbiddenRoots) == 0 && len(t.withheld) == 0 {
+	if len(t.ForbiddenRoots) == 0 {
 		return t
 	}
-	forbidden := newForbiddenRootMatcher(t.excludedRoots())
+	forbidden := newForbiddenRootMatcher(t.ForbiddenRoots)
 	fileScopedAgents := make(map[parser.AgentType]struct{}, len(t.Files))
 	for agent := range t.Files {
 		fileScopedAgents[agent] = struct{}{}
@@ -1025,11 +1020,11 @@ func TargetSetAllowed(allowed TargetSet, requested TargetSet) bool {
 
 func SelectAllowedTargets(allowed TargetSet, requested TargetSet) (TargetSet, bool) {
 	selected := TargetSet{
-		Dirs:           make(map[parser.AgentType][]string),
-		ForbiddenRoots: slices.Clone(allowed.ForbiddenRoots),
-		withheld:       allowed.withheld,
+		Dirs:                 make(map[parser.AgentType][]string),
+		ForbiddenRoots:       slices.Clone(allowed.ForbiddenRoots),
+		CollectionRestricted: allowed.CollectionRestricted,
 	}
-	forbidden := newForbiddenRootMatcher(selected.excludedRoots())
+	forbidden := newForbiddenRootMatcher(selected.ForbiddenRoots)
 	for agent, dirs := range requested.Dirs {
 		allowedDirs := allowed.Dirs[agent]
 		fileScoped := allowed.isFileScoped(agent)
@@ -1486,7 +1481,7 @@ func isAiderUnsafeRoot(dir string) bool {
 // comparisons additionally require matching path dialects and reject
 // symlinked ancestors that would escape the allowed root.
 func SelectAllowedFiles(allowed TargetSet, files []string) ([]string, bool) {
-	forbidden := newForbiddenRootMatcher(allowed.excludedRoots())
+	forbidden := newForbiddenRootMatcher(allowed.ForbiddenRoots)
 	extraFiles := newAllowedStringLookup(allowed.AllExtraFiles(), len(files))
 	curatedFiles := make(map[parser.AgentType]allowedStringLookup, len(allowed.Files))
 	for agent, allowedFiles := range allowed.Files {

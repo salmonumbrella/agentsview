@@ -18,7 +18,7 @@ import (
 
 func WriteArchive(ctx context.Context, w io.Writer, targets TargetSet) error {
 	tw := tar.NewWriter(ctxio.Writer{Context: ctx, Writer: w})
-	forbidden := newForbiddenRootMatcher(targets.excludedRoots())
+	forbidden := newForbiddenRootMatcher(targets.ForbiddenRoots)
 	snapshotSQLite := make(map[string]string)
 	for stateDB := range sqliteSnapshotTargets(targets) {
 		for _, path := range sqliteSnapshotPaths(stateDB) {
@@ -449,7 +449,7 @@ func writeArchiveFiles(
 	appends map[string]DeltaAppend,
 ) error {
 	tw := tar.NewWriter(ctxio.Writer{Context: ctx, Writer: w})
-	forbidden := newForbiddenRootMatcher(allowed.excludedRoots())
+	forbidden := newForbiddenRootMatcher(allowed.ForbiddenRoots)
 	allowedRoots := allowed.DeltaAllowedRoots()
 	snapshotDBs := sqliteSnapshotTargets(allowed)
 	writtenSnapshots := make(map[string]struct{})

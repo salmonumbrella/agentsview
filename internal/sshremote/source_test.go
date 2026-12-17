@@ -466,6 +466,10 @@ dir = "~/company"
 	require.FileExists(t, home)
 
 	configure(personal + sources)
+	targets, err := env.source().Targets(t.Context())
+	require.NoError(t, err)
+	assert.True(t, targets.CollectionRestricted)
+	assert.Empty(t, targets.ForbiddenRoots)
 	_, err = env.run(t, env.source())
 	require.NoError(t, err)
 	assert.NoFileExists(t, work)
