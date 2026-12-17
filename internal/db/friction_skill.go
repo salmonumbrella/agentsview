@@ -9,10 +9,11 @@ package db
 // skills are invisible. As in skill analytics, reading SKILL.md or mentioning
 // a catalog skill in Codebuff tool input can count without loading the skill.
 func FrictionSkillSQL(sqlite bool) string {
-	ordinal, join := "sk.message_ordinal", ""
+	ordinal, join, compact := "sk.message_ordinal", "", "= TRUE"
 	if sqlite {
 		ordinal = "skm.ordinal"
 		join = " JOIN messages skm ON skm.id = sk.message_id"
+		compact = "= 1"
 	}
 	return `COALESCE((
 		SELECT TRIM(sk.skill_name) FROM tool_calls sk` + join + `
@@ -23,7 +24,7 @@ func FrictionSkillSQL(sqlite bool) string {
 					(ff.call_index IS NULL OR sk.call_index <= ff.call_index)))
 			AND NOT EXISTS (
 				SELECT 1 FROM messages boundary
-				WHERE boundary.session_id = ff.session_id AND boundary.is_compact_boundary
+				WHERE boundary.session_id = ff.session_id AND boundary.is_compact_boundary ` + compact + `
 					AND boundary.ordinal > ` + ordinal + ` AND boundary.ordinal <= ff.message_ordinal
 			)
 		ORDER BY ` + ordinal + ` DESC, sk.call_index DESC
