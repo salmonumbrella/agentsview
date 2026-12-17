@@ -742,6 +742,9 @@ func TestResolveWatchTargets_IgnoresBrokenUnselectedTarget(t *testing.T) {
 	assert.Equal(t, "postgres://archive", targets[0].target.Target.URL)
 	_, err = resolveWatchTargets(pgReplica{}, appCfg, ReplicaPushConfig{AllTargets: true}, "")
 	require.ErrorContains(t, err, "target work")
+	appCfg.PGTargets["work"] = config.PGConfig{URL: "postgres://work", RawTenant: "tenant"}
+	_, err = resolveWatchTargets(pgReplica{}, appCfg, ReplicaPushConfig{AllTargets: true}, "")
+	require.ErrorContains(t, err, "target work (default): pg push cannot mutate a hosted-owned projection")
 }
 
 func TestResolvePGTargetSelections_DefaultAndAll(t *testing.T) {

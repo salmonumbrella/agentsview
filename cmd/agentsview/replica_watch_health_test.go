@@ -517,7 +517,7 @@ func TestReplicaWatchHealthAdoptsLegacyNamedRecord(t *testing.T) {
 	other := target
 	other.Name = "another"
 	_, err = loadTargetWatchRecord(dir, "pg", other)
-	require.Error(t, err)
+	require.ErrorIs(t, err, os.ErrNotExist)
 	h := newReplicaWatchHealth(dir, "pg", target, time.Hour, time.Now)
 	assert.Equal(t, dir, filepath.Dir(h.path))
 	assert.Regexp(t, "^pg-watch-health-[a-f0-9]{64}\\.json$", filepath.Base(h.path))

@@ -29,11 +29,11 @@ func TestReplicaWatchLifecyclePublishesAndDeliversWake(t *testing.T) {
 
 func TestReplicaWatchLifecycleMatchesAllTargetNames(t *testing.T) {
 	dir := t.TempDir()
-	wake, cleanup, err := installReplicaWatchLifecycle(dir, "pg", "team", []string{"team", "line\nbreak"})
+	wake, cleanup, err := installReplicaWatchLifecycle(dir, "pg", "team", []string{"team", "line/break"})
 	require.NoError(t, err)
 	t.Cleanup(cleanup)
 	require.ErrorContains(t, notifyReplicaWatchLifecycle(t.Context(), dir, "pg", "line"), "not running")
-	require.NoError(t, notifyReplicaWatchLifecycle(t.Context(), dir, "pg", "line\nbreak"))
+	require.NoError(t, notifyReplicaWatchLifecycle(t.Context(), dir, "pg", "line/break"))
 	select {
 	case <-wake:
 	case <-time.After(time.Second):

@@ -107,6 +107,8 @@ func TestLocalPushWatchIngestsWhileRemotePushBlocks(t *testing.T) {
 			dbPath := filepath.Join(dataDir, "sessions.db")
 			database := dbtest.OpenTestDBAt(t, dbPath)
 			codexRoot := t.TempDir()
+			day := filepath.Join(codexRoot, "2026", "10", "15")
+			require.NoError(t, os.MkdirAll(day, 0o755))
 			backend := &localArchiveWriteBackend{
 				appCfg: config.Config{
 					DataDir:        dataDir,
@@ -121,9 +123,13 @@ func TestLocalPushWatchIngestsWhileRemotePushBlocks(t *testing.T) {
 			remote := newBlockedRemotePush()
 
 			ctx, cancel := context.WithCancel(t.Context())
-			t.Cleanup(cancel)
 			done := make(chan error, 1)
-			go func() { done <- owner.run(ctx, backend, remote) }()
+			finished := make(chan struct{})
+			t.Cleanup(func() { cancel(); <-finished })
+			go func() {
+				defer close(finished)
+				done <- owner.run(ctx, backend, remote)
+			}()
 
 			select {
 			case <-remote.started:
@@ -134,8 +140,6 @@ func TestLocalPushWatchIngestsWhileRemotePushBlocks(t *testing.T) {
 			}
 
 			uuid := "a1b2c3d4-1111-4222-8333-444455556666"
-			day := filepath.Join(codexRoot, "2026", "10", "15")
-			require.NoError(t, os.MkdirAll(day, 0o755))
 			content := testjsonl.NewSessionBuilder().
 				AddCodexMeta(
 					"2026-10-15T14:00:00Z", uuid, "/home/user/code/api",

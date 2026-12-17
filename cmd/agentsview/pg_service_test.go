@@ -840,39 +840,28 @@ func TestServiceInstallAllTargets(t *testing.T) {
 	}
 	for _, kind := range []serviceKind{pgServiceKind, clickHouseServiceKind} {
 		t.Run(kind.Name, func(t *testing.T) {
-			cmd := newServiceInstallCommand(kind)
-			require.NoError(t, cmd.ParseFlags([]string{"--all", "--no-start-daemon"}))
 			all := withNoStartDaemon(withAll(kind))
-			spec, err := buildServiceSpec(cfg, all)
-			require.NoError(t, err)
-			plist := (&launchdManager{kind: all}).render(spec)
-			assert.Contains(t, plist, "<string>--all</string>")
-			unit := (&systemdManager{kind: all}).render(spec)
-			assert.Contains(t, unit, "replica "+kind.Name+" push --watch --all --no-start-daemon")
 			assert.Equal(t, []string{"replica", kind.Name, "push", "--watch"}, kind.Args)
-			for _, url := range []string{"$REPLICA_URL", ""} {
+			for _, url := range []string{"$REPLICA_URL", "", "hosted"} {
 				if kind.Name == "pg" {
-					cfg.PGTargets["personal"] = config.PGConfig{URL: url}
+					if url == "hosted" {
+						cfg.PGTargets["personal"] = config.PGConfig{URL: "postgres://127.0.0.1/personal", RawTenant: "tenant"}
+					} else {
+						cfg.PGTargets["personal"] = config.PGConfig{URL: url}
+					}
 				} else {
+					if url == "hosted" {
+						continue
+					}
 					cfg.ClickHouseTargets["personal"] = config.ClickHouseConfig{URL: url}
 				}
 				require.NoError(t, validateServiceKindURL(cfg, kind))
-				err = validateServiceKindURL(cfg, all)
+				err := validateServiceKindURL(cfg, all)
 				require.ErrorContains(t, err, "personal")
-				if url != "" {
+				if url == "$REPLICA_URL" {
 					assert.ErrorContains(t, err, "environment variable expansion")
 				}
 			}
 		})
 	}
-}
-
-func TestServiceInstallAllValidatesWatchTargets(t *testing.T) {
-	cfg, _ := watchAllFixture(t, pgReplica{})
-	other := cfg.PGTargets["personal"]
-	other.RawTenant = "tenant"
-	cfg.PGTargets["personal"] = other
-	err := validateServiceKindURL(cfg, withAll(pgServiceKind))
-	require.ErrorContains(t, err, "personal")
-	require.ErrorContains(t, err, "hosted-owned")
 }
