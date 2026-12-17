@@ -71,14 +71,13 @@ func (db *DB) StoreSessionDigest(ctx context.Context, s *Session, through int, s
         INSERT INTO session_digests (
             session_id, transcript_revision, covers_through_ordinal, source, body
         )
-        SELECT id, transcript_revision, ?, ?, ? FROM sessions
-        WHERE id = ? AND user_message_count > 1 AND COALESCE(ended_at, '') != ''
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(session_id) DO UPDATE SET
             transcript_revision = excluded.transcript_revision,
             covers_through_ordinal = excluded.covers_through_ordinal,
             source = excluded.source,
             body = excluded.body,
-            created_at = excluded.created_at`, through, source, body, s.ID)
+            created_at = excluded.created_at`, s.ID, s.TranscriptRevision, through, source, body)
 	if err != nil {
 		return err
 	}
@@ -86,14 +85,23 @@ func (db *DB) StoreSessionDigest(ctx context.Context, s *Session, through int, s
 }
 
 func (db *DB) reconcileSessionDigests(ctx context.Context, tx *sql.Tx, since time.Time) error {
+	q, args := db.reconcileSessionDigestsQuery(since)
+	_, err := tx.ExecContext(ctx, q, args...)
+	return err
+}
+
+func (db *DB) reconcileSessionDigestsQuery(since time.Time) (string, []any) {
 	predicate, args := db.digestIneligible()
+	from := "sessions s JOIN session_digests d ON d.session_id = s.id"
+	if !since.IsZero() {
+		from = "sessions s INDEXED BY idx_sessions_local_modified CROSS JOIN session_digests d ON d.session_id = s.id"
+	}
 	q := `DELETE FROM session_digests WHERE session_id IN (
-        SELECT s.id FROM sessions s JOIN session_digests d ON d.session_id = s.id
+        SELECT s.id FROM ` + from + `
         WHERE (` + predicate + ")"
 	if !since.IsZero() {
 		q += " AND s.local_modified_at >= ?"
 		args = append(args, since.UTC().Format(extractTimeLayout))
 	}
-	_, err := tx.ExecContext(ctx, q+")", args...)
-	return err
+	return q + ")", args
 }

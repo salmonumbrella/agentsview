@@ -25,15 +25,11 @@ func (m *Manager) digestSession(ctx context.Context, s *db.Session, rows []db.Me
 	}
 	// A permissive extraction server does not relax the digest privacy gate.
 	if m.cfg.AllowCandidateFindings {
-		findings, err := m.cfg.DB.SessionSecretFindings(ctx, s.ID)
-		if err != nil || len(findings) > 0 {
-			return err
-		}
 		if transcriptSecretMatches(rows, false)+aggregateModelSecretMatches(messages, false) > 0 {
 			return nil
 		}
 	}
-	eligible, stable, err := m.recheckExtraction(ctx, s.ID, s)
+	eligible, stable, err := m.recheckExtractionWithPolicy(ctx, s.ID, s, true)
 	if err != nil || !eligible || !stable {
 		return err
 	}
@@ -55,6 +51,8 @@ func (m *Manager) digestSession(ctx context.Context, s *db.Session, rows []db.Me
 func (m *Manager) modelDigest(ctx context.Context, messages []Message) (string, string, error) {
 	var transcript strings.Builder
 	var first, last string
+	var size int
+	overBudget := false
 	for _, msg := range messages {
 		text, ok := visibleContent(msg)
 		if !ok {
@@ -66,32 +64,35 @@ func (m *Manager) modelDigest(ctx context.Context, messages []Message) (string, 
 		if msg.Role == "assistant" {
 			last = text
 		}
-		transcript.WriteString(msg.Role)
-		transcript.WriteString(": ")
-		transcript.WriteString(text)
-		transcript.WriteByte('\n')
+		size += utf8.RuneCountInString(msg.Role) + 3 + utf8.RuneCountInString(text)
+		if size > m.cfg.Segmenter.MaxWindowChars {
+			overBudget = true
+		} else {
+			transcript.WriteString(msg.Role)
+			transcript.WriteString(": ")
+			transcript.WriteString(text)
+			transcript.WriteByte('\n')
+		}
 	}
-	if transcript.Len() == 0 {
+	if size == 0 {
 		return "", "", nil
+	}
+	if overBudget {
+		return "fallback", strings.TrimSpace(stringutil.TruncateRunes(first, 400, "…") + "\n" + stringutil.TruncateRunes(last, 400, "…")), nil
 	}
 	text := transcript.String()
-	// Keep a single bounded request, retaining both the goal and the handoff.
-	limit := m.cfg.Segmenter.MaxWindowChars
-	if utf8.RuneCountInString(text) > limit {
-		const gap = "\n[…]\n"
-		r := []rune(text)
-		keep := max(0, limit-utf8.RuneCountInString(gap)) / 2
-		text = string(r[:keep]) + gap + string(r[len(r)-keep:])
-	}
-	if len(secrets.Scan(text)) != 0 {
-		return "", "", nil
-	}
 	raw, _, err := m.cfg.Client.complete(ctx, digestPrompt, text, "session_digest", map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"body"},
 		"properties": map[string]any{"body": map[string]string{"type": "string"}},
 	})
-	if err != nil && !errors.Is(err, ErrContextOverflow) && !errors.Is(err, errTruncated) {
-		return "", "", err
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		_, transient := errors.AsType[*transientError](err)
+		if endpointScopedRejection(err) || transient {
+			return "", "", err
+		}
 	}
 	var out struct {
 		Body string `json:"body"`

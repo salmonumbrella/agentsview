@@ -661,7 +661,17 @@ func TestGetSessionOverviewDigest(t *testing.T) {
 	assert.Equal(t, "Build saved.", out.Digest.Body)
 	assert.Equal(t, 1, out.Digest.CoversThroughOrdinal)
 	assert.Equal(t, "model", out.Digest.Source)
-	t.Logf("get_session_overview digest: %+v", out.Digest)
+	daemon := httptest.NewUnstartedServer(nil)
+	srv := server.New(config.Config{
+		Host: "127.0.0.1", Port: daemon.Listener.Addr().(*net.TCPAddr).Port, DataDir: t.TempDir(),
+	}, d, nil)
+	daemon.Config.Handler = srv.Handler()
+	daemon.Start()
+	t.Cleanup(daemon.Close)
+	remote := &toolset{svc: servicehttp.NewHTTPBackend(daemon.URL, "", false, "")}
+	_, remoteOut, err := remote.sessionOverview(ctx, nil, sessionOverviewIn{SessionID: "release"})
+	require.NoError(t, err)
+	assert.Equal(t, out.Digest, remoteOut.Digest)
 }
 
 func TestGetSessionOverview_NotFound(t *testing.T) {

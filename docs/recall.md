@@ -381,7 +381,7 @@ do not receive these digests.
 After the quiet period, Recall uses a harness summary if it covers the last
 message. Otherwise it sends one request to the configured extraction server
 with the visible conversation. For sessions longer than `max_window_chars`,
-it keeps the beginning and end. An empty or overlong reply falls back to
+it skips the model request. An oversized session or an empty or overlong reply falls back to
 excerpts from the first user message and last assistant reply.
 
 The digest records its source, transcript revision, and last covered ordinal.

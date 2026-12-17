@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"net/http"
@@ -68,6 +69,104 @@ func TestSessionDigest(t *testing.T) {
 	got, err = d.SessionDigest(ctx, "release")
 	require.NoError(t, err)
 	assert.Nil(t, got)
+}
+
+func TestSessionDigestSessionRejectionDoesNotStopExtraction(t *testing.T) {
+	ctx := t.Context()
+	d := newTestArchive(t)
+	digestSession(t, d, "rejected", db.Message{Role: "assistant", Content: "Rejected transcript."})
+	digestSession(t, d, "next", db.Message{Role: "assistant", Content: "Another transcript."})
+	server, calls := modelServer(t, func(text string, _ int) (int, string) {
+		if strings.Contains(text, "user: Build") {
+			if strings.Contains(text, "Rejected transcript") {
+				return http.StatusBadRequest, `{"error":{"message":"invalid transcript"}}`
+			}
+			return http.StatusOK, completionBody(t, `{"body":"Another transcript."}`)
+		}
+		return http.StatusOK, completionBody(t, entriesJSON(t))
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.SessionDigests = true })
+	_, err := m.RunPass(ctx, PassOptions{})
+	require.NoError(t, err)
+	for _, id := range []string{"rejected", "next"} {
+		got, err := d.SessionDigest(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, got, id)
+		if id == "rejected" {
+			assert.Equal(t, "fallback", got.Source)
+		}
+	}
+	var extractedRejected, extractedNext bool
+	for _, call := range calls.all() {
+		text := requestText(t, call, "user")
+		if !strings.Contains(text, "user: Build") {
+			extractedRejected = extractedRejected || strings.Contains(text, "Rejected transcript")
+			extractedNext = extractedNext || strings.Contains(text, "Another transcript")
+		}
+	}
+	assert.True(t, extractedRejected, "rejected session should still be extracted")
+	assert.True(t, extractedNext, "other session should still be extracted")
+}
+
+func TestSessionDigestTransientContinuesExtraction(t *testing.T) {
+	d := newTestArchive(t)
+	digestSession(t, d, "transient", db.Message{Role: "assistant", Content: "Finished."})
+	server, calls := modelServer(t, func(text string, _ int) (int, string) {
+		if strings.Contains(text, "user: Build") {
+			return http.StatusServiceUnavailable, `{"error":"unavailable"}`
+		}
+		return http.StatusOK, completionBody(t, entriesJSON(t))
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.SessionDigests = true })
+	_, err := m.RunPass(t.Context(), PassOptions{})
+	require.NoError(t, err)
+	got, err := d.SessionDigest(t.Context(), "transient")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+	var extracted bool
+	for _, call := range calls.all() {
+		text := requestText(t, call, "user")
+		extracted = extracted || (!strings.Contains(text, "user: Build") && strings.Contains(text, "Finished."))
+	}
+	assert.True(t, extracted)
+}
+
+func TestSessionDigestEndpointRejection(t *testing.T) {
+	d := newTestArchive(t)
+	digestSession(t, d, "denied", db.Message{Role: "assistant", Content: "Finished."})
+	server, calls := modelServer(t, func(string, int) (int, string) {
+		return http.StatusForbidden, `{"error":"forbidden"}`
+	})
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.SessionDigests = true })
+	_, err := m.RunPass(t.Context(), PassOptions{})
+	require.Error(t, err)
+	assert.True(t, endpointScopedRejection(err))
+	assert.Len(t, calls.all(), 1)
+}
+
+func TestSessionDigestCancellation(t *testing.T) {
+	d := newTestArchive(t)
+	server, _ := modelServer(t, alwaysEntries(t))
+	m := newManager(t, d, server.URL, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, err := m.modelDigest(ctx, []Message{{Role: "user", Content: "Build it."}})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestSessionDigestOverBudgetFallsBack(t *testing.T) {
+	d := newTestArchive(t)
+	server, calls := modelServer(t, alwaysEntries(t))
+	m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.Segmenter.MaxWindowChars = 100 })
+	source, body, err := m.modelDigest(t.Context(), []Message{
+		{Role: "user", Content: "Start."},
+		{Role: "assistant", Content: strings.Repeat("middle ", 30)},
+		{Role: "assistant", Content: "Finish."},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "fallback", source)
+	assert.Equal(t, "Start.\nFinish.", body)
+	assert.Empty(t, calls.all())
 }
 
 func TestSessionDigestSourcesAndGrowth(t *testing.T) {

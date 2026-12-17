@@ -909,7 +909,11 @@ func (m *Manager) extractSession(
 	}
 	if m.cfg.SessionDigests && session.UserMessageCount > 1 && m.settledPastQuietPeriod(sessionID, session) == nil {
 		if err := m.digestSession(ctx, session, rows, messages); err != nil {
-			return outcome, err
+			// A transient digest failure can be retried on a later pass;
+			// let ordinary extraction attempt its own requests now.
+			if _, transient := errors.AsType[*transientError](err); !transient || ctx.Err() != nil {
+				return outcome, err
+			}
 		}
 	}
 	if progress.State == db.ExtractProgressDone {
@@ -1079,6 +1083,12 @@ func (m *Manager) extractSession(
 func (m *Manager) recheckExtraction(
 	ctx context.Context, sessionID string, before *db.Session,
 ) (eligible, unchanged bool, err error) {
+	return m.recheckExtractionWithPolicy(ctx, sessionID, before, false)
+}
+
+func (m *Manager) recheckExtractionWithPolicy(
+	ctx context.Context, sessionID string, before *db.Session, strict bool,
+) (eligible, unchanged bool, err error) {
 	recheck, err := m.sessionSnapshot(ctx, sessionID)
 	if err != nil {
 		return false, false, err
@@ -1090,7 +1100,7 @@ func (m *Manager) recheckExtraction(
 	if err != nil {
 		return false, false, err
 	}
-	if m.blockingFindings(findings) > 0 {
+	if (strict && len(findings) > 0) || m.blockingFindings(findings) > 0 {
 		return false, false, nil
 	}
 	return true, !sessionSnapshotChanged(before, recheck), nil

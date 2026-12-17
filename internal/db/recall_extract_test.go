@@ -2439,6 +2439,23 @@ func TestExtractCandidatesChangedSinceAvoidsSessionScan(t *testing.T) {
 	}
 }
 
+func TestSessionDigestReconcileUsesWatermarkIndex(t *testing.T) {
+	d := testDB(t)
+	query, args := d.reconcileSessionDigestsQuery(time.Now().Add(-time.Hour))
+	rows, err := d.getReader().Query(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		details = append(details, detail)
+	}
+	require.NoError(t, rows.Err())
+	assert.Contains(t, strings.Join(details, "\n"), "SEARCH s USING INDEX idx_sessions_local_modified")
+}
+
 func TestTranscriptMutationInvalidatesSecretScanFreshness(t *testing.T) {
 	d := testDB(t)
 	ctx := t.Context()
