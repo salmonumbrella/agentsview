@@ -257,7 +257,10 @@ When the remote has a local AgentsView archive, HTTP and SSH remote sync also
 fetch originating-machine session project identity snapshots (Git remote,
 worktree relationship, and repository project label) incrementally by revision
 and apply them to imported sessions without probing the collector's local
-filesystem. Remotes without an archive or running an older AgentsView continue
+filesystem. With a nonempty remote collection restriction, each pull refreshes
+all eligible identity snapshots instead of fetching only revisions, which can
+increase transfer and processing costs. Remotes without an archive or running
+an older AgentsView continue
 syncing transcripts with unresolved project identity as before.
 
 The daemon on the remote machine must bind to a non-loopback interface by
@@ -512,8 +515,9 @@ syncable source corpus for it.
    needs space for copied files when hard links are unavailable. Appends use
    private copies. If any transfer or extraction fails, the previous mirror
    stays intact.
-1. Once all transfers finish, the collector replaces the mirror and activates
-   its recovery journal. When more than 8,192 files change or their paths
+1. Once all transfers finish, the collector merges the changed paths with any
+   pending recovery journal, replaces the mirror and activates the merged
+   journal. When more than 8,192 files change or their paths
    exceed 2 MiB, the journal records one full import and the collector re-reads
    every session from the host. Otherwise it classifies the paths and imports
    only their affected sources. If a provider's exact scope cannot be proven, it
@@ -635,7 +639,13 @@ message to upgrade AgentsView on the remote host. That older release lists its
 files in a different order under the same protocol version.
 
 If a sync stops while replacing the mirror, the next sync restores the last
-committed mirror under the host lock before comparing the manifest.
+committed mirror under the host lock before comparing the manifest. Before
+downgrading a collector after an interrupted sync, run another sync with the
+current collector to complete this recovery.
+
+The manifest comparison also repairs an older interrupted extraction when a
+file differs in size or modification time, and resolves file-versus-directory
+conflicts left by that extraction.
 
 The comparison does not hash file content. A remote rewrite that preserves both
 size and modification time, or local mirror corruption with the same metadata,
