@@ -118,7 +118,7 @@ func (b *directBackend) FrictionFindings(
 	}
 	rows, next, err := fr.ListFrictionFindings(ctx, db.FrictionFindingFilter{
 		Date: f.Date, Kind: f.Kind, SessionID: f.SessionID, Project: f.Project,
-		Fingerprint: f.Fingerprint, Limit: f.Limit, Cursor: f.Cursor,
+		SkillName: f.SkillName, Fingerprint: f.Fingerprint, Limit: f.Limit, Cursor: f.Cursor,
 	})
 	if err != nil {
 		return nil, err
@@ -127,7 +127,7 @@ func (b *directBackend) FrictionFindings(
 	for _, r := range rows {
 		page.Findings = append(page.Findings, FrictionFindingView{
 			SessionID: r.SessionID, Project: r.Project, Machine: r.Machine,
-			Kind: r.Kind, Detector: r.Detector,
+			Kind: r.Kind, Detector: r.Detector, SkillName: r.SkillName,
 			MessageOrdinal: r.MessageOrdinal, CallIndex: r.CallIndex, ToolName: r.ToolName,
 			Label: r.Label, Text: r.Text, Evidence: r.Evidence, Title: r.Title,
 			Fingerprint: r.Fingerprint, OccurredAt: r.OccurredAt, Seq: r.Seq,

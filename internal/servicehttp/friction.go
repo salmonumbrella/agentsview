@@ -152,7 +152,11 @@ func (b *httpBackend) FrictionDigests(
 func (b *httpBackend) FrictionFindings(
 	ctx context.Context, f service.FrictionFindingFilter,
 ) (*service.FrictionFindingPage, error) {
-	if f.Project != "" {
+	if f.SkillName != "" {
+		if err := b.requireAPIVersion(ctx, service.FrictionFindingSkillAPIVersion, "the friction findings skill filter"); err != nil {
+			return nil, err
+		}
+	} else if f.Project != "" {
 		if err := b.requireAPIVersion(ctx, service.FrictionFindingProjectAPIVersion, "the friction findings project filter"); err != nil {
 			return nil, err
 		}
@@ -164,7 +168,8 @@ func (b *httpBackend) FrictionFindings(
 	q := &apiclient.GetAPIV1FrictionFindingsQuery{
 		Date: optionalString(f.Date), Kind: optionalString(f.Kind),
 		SessionID: optionalString(f.SessionID), Fingerprint: optionalString(f.Fingerprint),
-		Project: optionalString(f.Project), Cursor: optionalString(f.Cursor),
+		Project: optionalString(f.Project), SkillName: optionalString(f.SkillName),
+		Cursor: optionalString(f.Cursor),
 	}
 	if f.Limit > 0 {
 		q.Limit = new(int64(f.Limit))

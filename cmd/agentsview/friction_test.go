@@ -298,6 +298,10 @@ func TestFrictionFindingsAndPatterns(t *testing.T) {
 	t.Setenv("AGENTSVIEW_NO_DAEMON", "1")
 	d := dbtest.OpenTestDBAt(t, filepath.Join(dataDir, "sessions.db"))
 	dbtest.SeedSession(t, d, "claude:s1", "proj")
+	dbtest.SeedMessages(t, d, db.Message{
+		SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}},
+	})
 	require.NoError(t, d.UpdateSessionSignals(t.Context(), "claude:s1", db.SessionSignalUpdate{
 		Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Hash: "h", Findings: []db.FrictionFinding{{
 			SessionID: "claude:s1", Kind: "error", Detector: "error", ToolName: "Bash", MessageOrdinal: new(3),
@@ -319,6 +323,7 @@ func TestFrictionFindingsAndPatterns(t *testing.T) {
 	}{
 		{"findings_table", []string{"friction", "findings", "--date", "2026-09-14"}, []string{"SESSION", "claude:s1", "error", "[friction/error] Bash: boom"}},
 		{"findings_project", []string{"friction", "findings", "--project", "proj", "--json"}, []string{`"project":"proj"`, `"machine":"local"`}},
+		{"findings_unknown_skill", []string{"friction", "findings", "--skill", "missing", "--json"}, []string{`"findings":[]`, `"next_cursor":""`}},
 		{"findings_unknown_project", []string{"friction", "findings", "--project", "missing", "--json"}, []string{`"findings":[]`, `"next_cursor":""`}},
 		{"findings_kind_filter_empty", []string{"friction", "findings", "--kind", "deferral"}, []string{"(no friction findings)"}},
 		{"patterns_table", []string{"friction", "patterns"}, []string{"COUNT", "fl1:x", "2026-09-14"}},

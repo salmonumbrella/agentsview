@@ -80,6 +80,10 @@ func TestFrictionTools(t *testing.T) {
 
 	t.Run("findings", func(t *testing.T) {
 		dbtest.SeedSession(t, d, "claude:s1", "demo", func(s *db.Session) { s.Machine = "worker" })
+		dbtest.SeedMessages(t, d, db.Message{
+			SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+			ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}},
+		})
 		dbtest.SeedSession(t, d, "claude:s2", "other")
 		seed := func(id string, rows []db.FrictionFinding) {
 			t.Helper()
@@ -109,6 +113,7 @@ func TestFrictionTools(t *testing.T) {
 		assert.Equal(t, "first", first.Findings[0].Title)
 		assert.Equal(t, "demo", first.Findings[0].Project)
 		assert.Equal(t, "worker", first.Findings[0].Machine)
+		assert.Equal(t, "alpha", first.Findings[0].SkillName)
 		require.NotEmpty(t, first.NextCursor)
 		args["cursor"] = first.NextCursor
 		second := list(args)

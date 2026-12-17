@@ -22,6 +22,8 @@ export interface FrictionFindingItem {
   rules_version: string;
   seq: number;
   session_id: string;
+  /** Latest skill marker at or before the finding in this session since compaction, or an empty string if none. */
+  skill_name: string;
   text: string;
   title: string;
   tool_name: string;

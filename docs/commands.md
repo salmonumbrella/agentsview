@@ -3038,7 +3038,7 @@ first:
 ```bash
 agentsview friction run [--date YYYY-MM-DD] [--rebuild] [--dry-run] [--format human|json | --json]
 agentsview friction digest [--date D | --from D --to D] [--format md|json | --json]
-agentsview friction findings [--date D] [--kind K] [--session ID] [--project NAME] [--limit N] [--cursor C] [--format table|json | --json]
+agentsview friction findings [--date D] [--kind K] [--session ID] [--project NAME] [--skill NAME] [--limit N] [--cursor C] [--format table|json | --json]
 agentsview friction groups [--session ID] [--limit N] [--format table|json | --json] [--pg | --server URL]
 agentsview friction patterns [--kind K] [--since D] [--limit N] [--cursor C] [--format table|json | --json]
 agentsview friction file <fingerprint> [--dry-run] [--format human|json | --json]
@@ -3085,6 +3085,9 @@ agentsview friction unlink <fingerprint>
   `?project=NAME` to `GET /api/v1/friction/findings`. The filter and JSON fields
   require daemon API version 80 or later. An unknown project returns an empty
   page.
+- Use `--skill NAME` or `?skill_name=NAME` to filter findings by exact skill
+  name before paging. This filter requires daemon API version 83 or later.
+  In JSON, `skill_name` is empty when no skill applies.
 - `friction groups` ranks current, stored tool failures by the number of calls.
   It reports each group's call and session counts and the location of its most
   recent failure. Use `--session` to count within one session and `--limit` to
@@ -3092,6 +3095,17 @@ agentsview friction unlink <fingerprint>
 - `friction file` files a pattern to [Kata](/docs/kata/) or links the issue
   Kata already holds for it, and `friction link` and `friction unlink` set or
   remove a pattern's issue by hand. Only the AgentsView hub files.
+
+AgentsView looks up the most recent tool call with a recorded skill name at
+or before each finding in the same session. Within a message, a finding
+without a call index follows all calls. A finding without a message ordinal
+has no skill. Only the latest skill counts. It stays in effect until another
+skill appears or the session compacts, even if the task has ended.
+
+Skill attribution depends on what the agent recorded. Slash commands stored
+as user text leave no skill marker, and subagents do not inherit a parent
+session's skill. Reading a `SKILL.md` for review can count as loading it.
+Codebuff can also mark a call that merely mentions a catalog skill in its input.
 
 `friction groups` reads stored findings without running a review. It supports
 the local archive, an ordinary PostgreSQL replica (`--pg`), or an AgentsView

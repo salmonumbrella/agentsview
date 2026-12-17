@@ -19,6 +19,9 @@ const FrictionErrorGroupsAPIVersion = 74
 // FrictionFindingProjectAPIVersion adds project filtering and session metadata to findings.
 const FrictionFindingProjectAPIVersion = 80
 
+// FrictionFindingSkillAPIVersion adds skill attribution and filtering to findings.
+const FrictionFindingSkillAPIVersion = 83
+
 // FrictionCapability is implemented by services that can read friction
 // digests and patterns. MCP registers the friction tools only when true.
 type FrictionCapability interface {
@@ -75,6 +78,7 @@ type FrictionFindingFilter struct {
 	Kind        string
 	SessionID   string
 	Project     string
+	SkillName   string
 	Fingerprint string
 	Limit       int
 	Cursor      string
@@ -90,6 +94,7 @@ type FrictionFindingView struct {
 	MessageOrdinal *int              `json:"message_ordinal"`
 	CallIndex      *int              `json:"call_index"`
 	ToolName       string            `json:"tool_name"`
+	SkillName      string            `json:"skill_name"`
 	Label          string            `json:"label"`
 	Text           string            `json:"text"`
 	Evidence       string            `json:"evidence"`

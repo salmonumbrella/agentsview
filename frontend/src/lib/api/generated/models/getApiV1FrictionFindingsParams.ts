@@ -20,6 +20,10 @@ export type GetApiV1FrictionFindingsParams = {
    */
   project?: string;
   /**
+   * Exact skill name attributed to the finding
+   */
+  skill_name?: string;
+  /**
    * Pattern fingerprint (fl1:<sha256>)
    */
   fingerprint?: string;

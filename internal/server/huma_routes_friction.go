@@ -53,6 +53,7 @@ type frictionFindingsInput struct {
 	Kind        string `query:"kind" doc:"correction, error, workaround, deferral, pattern, frustration or interruption"`
 	SessionID   string `query:"session_id" doc:"Session ID"`
 	Project     string `query:"project" doc:"Exact session project name"`
+	SkillName   string `query:"skill_name" doc:"Exact skill name attributed to the finding"`
 	Fingerprint string `query:"fingerprint" doc:"Pattern fingerprint (fl1:<sha256>)"`
 	Limit       int    `query:"limit" doc:"Page size, 1-1000 (default 100)"`
 	Cursor      string `query:"cursor" doc:"Cursor from next_cursor"`
@@ -188,6 +189,7 @@ type frictionFindingItem struct {
 	MessageOrdinal *int              `json:"message_ordinal"`
 	CallIndex      *int              `json:"call_index"`
 	ToolName       string            `json:"tool_name"`
+	SkillName      string            `json:"skill_name" doc:"Latest skill marker at or before the finding in this session since compaction, or an empty string if none."`
 	Label          string            `json:"label"`
 	Text           string            `json:"text"`
 	Evidence       string            `json:"evidence"`
@@ -555,7 +557,7 @@ func (s *Server) humaListFrictionFindings(
 	}
 	rows, next, err := fr.ListFrictionFindings(ctx, db.FrictionFindingFilter{
 		Date: in.Date, Kind: in.Kind, SessionID: in.SessionID, Project: in.Project,
-		Fingerprint: in.Fingerprint, Limit: in.Limit, Cursor: in.Cursor,
+		SkillName: in.SkillName, Fingerprint: in.Fingerprint, Limit: in.Limit, Cursor: in.Cursor,
 	})
 	if err != nil {
 		return nil, frictionStoreError("list friction findings", err)
@@ -564,7 +566,7 @@ func (s *Server) humaListFrictionFindings(
 	for _, r := range rows {
 		out = append(out, frictionFindingItem{
 			SessionID: r.SessionID, Project: r.Project, Machine: r.Machine,
-			Kind: r.Kind, Detector: r.Detector,
+			Kind: r.Kind, Detector: r.Detector, SkillName: r.SkillName,
 			MessageOrdinal: r.MessageOrdinal, CallIndex: r.CallIndex,
 			ToolName: r.ToolName, Label: r.Label, Text: r.Text, Evidence: r.Evidence,
 			Title: r.Title, Fingerprint: r.Fingerprint, OccurredAt: r.OccurredAt,
