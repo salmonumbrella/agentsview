@@ -122,8 +122,7 @@ type PushResult struct {
 	FullReason string
 	// Vectors summarizes the vector phase. A backend without one reports
 	// Skipped with an empty reason.
-	Vectors       VectorPushResult
-	RecallVectors VectorPushResult `json:",omitzero"`
+	Vectors VectorPushResult
 }
 
 type pushResultJSON PushResult

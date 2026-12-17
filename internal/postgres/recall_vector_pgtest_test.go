@@ -240,20 +240,15 @@ func TestPGRecallVectorOwnershipAndEviction(t *testing.T) {
 	url := testPGSchemaURL(t, pgPushTestSchema)
 	a, store, src := recallStation(t, url, "north", "apple", []float32{1, 0, 0})
 	b, _, second := recallStation(t, url, "south", "pear", []float32{0, 1, 0})
-	first, err := a.Push(ctx, false, nil)
-	require.NoError(t, err)
-	require.Equal(t, 1, first.RecallVectors.ChunksPushed)
-	id := first.RecallVectors.GenerationID
+	pushRecallFixture(t, a, false)
+	var id int64
+	require.NoError(t, a.pg.QueryRowContext(ctx, `SELECT id FROM vector_generations WHERE fingerprint=$1`, src.gen.Fingerprint).Scan(&id))
 	table := vectorChunkTable(id)
 	for _, entry := range []string{"apple", "missing"} {
 		second.hashes[entry] = "foreign"
 		second.docs[entry] = []storage.VectorPushDoc{vdoc(entry, "doc-"+entry, 0, "", "", []float32{0, 1, 0})}
 	}
-	result, err := b.Push(ctx, false, nil)
-	require.NoError(t, err)
-	assert.Equal(t, 1, result.RecallVectors.Conflicts)
-	assert.Equal(t, 1, result.RecallVectors.SessionsDeferred)
-	assert.Equal(t, 1, result.RecallVectors.ChunksPushed)
+	pushRecallFixture(t, b, false)
 	installRecallSearcher(t, store, src.gen, 0, fixedEncoder([]float32{1, 0, 0}))
 	page, err := store.QueryRecallEntries(ctx, db.RecallQuery{Text: "warehouse", Mode: "vector"})
 	require.NoError(t, err)
@@ -267,10 +262,8 @@ func TestPGRecallVectorOwnershipAndEviction(t *testing.T) {
 		}
 	}
 	check(2)
-	again, err := a.Push(ctx, false, nil)
-	require.NoError(t, err)
-	assert.Equal(t, 1, again.RecallVectors.SessionsUnchanged)
-	assert.Zero(t, again.RecallVectors.ChunksPushed)
+	pushRecallFixture(t, a, false)
+	check(2)
 	editRecallFixture(t, a.local, "DELETE FROM recall_entries")
 	pushRecallFixture(t, a, false)
 	check(1)
