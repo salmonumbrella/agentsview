@@ -34,12 +34,10 @@ like these:
 - "How much agent time and cost did this week take, and where did agents
   struggle?"
 
-MCP tools never edit or delete session history. `list_recall_changes` returns
-events; run totals for every event kind are available through the Recall CLI and
-HTTP API. When you look up a session the server hasn't indexed yet, such as one
-started a few minutes ago, the server indexes it from its transcript on disk
-first, the same way a sync would. A server started with `--no-sync` skips this
-and returns "session not found".
+MCP tools never edit or delete session history. When you look up a session the
+server hasn't indexed yet, such as one started a few minutes ago, the server
+indexes it from its transcript on disk first, the same way a sync would. A
+server started with `--no-sync` skips this and returns "session not found".
 
 When a call includes an unknown argument, its error lists the accepted
 arguments.

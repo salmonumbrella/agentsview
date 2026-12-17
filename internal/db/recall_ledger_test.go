@@ -401,9 +401,6 @@ func TestRecallHistoryResyncAndRetention(t *testing.T) {
 	page, err = dst.ListRecallChanges(ctx, RecallHistoryQuery{})
 	require.NoError(t, err)
 	assert.Empty(t, page.Changes)
-	runs, err = dst.ListRecallRuns(ctx, RecallHistoryQuery{})
-	require.NoError(t, err)
-	assert.Empty(t, runs.Runs)
 }
 
 func TestRecallHistoryBulkRemoval(t *testing.T) {

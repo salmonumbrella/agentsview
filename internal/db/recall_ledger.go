@@ -158,7 +158,7 @@ func copyRecallHistoryTx(ctx context.Context, tx *sql.Tx) error {
 		SELECT id, kind, generation, started_at, finished_at, status FROM old_db.recall_runs`); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
+	_, err = tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO recall_changes
 		  (id, run_id, seq, changed_at, kind, entry_id, replaced_by, reason,
 		   previous_title, previous_body, session_id)
@@ -171,12 +171,7 @@ func copyRecallHistoryTx(ctx context.Context, tx *sql.Tx) error {
 		    THEN c.previous_body ELSE '' END, s.id
 		FROM old_db.recall_changes c
 		LEFT JOIN _codex_page_metadata m ON m.source_id = c.session_id
-		JOIN main.sessions s ON s.id = coalesce(m.target_id, c.session_id)`); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `
-		DELETE FROM recall_runs WHERE status = 'completed' AND NOT EXISTS
-		  (SELECT 1 FROM recall_changes WHERE run_id = recall_runs.id)`)
+		JOIN main.sessions s ON s.id = coalesce(m.target_id, c.session_id)`)
 	return err
 }
 

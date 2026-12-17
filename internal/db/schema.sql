@@ -559,7 +559,6 @@ CREATE TABLE IF NOT EXISTS recall_runs (
     status TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_recall_runs_started ON recall_runs(started_at, id);
-CREATE INDEX IF NOT EXISTS idx_recall_runs_running ON recall_runs(status) WHERE status = 'running';
 
 CREATE TABLE IF NOT EXISTS recall_changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -581,15 +580,6 @@ CREATE INDEX IF NOT EXISTS idx_recall_changes_created
     ON recall_changes(entry_id, id) WHERE kind = 'created';
 CREATE INDEX IF NOT EXISTS idx_recall_changes_superseded
     ON recall_changes(entry_id, replaced_by) WHERE kind = 'superseded';
-
--- A hard delete may remove the last change in a run. Failed and
--- interrupted passes are meaningful even without committed changes.
-CREATE TRIGGER IF NOT EXISTS recall_history_empty_run
-AFTER DELETE ON recall_changes
-BEGIN
-    DELETE FROM recall_runs WHERE id = OLD.run_id AND status = 'completed'
-        AND NOT EXISTS (SELECT 1 FROM recall_changes WHERE run_id = OLD.run_id);
-END;
 
 -- Trash takes effect immediately, even if restored before reconciliation.
 CREATE TRIGGER IF NOT EXISTS recall_history_trash

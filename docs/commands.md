@@ -2779,8 +2779,6 @@ changes while you walk pages, restart from the first page with the same
 original time bounds. See [Recall](/docs/recall/) for following changes over
 time.
 
-Run output includes `total`, the number of recorded events of every kind.
-
 Use [change history](/docs/recall/#change-history) to inspect committed
 changes and removal reasons. `runs` lists the newest runs first. `changes`
 starts with the oldest change at or after the inclusive RFC3339 bound.
