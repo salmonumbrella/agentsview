@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -93,7 +94,8 @@ type ChangeStreamUsage struct {
 // snapshots use. It is nil when that is unknown: the archive no longer holds
 // the session's record, or the session is stored under this installation's
 // "local" key and no installation identity is recorded. A deleted or trashed
-// session carries only its ID and MachineID.
+// session carries only its ID and any known MachineID. Hub sessions omit
+// project, models and usage, and hub tombstones omit MachineID.
 type ChangeStreamSession struct {
 	SessionID      string                   `json:"session_id"`
 	MachineID      *string                  `json:"machine_id"`
@@ -106,6 +108,13 @@ type ChangeStreamSession struct {
 	LastActivityAt *string                  `json:"last_activity_at"`
 	MessageCount   int                      `json:"message_count"`
 	Usage          *ChangeStreamUsage       `json:"usage"`
+}
+
+// MarshalJSONTo distinguishes unavailable hub models (null) from a local
+// session with no models ([]).
+func (s ChangeStreamSession) MarshalJSONTo(out *jsontext.Encoder) error {
+	type wire ChangeStreamSession
+	return json.MarshalEncode(out, wire(s), json.FormatNilSliceAsNull(true))
 }
 
 // ChangeStreamMessage is a message's current state without its text.

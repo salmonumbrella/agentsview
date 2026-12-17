@@ -554,10 +554,10 @@ func installUsageChangeJournalPG(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-const usageChangeRevisionSQL = `coalesce((
- SELECT value::bigint FROM sync_metadata WHERE key = 'usage_change_revision'
- AND EXISTS (SELECT 1 FROM sync_metadata WHERE key = 'usage_change_journal_version' AND value = $1)
-), 0)`
+const usageChangeRevisionQuery = `SELECT value::bigint FROM sync_metadata WHERE key = 'usage_change_revision'
+ AND EXISTS (SELECT 1 FROM sync_metadata WHERE key = 'usage_change_journal_version' AND value = $1)`
+
+const usageChangeRevisionSQL = `coalesce((` + usageChangeRevisionQuery + `), 0)`
 
 const supportedUsageChangeRevisionSQL = `coalesce((
  SELECT value::bigint FROM sync_metadata WHERE key = 'usage_change_revision'

@@ -73,8 +73,8 @@ in [Session Export](/docs/session-export/#project-evidence).
 ## Follow changes live
 
 If you are building a sync client or dashboard, you can follow archive changes
-as they happen and resume after a disconnect without gaps or repeats. Open the
-server-sent events stream on the local daemon:
+and resume after a disconnect. Open the server-sent events stream on the local
+daemon or a PostgreSQL hub running `pg serve`:
 
 ```http
 GET /api/v1/changes/stream?after=CURSOR
@@ -84,8 +84,33 @@ Leave out `after` on your first connection. On later connections, pass the `to`
 value from the last `changes` event you finished processing, and treat cursors
 as opaque strings. The stream uses the same authentication as `/api/v1/events`,
 including the `?token=` fallback for native browser `EventSource` clients
-described in [SSE Endpoints](/docs/remote-access/#sse-endpoints). A server
-without a local SQLite archive returns HTTP 501.
+described in [SSE Endpoints](/docs/remote-access/#sse-endpoints).
+
+### PostgreSQL hubs
+
+A hub checks for changes on each heartbeat. It sends the latest state of each
+changed session in commit order, including late pushes with old activity
+timestamps. Multiple writes to one session before a read produce one record. The
+first connection and each reset also replay sessions that predate the journal.
+The hub cannot recover earlier hard deletes. An empty hub sends `ready` and then
+heartbeats until a session changes.
+
+Hub events use the same fields as the local stream below. In `ready`,
+`archive_id` is empty, `local_machine_id` is `null`, and `database_id` is the
+journal table's PostgreSQL object ID (OID) as text. In `changes`, `messages` is
+empty. Live sessions use the stored machine and derive `last_activity_at` from
+the session's end, start, or creation time, in that order. The hub sends `null`
+for `project`, `models`, and `usage`. Trashed and deleted sessions carry only
+`session_id` and `deleted: true`, with `machine_id` set to `null`.
+
+Keep a separate cursor per hub. A different journal OID resets the stream, but
+independent hubs or divergent backups can share an OID. After a restore or a
+switch to another hub, reconnect without `after` to refresh your copy.
+
+Hosted mode, CockroachDB, and other servers without a readable change journal or
+local SQLite archive return HTTP 501 before streaming starts.
+
+### Local archives
 
 The stream reads the archive and never writes your sessions or messages. If the
 archive has never had a conversation export, the daemon first builds the

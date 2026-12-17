@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -773,4 +774,80 @@ func TestChangeStreamNamesEachRecordsOriginMachine(t *testing.T) {
 		assert.True(t, message.Deleted)
 		assert.Equal(t, deleted[message.SessionID], message.MachineID, message.SessionID+"/"+message.MessageID)
 	}
+}
+
+type hubChangeSource struct {
+	db.Store
+	headErr error
+	reads   int
+}
+
+func (s *hubChangeSource) ReadChangeStreamHead(context.Context) (db.ChangeStreamHead, error) {
+	return db.ChangeStreamHead{DatabaseID: "42", Head: "start"}, s.headErr
+}
+
+func (s *hubChangeSource) ReadChangeStream(_ context.Context, after string, _ *db.ChangeStreamUsageCache) (db.ChangeStreamBatch, error) {
+	s.reads++
+	batch := db.ChangeStreamBatch{DatabaseID: "42", To: "start"}
+	if s.reads == 3 && after == "start" {
+		batch.To = "next"
+		batch.Sessions = []db.ChangeStreamSession{{SessionID: "late"}}
+	}
+	return batch, nil
+}
+
+func TestChangeStreamWithoutBroadcaster(t *testing.T) {
+	te := setup(t)
+	cfg := config.Config{Host: "127.0.0.1", DataDir: te.dataDir}
+	handler := func(store db.Store) http.Handler {
+		return wrapTestHandler(cfg, server.New(cfg, store, nil).Handler())
+	}
+	for _, tc := range []struct {
+		name    string
+		store   db.Store
+		status  int
+		message string
+	}{
+		{"local", te.db, http.StatusServiceUnavailable, "events not available"},
+		{"unsupported", struct{ db.Store }{te.db}, http.StatusNotImplemented, "not available in remote mode"},
+		{"missing journal", &hubChangeSource{Store: te.db, headErr: db.ErrUsageSourceUnavailable}, http.StatusNotImplemented, "journal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/changes/stream", nil)
+			handler(tc.store).ServeHTTP(rec, req)
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), tc.message)
+			assert.NotContains(t, rec.Header().Get("Content-Type"), "text/event-stream")
+		})
+	}
+
+	te.handler = handler(&hubChangeSource{Store: te.db})
+	synctest.Test(t, func(t *testing.T) {
+		stream := openChangeStream(t, te, "")
+		synctest.Wait()
+		require.Contains(t, stream.w.BodyString(), "event: ready")
+		ready := stream.ready(t)
+		assert.Equal(t, "42", ready.DatabaseID)
+		assert.Empty(t, ready.ArchiveID)
+		assert.Nil(t, ready.LocalMachineID)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		events := parseSSE(stream.w.BodyString())
+		require.Len(t, events, 4)
+		assert.Equal(t, "heartbeat", events[1].Event)
+		assert.Equal(t, "heartbeat", events[2].Event)
+		require.Equal(t, "changes", events[3].Event)
+		changes := stream.changes(t, 1)[0]
+		assert.Empty(t, changes.From)
+		assert.Equal(t, "next", changes.To)
+		assert.Empty(t, changes.Messages)
+		require.Len(t, changes.Sessions, 1)
+		assert.Equal(t, "late", changes.Sessions[0].SessionID)
+		var raw struct {
+			Sessions []map[string]jsontext.Value `json:"sessions"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(events[3].Data), &raw))
+		assert.JSONEq(t, "null", string(raw.Sessions[0]["models"]))
+	})
 }
