@@ -80,9 +80,6 @@ func hubChangeHead(ctx context.Context, q storeExecutor) (hubChangePosition, err
 
 // ReadChangeStreamHead identifies this hub's journal and its latest commit.
 func (s *Store) ReadChangeStreamHead(ctx context.Context) (db.ChangeStreamHead, error) {
-	if s.cockroach {
-		return db.ChangeStreamHead{}, db.ErrUsageSourceUnavailable
-	}
 	head, err := hubChangeHead(ctx, s.pg)
 	if err != nil {
 		return db.ChangeStreamHead{}, err
@@ -96,9 +93,6 @@ func (s *Store) ReadChangeStreamHead(ctx context.Context) (db.ChangeStreamHead, 
 // one snapshot lets a drained page advance straight to that head.
 func (s *Store) ReadChangeStream(ctx context.Context, cursor string, _ *db.ChangeStreamUsageCache) (db.ChangeStreamBatch, error) {
 	var batch db.ChangeStreamBatch
-	if s.cockroach {
-		return batch, db.ErrUsageSourceUnavailable
-	}
 	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return batch, err
@@ -114,10 +108,6 @@ func (s *Store) ReadChangeStream(ctx context.Context, cursor string, _ *db.Chang
 	batch.Messages = []db.ChangeStreamMessage{}
 	if ok {
 		batch.From = cursor
-		if pos == head {
-			batch.To = cursor
-			return batch, tx.Commit()
-		}
 	}
 
 	// Sessions from before journal installation sort first. If one gains
