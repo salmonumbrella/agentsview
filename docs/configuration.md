@@ -358,6 +358,7 @@ syncing while idle, set `sync_idle_after` to `"0"` and restart the server.
 | `[insights]`                        | Optional generated-insights endpoint and model, plus `default_agent`, the agent CLI new reports start with; local loopback HTTP is allowed, remote plaintext requires `allow_http = true`, and endpoint failures do not retry through a CLI — see [Recall](/docs/recall/#current-surface)                                                                                                                                                                                        |
 | `[friction]`                        | Opt-in Friction Log review; set `enabled = true` to review changed sessions in the background after each sync — see [Friction Log](#friction-log)                                                                                                                                                                                                                                                                                                                                |
 | `[kata]`                            | Optional Kata issue-tracker connection; off by default; HTTPS needs `token_env` or `token_file` — see [Kata](/docs/kata/)                                         |
+| `remote_collection_sources`         | Local `agent` and `dir` pairs available to remote collectors. Omit to keep the default selection or set to `[]` to deny all pulls. See [Limit remote collection](/docs/remote-access/#limit-remote-collection). |
 | `[[remote_hosts]]`                  | Remote machines synced by a bare `agentsview source sync` — see [CLI Reference](/docs/commands/#agentsview-sync)                                                                                                                                                                                                                                                                                                                                                                 |
 | `[agents.claude-ai]`                | Organizations Claude.ai Sync imports — see [Choose which organizations Sync imports](/docs/chat-import/#choose-which-organizations-sync-imports) |
 | `[agents.chatgpt]`                  | ChatGPT Projects and regular chat lists that ChatGPT Sync reads — see [Sync ChatGPT chats](/docs/chat-import/#sync-chatgpt-chats) |
@@ -706,12 +707,10 @@ is refused; see
 When a full or automatic data-version rebuild includes local sources, configured
 remote hosts (both HTTP and SSH) join the same temporary-database bulk ingest
 and atomic swap. Running with `--full` reparses the complete local and remote
-corpus without retransferring unchanged files from manifest-capable spokes. HTTP
-remote sync requires the collector and remote daemon to use the same remote-sync
-protocol version. After you upgrade either host, upgrade the other before
-syncing again; incompatible peers fail before exchanging targets or archive
-data. SSH hosts need no manual upgrade because AgentsView places a matching
-binary on the remote; see
+corpus without retransferring unchanged files from manifest-capable spokes. New
+collectors require remote-sync protocol 3 on the workstation daemon. An upgraded
+daemon also serves protocol 2 HTTP collectors with its current collection policy.
+SSH collectors install a matching helper when needed; see
 [SSH Remote Sync](/docs/remote-access/#ssh-remote-sync).
 
 Keep each `remote_hosts.host` value unique and stable. It namespaces imported

@@ -270,13 +270,14 @@ func (hs RemoteSync) applyLargeMirrorChange(
 	ctx context.Context,
 	targets TargetSet,
 	delta MirrorDelta,
-	mirrorRoot string,
+	refresh mirrorRefresh,
 ) error {
+	mirrorRoot := refresh.next
 	for batch, err := range pathBatches(delta.Deletions, mirrorBatchBytes) {
 		if err != nil {
 			return err
 		}
-		if err := ApplyMirrorDeletions(mirrorRoot, batch); err != nil {
+		if err := refresh.deleteFiles(batch); err != nil {
 			return err
 		}
 	}

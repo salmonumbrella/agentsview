@@ -214,9 +214,18 @@ func (p Provisioner) Ensure(ctx context.Context) (remoteBinary, error) {
 	}
 	remote, err := report.platform()
 	if err != nil {
-		return remoteBinary{}, &ProvisionError{Err: err}
+		err = &ProvisionError{Err: err}
+	} else {
+		var bin remoteBinary
+		bin, err = p.install(ctx, remote, releaseID, isRelease, contentID)
+		if err == nil {
+			return bin, nil
+		}
 	}
-	return p.install(ctx, remote, releaseID, isRelease, contentID)
+	if report.path != nil || len(report.cached) > 0 {
+		err = &incompatibleProvisionError{err: err}
+	}
+	return remoteBinary{}, err
 }
 
 func (p Provisioner) install(

@@ -1017,8 +1017,9 @@ Passing `--full` reparses every discovered local and remote session, though it
 does not re-transfer unchanged manifest-capable files. Directory-scoped and
 verbatim curated content still use delta transfer, while Windsurf's sanitized
 curated export transfers as a separate full archive on every sync. HTTP
-collectors and spokes must share the same remote-sync protocol version;
-incompatible peers fail before exchanging targets or archive data. AgentsView
+collectors require protocol 3; a protocol 3 spoke also accepts protocol 2 HTTP
+collectors and applies its collection restrictions. Unsupported peers fail
+before exchanging targets or archive data. AgentsView
 skips a configured HTTP host if it is offline, cannot resolve through DNS, is
 unreachable, or times out, and skips an SSH host when `ssh` reports one of the
 network errors listed under [Offline Hosts](/docs/remote-access/#offline-hosts).

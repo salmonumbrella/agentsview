@@ -47,7 +47,7 @@ func (s *Server) humaRemoteSyncTargets(
 	}
 	requestHeader := make(http.Header)
 	requestHeader.Set(remotesync.ProtocolHeader, in.ProtocolVersion)
-	if err := remotesync.ValidateProtocolHeader(requestHeader); err != nil {
+	if err := remotesync.ValidateCollectorProtocolHeader(requestHeader); err != nil {
 		return nil, apiError(http.StatusUpgradeRequired, err.Error())
 	}
 	if _, ok := s.db.(*db.DB); !ok {
@@ -58,17 +58,17 @@ func (s *Server) humaRemoteSyncTargets(
 		return nil, apiError(http.StatusInternalServerError, err.Error())
 	}
 	return &remoteSyncTargetsOutput{
-		ProtocolVersion: strconv.Itoa(remotesync.ProtocolVersion),
-		Body:            targets,
+		ProtocolVersion: in.ProtocolVersion,
+		Body:            targets.PublicTargets(),
 	}, nil
 }
 
 func requireRemoteSyncProtocol(w http.ResponseWriter, r *http.Request) bool {
-	if err := remotesync.ValidateProtocolHeader(r.Header); err != nil {
+	if err := remotesync.ValidateCollectorProtocolHeader(r.Header); err != nil {
 		http.Error(w, err.Error(), http.StatusUpgradeRequired)
 		return false
 	}
-	remotesync.SetProtocolHeader(w.Header())
+	w.Header().Set(remotesync.ProtocolHeader, r.Header.Get(remotesync.ProtocolHeader))
 	return true
 }
 
@@ -133,7 +133,7 @@ func (s *Server) remoteSyncOriginMetadataHTTP(w http.ResponseWriter, r *http.Req
 		http.Error(w, "invalid origin metadata request", http.StatusBadRequest)
 		return
 	}
-	metadata, err := remotesync.ServeOriginMetadata(r.Context(), s.ingestionConfig(), localDB, req)
+	metadata, err := remotesync.ServeCollectorOriginMetadata(r.Context(), s.ingestionConfig(), localDB, req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

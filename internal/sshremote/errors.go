@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"go.kenn.io/agentsview/internal/remotesync"
 	"go.kenn.io/agentsview/internal/stringutil"
 )
 
@@ -124,6 +125,9 @@ func summaryText(s string) string {
 }
 
 func (e *CommandError) Error() string {
+	if e.Remote != nil && e.Remote.Code == CodeIncompatibleProtocol {
+		return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " + e.Remote.Error()
+	}
 	if e.Remote != nil {
 		return e.Remote.Error()
 	}
@@ -139,6 +143,21 @@ func (e *CommandError) HostUnavailable() bool { return e.Offline }
 // download.
 func (e *CommandError) RemoteRefused() bool {
 	return e.Remote != nil && e.Remote.Code == CodeForbidden
+}
+
+// incompatibleProvisionError retains the installation failure and its remedy
+// while explaining why the helper already on the workstation cannot be used.
+type incompatibleProvisionError struct{ err error }
+
+func (e *incompatibleProvisionError) Error() string {
+	return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " + e.err.Error()
+}
+
+func (e *incompatibleProvisionError) Unwrap() error { return e.err }
+
+func (e *incompatibleProvisionError) FailureSummary() string {
+	return "incompatible helper protocol; upgrade agentsview on the collector and workstation: " +
+		remotesync.FailureSummary(e.err)
 }
 
 // ProvisionError reports that agentsview could not be placed on a remote
@@ -171,6 +190,8 @@ func (e *CommandError) FailureSummary() string {
 	switch {
 	case e.Offline:
 		return "SSH remote sync failed: host is unreachable"
+	case e.Remote != nil && e.Remote.Code == CodeIncompatibleProtocol:
+		return "SSH remote sync failed: incompatible helper protocol; upgrade agentsview on the collector and workstation"
 	case e.Remote != nil:
 		return fmt.Sprintf("SSH remote sync failed: remote agentsview reported %s: %s",
 			summaryText(string(e.Remote.Code)), summaryText(e.Remote.Message))

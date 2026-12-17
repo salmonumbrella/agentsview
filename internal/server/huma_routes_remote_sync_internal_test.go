@@ -395,6 +395,46 @@ func TestRemoteSyncTargetsRejectsMismatchedProtocol(t *testing.T) {
 	assert.Equal(t, http.StatusUpgradeRequired, w.Code)
 }
 
+func TestRemoteSyncProtocolCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	personal := filepath.Join(dir, "personal")
+	company := filepath.Join(dir, "company")
+	for _, root := range []string{personal, company} {
+		require.NoError(t, os.MkdirAll(root, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "session.jsonl"), []byte("{}\n"), 0o644))
+	}
+	database := dbtest.OpenTestDBAt(t, filepath.Join(dir, "test.db"))
+	srv := New(config.Config{
+		Host: "127.0.0.1", Port: 8080, DataDir: dir, AuthToken: "remote-token",
+		AgentDirs:        map[parser.AgentType][]string{parser.AgentClaude: {personal, company}},
+		RemoteCollection: map[parser.AgentType][]string{parser.AgentClaude: {personal}},
+	}, database, nil)
+	for _, version := range []string{"2", "3"} {
+		t.Run(version, func(t *testing.T) {
+			get := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/remote-sync/targets", nil)
+			get.Header.Set("Authorization", "Bearer remote-token")
+			get.Header.Set(remotesync.ProtocolHeader, version)
+			w := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(w, get)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, version, w.Header().Get(remotesync.ProtocolHeader))
+			assert.Contains(t, w.Body.String(), personal)
+			assert.NotContains(t, w.Body.String(), company)
+			for _, path := range []string{"manifest", "archive"} {
+				body, err := json.Marshal(remotesync.TargetSet{Dirs: map[parser.AgentType][]string{parser.AgentClaude: {company}}})
+				require.NoError(t, err)
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/remote-sync/"+path, bytes.NewReader(body))
+				req.Header.Set("Authorization", "Bearer remote-token")
+				req.Header.Set(remotesync.ProtocolHeader, version)
+				out := httptest.NewRecorder()
+				srv.Handler().ServeHTTP(out, req)
+				assert.Equal(t, http.StatusForbidden, out.Code, path)
+				assert.Equal(t, version, out.Header().Get(remotesync.ProtocolHeader))
+			}
+		})
+	}
+}
+
 func TestRemoteSyncArchiveRejectsUnresolvedPath(t *testing.T) {
 	t.Parallel()
 	_, handler, _ := newRemoteSyncServer(t)

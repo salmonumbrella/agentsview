@@ -2,6 +2,7 @@ package remotesync
 
 import (
 	"archive/tar"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"go.kenn.io/agentsview/internal/ctxio"
+	"go.kenn.io/kit/atomicfile"
 )
 
 // Agent transcripts are append-only, so a changed file usually holds its old
@@ -149,58 +153,43 @@ func writeArchiveAppend(tw *tar.Writer, path string, base DeltaAppend) (bool, er
 	return true, nil
 }
 
-// writeAppended continues the mirror copy at target with an appended entry.
-// The copy must still have the length the request offered; on any failure
-// it is cut back to that length, so the next comparison fetches it again.
-func writeAppended(target string, tr io.Reader, hdr *tar.Header, rawOffset string) error {
+// writeAppended builds a private copy before replacing the staged link.
+// Neither a truncated append nor a later failed batch may alter its base.
+func writeAppended(ctx context.Context, target string, tr io.Reader, hdr *tar.Header, rawOffset string) error {
 	offset, err := strconv.ParseInt(rawOffset, 10, 64)
 	if err != nil || offset <= 0 {
 		return fmt.Errorf("invalid append offset %q for %q", rawOffset, hdr.Name)
 	}
-	f, err := os.OpenFile(target, os.O_WRONLY, 0)
+	base, err := os.Open(target)
 	if err != nil {
 		return fmt.Errorf("open %q for append: %w", hdr.Name, err)
 	}
-	info, err := f.Stat()
+	info, err := base.Stat()
 	if err != nil {
-		_ = f.Close()
-		return fmt.Errorf("stat %q: %w", hdr.Name, err)
+		_ = base.Close()
+		return err
 	}
 	if info.Size() != offset {
-		// The mirror is locked for the sync, so this means the request and
-		// the mirror disagree. Leave the copy alone rather than cut it.
-		_ = f.Close()
+		_ = base.Close()
 		return errors.New("append base for " + hdr.Name + " no longer matches the mirror copy")
 	}
-	writeErr := appendAt(f, tr, offset, hdr)
-	closeErr := f.Close()
-	if writeErr == nil && closeErr != nil {
-		writeErr = fmt.Errorf("write %q: %w", hdr.Name, closeErr)
-	}
-	if writeErr != nil {
-		_ = os.Truncate(target, offset)
-		return writeErr
-	}
-	// Restore the remote mtime, as writeRegular does, so the next mirror
-	// comparison sees the file as unchanged.
-	if !hdr.ModTime.IsZero() {
-		_ = os.Chtimes(target, hdr.ModTime, hdr.ModTime)
-	}
-	return nil
-}
-
-func appendAt(f *os.File, tr io.Reader, offset int64, hdr *tar.Header) error {
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return fmt.Errorf("seek %q: %w", hdr.Name, err)
-	}
-	n, err := io.Copy(f, tr)
+	out, err := os.CreateTemp(filepath.Dir(target), ".append-*")
 	if err != nil {
+		_ = base.Close()
+		return err
+	}
+	defer os.Remove(out.Name())
+	n, err := io.Copy(out, ctxio.Reader{Context: ctx, Reader: io.MultiReader(base, tr)})
+	if err = errors.Join(err, base.Close(), out.Close()); err != nil {
 		return fmt.Errorf("write %q: %w", hdr.Name, err)
 	}
-	if n != hdr.Size {
-		return fmt.Errorf("short write %q: got %d of %d bytes", hdr.Name, n, hdr.Size)
+	if n != offset+hdr.Size {
+		return fmt.Errorf("short write %q: got %d of %d bytes", hdr.Name, n, offset+hdr.Size)
 	}
-	return nil
+	if !hdr.ModTime.IsZero() {
+		_ = os.Chtimes(out.Name(), hdr.ModTime, hdr.ModTime)
+	}
+	return atomicfile.Replace(out.Name(), target)
 }
 
 // filesWithoutAppends returns the fetched files that were not offered for

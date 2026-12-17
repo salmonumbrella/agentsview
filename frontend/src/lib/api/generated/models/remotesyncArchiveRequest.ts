@@ -9,6 +9,7 @@ import type { RemotesyncDeltaAppend } from "./remotesyncDeltaAppend.ts";
 
 export interface RemotesyncArchiveRequest {
   codex_index_files?: RemotesyncArchiveRequestCodexIndexFiles;
+  collection_restricted?: boolean;
   delta_appends?: RemotesyncDeltaAppend[];
   delta_files?: string[];
   dirs: RemotesyncArchiveRequestDirs;

@@ -35015,6 +35015,7 @@ func (r RemoteSyncResponse) Validate() error {
 
 type RemotesyncArchiveRequest struct {
 	CodexIndexFiles         map[string][]string     `json:"codex_index_files,omitempty"`
+	CollectionRestricted    *bool                   `json:"collection_restricted,omitempty"`
 	DeltaAppends            []RemotesyncDeltaAppend `json:"delta_appends,omitempty"`
 	DeltaFiles              *[]string               `json:"delta_files,omitempty"`
 	Dirs                    map[string][]string     `json:"dirs"`
@@ -35118,6 +35119,7 @@ func (r RemotesyncOriginMetadataResponse) Validate() error {
 
 type RemotesyncTargetSet struct {
 	CodexIndexFiles         map[string][]string `json:"codex_index_files,omitempty"`
+	CollectionRestricted    *bool               `json:"collection_restricted,omitempty"`
 	Dirs                    map[string][]string `json:"dirs"`
 	ExtraFiles              []string            `json:"extra_files,omitempty"`
 	Files                   map[string][]string `json:"files,omitempty"`

@@ -530,7 +530,9 @@ func (hs RemoteSync) prepare(
 		}
 	}()
 	if hs.DataDir == "" {
-		prepared.fetchOriginMetadata(ctx)
+		if err := prepared.fetchOriginMetadata(ctx); err != nil {
+			return nil, err
+		}
 		prepared.root, err = hs.downloadAndExtract(ctx, targets)
 		if err != nil {
 			return nil, err
@@ -553,11 +555,16 @@ func (hs RemoteSync) prepare(
 	if err != nil {
 		return nil, err
 	}
+	if err := newMirrorRefresh(mirrorRoot).recover(); err != nil {
+		return nil, fmt.Errorf("recover mirror refresh: %w", err)
+	}
 	// Fetch origin metadata under the mirror lock and before reading the
 	// manifest so concurrent syncs serialize cursor reads and every snapshot at
 	// or before this revision corresponds to transcripts already on the
 	// remote's disk when the transfer starts.
-	prepared.fetchOriginMetadata(ctx)
+	if err := prepared.fetchOriginMetadata(ctx); err != nil {
+		return nil, err
+	}
 	dirScoped, fileScoped := targets.SplitFileScoped()
 	hs.reportProgressDetail("Fetching and comparing session manifest from " + hs.Host)
 	// The mirror is compared while the manifest streams in. The diff only
@@ -1019,8 +1026,21 @@ func (hs RemoteSync) prepareMirror(
 			FullImportReason: FullImportJournalRecovery, InvalidateAll: true,
 			ForceFullParseAll: true,
 		}
-		if replaceErr := prepared.replaceJournal(journalPath, journal); replaceErr != nil {
-			return nil, fmt.Errorf("persist mirror journal recovery marker: %w", replaceErr)
+	}
+	// With private exclusions the collector cannot know which missing
+	// scopes were revoked. Only replay files still explicitly advertised.
+	restricted := prepared.targets.CollectionRestricted
+	if restricted {
+		for agent, dirs := range journal.FileScopedDirs {
+			kept := slices.DeleteFunc(dirs, func(dir string) bool { return !slices.Contains(targets.fileScoped.Dirs[agent], dir) })
+			if len(kept) == 0 {
+				delete(journal.FileScopedDirs, agent)
+			} else {
+				journal.FileScopedDirs[agent] = kept
+			}
+		}
+		if len(journal.FileScopedDirs) == 0 {
+			journal.FileScopedDirs = nil
 		}
 	}
 	pendingFileScopedDirs := journal.FileScopedDirs
@@ -1041,6 +1061,9 @@ func (hs RemoteSync) prepareMirror(
 		if _, exact := fileScopedPaths[relativePath]; exact {
 			return true, nil
 		}
+		if restricted {
+			return false, nil
+		}
 		localPath, pathErr := safeLocalArchivePath(mirrorRoot, relativePath)
 		if pathErr != nil {
 			return false, pathErr
@@ -1056,7 +1079,7 @@ func (hs RemoteSync) prepareMirror(
 	// process. Full journals cannot retain path entries, so their host-wide flag
 	// selects replay while the saved provider roots protect and classify the
 	// sanitized snapshot if the current target response changed.
-	deferFileScopedRefresh := journal.FullImport && !journal.InvalidateAll
+	deferFileScopedRefresh := journal.FullImport && !journal.InvalidateAll && (!restricted || pendingFileScopedDirs != nil)
 	if !deferFileScopedRefresh {
 		for _, entry := range journal.Entries {
 			fileScoped, classifyErr := fileScopedChange(entry.Path)
@@ -1270,46 +1293,54 @@ func (hs RemoteSync) prepareMirror(
 	if !mutatesMirror && !hasPending && !pendingTitles {
 		return nil, nil
 	}
-	if err := prepared.replaceJournal(journalPath, journal); err != nil {
+	if mutatesMirror {
+		refresh := newMirrorRefresh(mirrorRoot)
+		err = refresh.apply(ctx, prepared, journal, func() error {
+			// Deletions precede extraction so remote file/directory type changes cannot
+			// wedge the mirror. File-scoped content is absent from the manifest and is
+			// re-populated by its separate full archive below.
+			if large {
+				if err := hs.applyLargeMirrorChange(
+					ctx, targets.dirScoped, delta, refresh,
+				); err != nil {
+					return err
+				}
+			} else {
+				if err := refresh.deleteFiles(deletions); err != nil {
+					return err
+				}
+				if err := RemoveMirrorTypeConflicts(refresh.next, fetch); err != nil {
+					return err
+				}
+				if len(fetch) > 0 {
+					full := len(fetch) == delta.Total
+					err := hs.downloadIntoMirror(
+						ctx, targets.dirScoped, fetch, full, refresh.next,
+					)
+					if err != nil && !full && isRemoteRefusal(err) {
+						err = hs.downloadIntoMirror(
+							ctx, targets.dirScoped, fetch, true, refresh.next,
+						)
+					}
+					if err != nil {
+						return err
+					}
+				}
+			}
+			if refreshFileScoped {
+				if err := hs.downloadIntoMirror(
+					ctx, targets.fileScoped, nil, true, refresh.next,
+				); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else if err := prepared.replaceJournal(journalPath, journal); err != nil {
 		return nil, fmt.Errorf("persist pending mirror changes: %w", err)
-	}
-	// Deletions precede extraction so remote file/directory type changes cannot
-	// wedge the mirror. File-scoped content is absent from the manifest and is
-	// re-populated by its separate full archive below.
-	if large {
-		if err := hs.applyLargeMirrorChange(
-			ctx, targets.dirScoped, delta, mirrorRoot,
-		); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := ApplyMirrorDeletions(mirrorRoot, deletions); err != nil {
-			return nil, err
-		}
-		if err := RemoveMirrorTypeConflicts(mirrorRoot, fetch); err != nil {
-			return nil, err
-		}
-		if len(fetch) > 0 {
-			full := len(fetch) == delta.Total
-			err := hs.downloadIntoMirror(
-				ctx, targets.dirScoped, fetch, full, mirrorRoot,
-			)
-			if err != nil && !full && isRemoteRefusal(err) {
-				err = hs.downloadIntoMirror(
-					ctx, targets.dirScoped, fetch, true, mirrorRoot,
-				)
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if refreshFileScoped {
-		if err := hs.downloadIntoMirror(
-			ctx, targets.fileScoped, nil, true, mirrorRoot,
-		); err != nil {
-			return nil, err
-		}
 	}
 	if journal.FullImport {
 		hs.reportProgressDetail(fmt.Sprintf(
@@ -1372,18 +1403,21 @@ func (hs RemoteSync) prepareMirror(
 	}, nil
 }
 
-func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) {
+func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) error {
 	if !p.targets.OriginMetadataSupported || p.sync.DB == nil {
-		return
+		return nil
 	}
 	source, ok := p.sync.Source.(OriginMetadataSource)
 	if !ok {
-		return
+		return nil
 	}
 	cursor, err := p.sync.DB.LoadRemoteOriginMetadataCursor(ctx, p.sync.Host)
 	if err != nil {
+		if p.targets.CollectionRestricted {
+			return fmt.Errorf("read origin metadata cursor: %w", err)
+		}
 		log.Printf("remote sync (%s): read origin metadata cursor: %v", p.sync.Host, err)
-		return
+		return nil
 	}
 	p.originMetadataCursor = cursor
 	p.originTargetDirs = originTargetDirsKey(p.targets)
@@ -1401,13 +1435,17 @@ func (p *PreparedRemote) fetchOriginMetadata(ctx context.Context) {
 	resp, err := source.OriginMetadata(ctx, req)
 	logRemotePhase(p.sync.Host, "origin-metadata", started)
 	if err != nil {
+		if p.targets.CollectionRestricted {
+			return fmt.Errorf("fetch origin metadata: %w", err)
+		}
 		log.Printf("remote sync (%s): fetch origin metadata: %v", p.sync.Host, err)
-		return
+		return nil
 	}
 	if !resp.Available {
-		return
+		return nil
 	}
 	p.originMetadata = &resp
+	return nil
 }
 
 func (p *PreparedRemote) originMetadataProvider() syncpkg.OriginMetadataProvider {
@@ -1469,7 +1507,11 @@ func originTargetDirsKey(targets TargetSet) string {
 		}
 	}
 	slices.Sort(dirs)
-	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(dirs), "\x01")))
+	key := strings.Join(slices.Compact(dirs), "\x01")
+	if targets.CollectionRestricted {
+		key += "\x00restricted"
+	}
+	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:8])
 }
 

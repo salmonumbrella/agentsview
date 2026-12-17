@@ -140,7 +140,7 @@ func TestHTTPSyncRejectsRemoteWithoutProtocolHandshake(t *testing.T) {
 }
 
 func TestHTTPSyncRejectsMismatchedRemoteProtocol(t *testing.T) {
-	for _, version := range []string{"1", strconv.Itoa(ProtocolVersion + 1)} {
+	for _, version := range []string{"1", "2", strconv.Itoa(ProtocolVersion + 1)} {
 		t.Run(version, func(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(ProtocolHeader, version)
@@ -2672,8 +2672,13 @@ func TestHTTPSyncMirrorSecondSyncTransfersOnlyDelta(t *testing.T) {
 	assert.Len(t, page.Sessions, 6)
 
 	// Third sync with no remote changes: no archive request at all.
+	before, err := os.Stat(mirrorRoot)
+	require.NoError(t, err)
 	stats, err = hs.Run(t.Context())
 	require.NoError(t, err)
+	after, err := os.Stat(mirrorRoot)
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(before, after), "an unchanged sync must not rebuild the mirror")
 	assert.Len(t, remote.archiveRequests, 2)
 	assert.Equal(t, 0, stats.SessionsSynced)
 }
@@ -3920,7 +3925,7 @@ func TestPrepareHTTPSyncFailureCleansOwnedResources(t *testing.T) {
 		assertMirrorUnlocked(t, MirrorDir(hs.DataDir, "devbox"))
 	})
 
-	t.Run("failed mirror extraction leaves bytes and armed cache", func(t *testing.T) {
+	t.Run("failed mirror extraction leaves no mirror or journal", func(t *testing.T) {
 		remote := newMirrorTestRemote(t)
 		path := remote.writeSession(t, "a.jsonl",
 			time.Date(2026, 7, 8, 10, 0, 0, 0, time.UTC), "session a")
@@ -3942,19 +3947,13 @@ func TestPrepareHTTPSyncFailureCleansOwnedResources(t *testing.T) {
 		assert.Nil(t, prepared)
 		local, mapErr := safeRemappedRemotePath(MirrorDir(hs.DataDir, "devbox"), path)
 		require.NoError(t, mapErr)
-		body, readErr := os.ReadFile(local)
-		require.NoError(t, readErr)
-		assert.Equal(t, "partial mirror", string(body))
+		assert.NoFileExists(t, local)
+		assert.NoDirExists(t, MirrorDir(hs.DataDir, hs.Host))
 		selected, loadErr := database.LoadRemoteSkippedFiles(t.Context(), "devbox")
 		require.NoError(t, loadErr)
 		assert.Equal(t, map[string]int64{path: 404}, selected,
-			"processing never starts, so the armed journal owns retry invalidation")
-		journal, journalErr := loadMirrorChangeJournal(
-			mirrorJournalPath(MirrorDir(hs.DataDir, "devbox")),
-		)
-		require.NoError(t, journalErr)
-		require.Len(t, journal.Entries, 1)
-		assert.True(t, journal.Entries[0].InvalidateCache)
+			"a failed download never invalidates cached skips")
+		assert.NoFileExists(t, mirrorJournalPath(MirrorDir(hs.DataDir, hs.Host)))
 		other, loadErr := database.LoadRemoteSkippedFiles(t.Context(), "other-host")
 		require.NoError(t, loadErr)
 		assert.Equal(t, map[string]int64{"/remote/other.jsonl": 505}, other)
@@ -5109,4 +5108,56 @@ func TestHTTPDeltaTitleUpdateAndCorruptFileReturnsError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, oldSync.Format(time.RFC3339), statuses[hs.Host].LastSync)
 	assert.NotEmpty(t, statuses[hs.Host].LastError)
+}
+
+func TestRestrictedMirrorEvictsPendingSnapshot(t *testing.T) {
+	remote := newMirrorTestRemote(t)
+	stateDB := remote.addWindsurfFileScopedAgent(t)
+	_, hs := newMirrorSync(t, remote, t.TempDir())
+	first, err := hs.Prepare(t.Context())
+	require.NoError(t, err)
+	local := RemappedDir(first.Root(), stateDB)
+	require.NoError(t, first.Close())
+	require.FileExists(t, local)
+	remote.targets, err = ResolveTargets(t.Context(), config.Config{
+		AgentDirs:        remote.targets.Dirs,
+		RemoteCollection: map[parser.AgentType][]string{},
+	})
+	require.NoError(t, err)
+	second, err := hs.Prepare(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, second.Close()) })
+	assert.NoFileExists(t, local)
+	assert.True(t, second.Targets().IsEmpty())
+	journal, err := loadMirrorChangeJournal(mirrorJournalPath(second.Root()))
+	require.NoError(t, err)
+	assert.Empty(t, journal.FileScopedDirs)
+}
+
+func TestRecoverInterruptedMirrorPublish(t *testing.T) {
+	for _, published := range []bool{false, true} {
+		t.Run(fmt.Sprintf("published=%t", published), func(t *testing.T) {
+			remote := newMirrorTestRemote(t)
+			session := remote.writeSession(t, "a.jsonl", time.Date(2026, 7, 8, 10, 0, 0, 0, time.UTC), "original")
+			_, hs := newMirrorSync(t, remote, t.TempDir())
+			_, err := hs.Run(t.Context())
+			require.NoError(t, err)
+			r := newMirrorRefresh(MirrorDir(hs.DataDir, hs.Host))
+			require.NoError(t, os.Mkdir(r.next, 0o700))
+			require.NoError(t, replaceMirrorChangeJournal(mirrorJournalPath(r.next), MirrorChangeJournal{
+				Version: mirrorJournalVersion, Entries: []MirrorChangeEntry{{Path: "new-file"}},
+			}))
+			require.NoError(t, os.Rename(r.live, r.previous))
+			if published {
+				require.NoError(t, os.Rename(r.next, r.live))
+			}
+			_, err = hs.Run(t.Context())
+			require.NoError(t, err)
+			assert.Len(t, remote.archiveRequests, 1, "the recovered mirror must not require a second download")
+			assert.FileExists(t, RemappedDir(r.live, session))
+			assert.NoDirExists(t, r.next)
+			assert.NoDirExists(t, r.previous)
+			assert.NoFileExists(t, mirrorJournalPath(r.next))
+		})
+	}
 }

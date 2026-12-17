@@ -182,6 +182,48 @@ both the hub and the local archive, a `YYYY-MM-DD` `--since` or `--until` names
 a UTC day. GitHub outcome enrichment uses the hub's credentials. Export and
 token-use remain local and print a notice to stderr when a remote is configured.
 
+## Limit remote collection
+
+To let a personal hub copy only personal sessions, keep work sessions in a
+separate source directory. On the **workstation**, put the list at the top of
+`config.toml`, before any table headers. This example indexes both directories
+locally and offers only the personal one to every HTTP and SSH collector,
+including scheduled pulls.
+
+```toml
+remote_collection_sources = [{ agent = "claude", dir = "~/personal/projects" }]
+
+[[session_sources]]
+agent = "claude"
+dir = "~/personal/projects"
+
+[[session_sources]]
+agent = "claude"
+dir = "~/work/projects"
+```
+
+Omit the key to serve all normally eligible roots. Set
+`remote_collection_sources = []` to serve none. Each pair must match a local
+`[[session_sources]]` entry, even for a default or per-agent directory.
+Unknown or blocked agents, other machines, duplicates and unmatched entries
+cause a configuration error. Restart the workstation daemon after editing
+the file. A successful provider settings reload also applies the list.
+SSH reads the file for each operation.
+
+Upgrade every SSH collector before relying on this restriction, and remove or
+block old helpers on the workstation. An older SSH collector can run its own
+protocol 2 helper, which does not enforce this setting. New collectors require
+protocol 3; upgrade older HTTP daemons before collecting from them.
+
+The workstation excludes unlisted nested roots and their companion files
+and sends project identities only for eligible sessions. If a Codex title
+index also belongs to an excluded source, the workstation skips the source
+and logs why. List both roots only if both are safe to share.
+
+The next successful pull removes excluded files from the mirror. Previously
+imported sessions remain in the collector's archive. The list cannot separate
+projects inside a shared file or limit independent shell access.
+
 ## HTTP remote sync
 
 A `[[remote_hosts]]` entry syncs a remote machine over either HTTP, described
@@ -215,8 +257,10 @@ When the remote has a local AgentsView archive, HTTP and SSH remote sync also
 fetch originating-machine session project identity snapshots (Git remote,
 worktree relationship, and repository project label) incrementally by revision
 and apply them to imported sessions without probing the collector's local
-filesystem. Remotes without an archive or running an older AgentsView continue
-syncing transcripts with unresolved project identity as before.
+filesystem. With a nonempty remote collection restriction, each pull refreshes
+all eligible identity snapshots instead of fetching only revisions. Remotes
+without an archive or running an older AgentsView continue syncing transcripts
+with unresolved project identity as before.
 
 The daemon on the remote machine must bind to a non-loopback interface by
 setting `host = "0.0.0.0"` with `require_auth = true` in its `config.toml`, or
@@ -447,13 +491,8 @@ syncable source corpus for it.
    arrives, the collector walks the mirror in the same order and compares file
    size and modification time at microsecond precision, so it holds neither the
    manifest nor the mirror listing in memory. It schedules missing or changed
-   files for fetch and removes mirror files that disappeared from the manifest.
-   Each list stays in memory up to 4 MiB of paths and spills to a temporary file
-   next to the mirror past that. Before changing the mirror, the collector
-   durably merges those paths into a bounded recovery journal next to the
-   mirror. When more than 8,192 files change, or their paths add up to more than
-   2 MiB, the journal records one full import instead, and that sync re-reads
-   every session from the host.
+   files for fetch and absent files for removal. Each list stays in memory up
+   to 4 MiB of paths and spills to a temporary file next to the mirror past that.
 1. The collector requests only missing or changed files in requests of at most 4
    MiB of paths each. When every manifest file needs fetching, it requests a
    full archive instead of sending the full file list. Archive transfers prefer
@@ -469,8 +508,15 @@ syncable source corpus for it.
    file from a remote that predates this check, arrives whole. If an append
    fails partway, the mirror copy stays at its old length, so the next sync
    fetches the file again.
-1. The collector extracts the archive into the mirror with remote modification
-   times preserved. AgentsView classifies the pending journal paths and imports
+1. The collector stages changes beside the mirror, preserving remote
+   modification times. It hard-links unchanged files and copies them on
+   filesystems without hard links. Appends use private copies. If any transfer
+   or extraction fails, the previous mirror stays intact.
+1. Once all transfers finish, the collector merges the changed paths with any
+   pending recovery journal, replaces the mirror and activates the merged
+   journal. When more than 8,192 files change or their paths
+   exceed 2 MiB, the journal records one full import and the collector re-reads
+   every session from the host. Otherwise it classifies the paths and imports
    only their affected sources. If a provider's exact scope cannot be proven, it
    falls back to discovery under that provider's roots without widening other
    providers. AgentsView retires the journal only after session writes and the
@@ -578,20 +624,25 @@ delete the local database or turn remote sync into a destructive reconciliation.
 
 ### Compatibility and recovery
 
-HTTP remote sync requires the collector and remote daemon to use the same
-remote-sync protocol version. Every target, manifest, and archive request
-carries that version, and successful responses echo it. A missing or mismatched
-request version returns HTTP 426 before targets or archive data are exchanged,
-so upgrade both hosts before syncing again after either side changes protocol.
+New HTTP collectors require protocol 3 on the remote daemon. A protocol 3
+daemon also accepts protocol 2 HTTP requests and applies its collection
+restrictions to them. Requests carry a protocol version, and successful
+responses echo it. Missing or unsupported versions return HTTP 426 before
+targets or archive data are exchanged. Upgrade older daemons before using a
+new collector.
 
 An HTTP remote on Windows running an older AgentsView can fail a sync with a
 message to upgrade AgentsView on the remote host. That older release lists its
 files in a different order under the same protocol version.
 
-The normal mirror comparison detects an interrupted extraction when the
-resulting file size or modification time differs from the manifest, and the next
-sync fetches that file again. It also repairs file-versus-directory conflicts
-left by an interrupted extraction.
+If a sync stops while replacing the mirror, the next sync restores the last
+committed mirror under the host lock before comparing the manifest. Before
+downgrading a collector after an interrupted sync, run another sync with the
+current collector to complete this recovery.
+
+The manifest comparison also repairs an older interrupted extraction when a
+file differs in size or modification time, and resolves file-versus-directory
+conflicts left by that extraction.
 
 The comparison does not hash file content. A remote rewrite that preserves both
 size and modification time, or local mirror corruption with the same metadata,

@@ -227,6 +227,7 @@ func (c *Config) AdoptSessionSources(src Config) {
 	c.BackgroundSyncInterval = src.BackgroundSyncInterval
 	c.agentDirSource = maps.Clone(src.agentDirSource)
 	c.SessionSources = slices.Clone(src.SessionSources)
+	c.RemoteCollection = cloneAgentMap(src.RemoteCollection, slices.Clone)
 	c.SourceMachines = cloneAgentMap(src.SourceMachines, maps.Clone)
 	c.SourceIdentities = maps.Clone(src.SourceIdentities)
 	c.ProviderMetadata = cloneAgentMap(src.ProviderMetadata,

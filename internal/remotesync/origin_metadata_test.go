@@ -243,14 +243,23 @@ func TestRemoteSyncOriginMetadataHTTPWorktreeCatchUpAndUpdates(t *testing.T) {
 
 type flakyOriginSource struct {
 	remotesync.HTTPSource
-	failOrigin atomic.Bool
-	calls      atomic.Int32
+	failOrigin  atomic.Bool
+	restricted  atomic.Bool
+	calls       atomic.Int32
+	lastRequest remotesync.OriginMetadataRequest
+}
+
+func (f *flakyOriginSource) Targets(ctx context.Context) (remotesync.TargetSet, error) {
+	targets, err := f.HTTPSource.Targets(ctx)
+	targets.CollectionRestricted = f.restricted.Load()
+	return targets, err
 }
 
 func (f *flakyOriginSource) OriginMetadata(
 	ctx context.Context, req remotesync.OriginMetadataRequest,
 ) (remotesync.OriginMetadataResponse, error) {
 	f.calls.Add(1)
+	f.lastRequest = req
 	if f.failOrigin.Load() {
 		return remotesync.OriginMetadataResponse{}, errors.New("temporary origin metadata error")
 	}
@@ -329,6 +338,21 @@ func TestRemoteSyncOriginMetadataRetryLegacyAndRebuild(t *testing.T) {
 	sBefore, err := collectorDB.GetSession(ctx, "devbox~sess-r1")
 	require.NoError(t, err)
 	assert.Equal(t, "gadgets_wt", sBefore.Project)
+
+	// A restricted refresh must stop before changing the existing mirror.
+	mirror := remotesync.MirrorDir(collectorDataDir, "devbox")
+	mirrored := remotesync.RemappedDir(mirror, filepath.Join(projDir, "sess-r1.jsonl"))
+	before, err := os.ReadFile(mirrored)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(projDir, "sess-r1.jsonl"), []byte("changed"), 0o644))
+	flaky.restricted.Store(true)
+	_, err = (remotesync.RemoteSync{Host: "devbox", Source: flaky, DB: collectorDB, DataDir: collectorDataDir}).Prepare(ctx)
+	require.ErrorContains(t, err, "fetch origin metadata")
+	after, err := os.ReadFile(mirrored)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	require.NoError(t, os.WriteFile(filepath.Join(projDir, "sess-r1.jsonl"), before, 0o644))
+	flaky.restricted.Store(false)
 
 	// Sync 2 (idle): origin metadata succeeds -> repairs sess-r1 and advances cursor.
 	flaky.failOrigin.Store(false)
@@ -530,4 +554,169 @@ func TestRemoteSyncOriginMetadataResendsWhenRemoteAddsDirectory(t *testing.T) {
 	snaps, err := collectorDB.ListSessionProjectIdentitySnapshotsByID(ctx, []string{"devbox~sess-second"})
 	require.NoError(t, err)
 	assert.Equal(t, "https://example.com/acme/sprockets.git", snaps["devbox~sess-second"].GitRemote)
+}
+
+func TestRemoteSyncOriginMetadataRestrictionTransition(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	root := t.TempDir()
+	sourceDataDir := filepath.Join(root, "source-data")
+	collectorDataDir := filepath.Join(root, "collector-data")
+	require.NoError(t, os.MkdirAll(sourceDataDir, 0o755))
+	require.NoError(t, os.MkdirAll(collectorDataDir, 0o755))
+
+	_, wtDir := initTestGitRepoWithWorktree(
+		t, filepath.Join(root, "repos"),
+		"gadgets", "https://example.com/acme/gadgets.git",
+		"gadgets-wt", "feat/retry",
+	)
+	claudeRoot := filepath.Join(root, "source-claude")
+	projDir := filepath.Join(claudeRoot, "-repos-gadgets-wt")
+	require.NoError(t, os.MkdirAll(projDir, 0o755))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(projDir, "sess-r1.jsonl"),
+		[]byte(testjsonl.NewSessionBuilder().
+			AddClaudeUser("2026-07-05T10:00:00Z", "retry test", wtDir).
+			AddClaudeAssistant("2026-07-05T10:00:05Z", "ok").
+			String()),
+		0o644,
+	))
+
+	sourceDB := dbtest.OpenTestDBAt(t, filepath.Join(sourceDataDir, "sessions.db"))
+	sourceCfg := config.Config{
+		Host:        "127.0.0.1",
+		Port:        0,
+		DataDir:     sourceDataDir,
+		DBPath:      filepath.Join(sourceDataDir, "sessions.db"),
+		AuthToken:   "remote-token",
+		RequireAuth: true,
+		AgentDirs:   map[parser.AgentType][]string{parser.AgentClaude: {claudeRoot}},
+	}
+	srcEngine := syncpkg.NewEngine(ctx, sourceDB, syncpkg.EngineConfig{
+		AgentDirs: sourceCfg.AgentDirs,
+		Machine:   "local",
+	})
+	require.Zero(t, srcEngine.SyncAll(ctx, nil).Failed)
+	srcEngine.Close()
+
+	srv := server.New(sourceCfg, sourceDB, nil)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	collectorDB := dbtest.OpenTestDBAt(t, filepath.Join(collectorDataDir, "sessions.db"))
+	flaky := &flakyOriginSource{}
+	flaky.HTTPSource = remotesync.HTTPSource{URL: ts.URL, Token: "remote-token"}
+
+	// Lifting a restriction must request identities again even if the
+	// advertised directories did not change.
+	for _, tc := range []struct{ restricted, incremental bool }{{true, false}, {true, true}, {false, false}} {
+		flaky.restricted.Store(tc.restricted)
+		prepared, prepareErr := (remotesync.RemoteSync{Host: "devbox", Source: flaky, DB: collectorDB, DataDir: collectorDataDir}).Prepare(ctx)
+		require.NoError(t, prepareErr)
+		if tc.incremental {
+			assert.NotEmpty(t, flaky.lastRequest.DatabaseID)
+			assert.Positive(t, flaky.lastRequest.AfterRevision)
+		} else {
+			assert.Equal(t, remotesync.OriginMetadataRequest{}, flaky.lastRequest)
+		}
+		_, importErr := prepared.ImportActive(ctx)
+		require.NoError(t, importErr)
+		require.NoError(t, prepared.Close())
+	}
+}
+
+func collectorOriginMetadataFixture(t *testing.T) (config.Config, *db.DB) {
+	t.Helper()
+	ctx := t.Context()
+	home := t.TempDir()
+	personal := filepath.Join(home, "personal#1")
+	company := filepath.Join(personal, "company")
+	aider := filepath.Join(home, "aider")
+	for _, dir := range []string{company, aider} {
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	history := filepath.Join(aider, parser.AiderHistoryFileName())
+	require.NoError(t, os.WriteFile(history, []byte("# aider\n"), 0o600))
+	database := dbtest.OpenTestDBAt(t, filepath.Join(home, "sessions.db"))
+	for id, path := range map[string]string{
+		"allowed":   filepath.Join(personal, "a.jsonl"),
+		"withheld":  filepath.Join(company, "b.jsonl"),
+		"missing":   "",
+		"aider:run": history + "#0",
+	} {
+		agent := "claude"
+		if id == "aider:run" {
+			agent = "aider"
+		}
+		require.NoError(t, database.UpsertSessionWithProjectIdentity(ctx, db.Session{
+			ID: id, FilePath: &path, Project: "widgets", Machine: "local", Agent: agent,
+		}, export.ProjectIdentityObservation{
+			SessionID: id, Project: "widgets", Machine: "local", RootPath: "/work/widgets",
+			GitRemote: "https://example.com/widgets.git", RemoteResolution: export.ProjectResolutionResolved,
+			ObservedAt: time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC),
+		}, "widgets"))
+	}
+	cfg := config.Config{
+		Host: "127.0.0.1", DataDir: home, AuthToken: "remote-token", RequireAuth: true,
+		AgentDirs: map[parser.AgentType][]string{
+			parser.AgentClaude: {personal, company}, parser.AgentAider: {aider},
+		},
+		RemoteCollection: map[parser.AgentType][]string{
+			parser.AgentClaude: {personal}, parser.AgentAider: {aider},
+		},
+	}
+	return cfg, database
+}
+
+func TestCollectorOriginMetadataScope(t *testing.T) {
+	ctx := t.Context()
+	cfg, database := collectorOriginMetadataFixture(t)
+
+	local, err := remotesync.ServeOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	require.Len(t, local.Sessions, 4)
+	ts := httptest.NewServer(server.New(cfg, database, nil).Handler())
+	t.Cleanup(ts.Close)
+	source := remotesync.HTTPSource{URL: ts.URL, Token: "remote-token"}
+	remote, err := source.OriginMetadata(ctx, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	var ids []string
+	for _, session := range remote.Sessions {
+		ids = append(ids, session.SessionID)
+	}
+	assert.ElementsMatch(t, []string{"allowed", "aider:run"}, ids)
+}
+
+func TestCollectorOriginMetadataResendsAfterExclusionLifted(t *testing.T) {
+	ctx := t.Context()
+	cfg, database := collectorOriginMetadataFixture(t)
+	remote, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	personal := cfg.AgentDirs[parser.AgentClaude][0]
+
+	// Removing a nested exclusion does not change the advertised personal root.
+	// The unchanged database cursor must still receive the older identity.
+	cfg.AgentDirs[parser.AgentClaude] = []string{personal}
+	widened, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, database, remotesync.OriginMetadataRequest{
+		DatabaseID: remote.DatabaseID, AfterRevision: remote.Revision,
+	})
+	require.NoError(t, err)
+	assert.True(t, widened.Full)
+	var ids []string
+	for _, session := range widened.Sessions {
+		ids = append(ids, session.SessionID)
+	}
+	assert.ElementsMatch(t, []string{"allowed", "withheld", "aider:run"}, ids)
+}
+
+func TestCollectorOriginMetadataEmptySelection(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	cfg := config.Config{DataDir: home, RemoteCollection: map[parser.AgentType][]string{}}
+	// An invalid archive path proves the empty selection does not open the DB.
+	cfg.DBPath = home
+	none, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, nil, remotesync.OriginMetadataRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, none.Sessions)
 }

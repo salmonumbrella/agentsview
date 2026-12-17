@@ -16,13 +16,22 @@ func (e *IncompatibleProtocolError) Error() string {
 }
 
 const (
-	// Version 2 requires explicit Codex transcript-root/index associations.
-	ProtocolVersion = 2
+	// Version 3 requires workstation-side collection restrictions.
+	ProtocolVersion = 3
 	ProtocolHeader  = "X-AgentsView-Remote-Sync-Version"
 )
 
 func SetProtocolHeader(header http.Header) {
 	header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
+}
+
+// ValidateCollectorProtocolHeader accepts legacy HTTP collectors; the server
+// applies its own source policy regardless of the collector's version.
+func ValidateCollectorProtocolHeader(header http.Header) error {
+	if header.Get(ProtocolHeader) == "2" {
+		return nil
+	}
+	return ValidateProtocolHeader(header)
 }
 
 func ValidateProtocolHeader(header http.Header) error {

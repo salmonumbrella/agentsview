@@ -434,3 +434,94 @@ func TestZstdCheckedPassesStreamsThrough(t *testing.T) {
 		})
 	}
 }
+
+func TestSSHRemoteCollectionSources(t *testing.T) {
+	env := newSourceEnv(t)
+	installTestBinary(t, env.ssh.Home, env.build)
+	company := filepath.Join(env.ssh.Home, "company", "project-b", "work.jsonl")
+	writeSession(t, company, "company session")
+	configDir := filepath.Join(env.ssh.Home, ".agentsview")
+	require.NoError(t, os.MkdirAll(configDir, 0o700))
+	const sources = `
+[[session_sources]]
+agent = "claude"
+dir = "~/.claude/projects"
+
+[[session_sources]]
+agent = "claude"
+dir = "~/company"
+`
+	const personal = `remote_collection_sources = [{ agent = "claude", dir = "~/.claude/projects" }]`
+	configure := func(body string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(body), 0o600))
+	}
+	root := remotesync.MirrorDir(env.dataDir, sourceTestHost)
+	work := remotesync.RemappedDir(root, company)
+	home := remotesync.RemappedDir(root, env.sessionPath)
+	configure(sources)
+	_, err := env.run(t, env.source())
+	require.NoError(t, err)
+	require.FileExists(t, work)
+	require.FileExists(t, home)
+
+	configure(personal + sources)
+	_, err = env.run(t, env.source())
+	require.NoError(t, err)
+	assert.NoFileExists(t, work)
+	before, err := os.ReadFile(home)
+	require.NoError(t, err)
+
+	configure(personal)
+	_, err = env.run(t, env.source())
+	require.ErrorContains(t, err, "remote_collection_sources")
+	after, err := os.ReadFile(home)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestSSHRestrictedCollectionWithOldPathHelper(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		installable bool
+	}{
+		{name: "provisions current helper", installable: true},
+		{name: "cannot install compatible helper", installable: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newSourceEnv(t)
+			dir := t.TempDir()
+			writeExecutable(t, dir, "agentsview", pathAgentsviewScript(2))
+			if !tt.installable {
+				osName, arch := otherSupportedUname()
+				writeExecutable(t, dir, "uname", fakeUnameScript(osName, arch))
+			}
+			t.Setenv("FAKE_SSH_PATH", strings.Join([]string{dir, remoteToolDir(t)}, ":"))
+			configDir := filepath.Join(env.ssh.Home, ".agentsview")
+			require.NoError(t, os.MkdirAll(configDir, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(`remote_collection_sources = []
+[[session_sources]]
+agent = "claude"
+dir = "~/.claude/projects"
+`), 0o600))
+
+			stats, err := env.run(t, env.source())
+
+			assert.FileExists(t, filepath.Join(env.ssh.Home, "path-probes"))
+			if !tt.installable {
+				require.ErrorContains(t, err, "install agentsview on the remote or sync from a release build")
+				require.ErrorContains(t, err, "upgrade agentsview on the collector and workstation")
+				assert.Contains(t, remotesync.FailureSummary(err), "upgrade agentsview on the collector and workstation")
+				assert.Contains(t, remotesync.FailureSummary(err), "install agentsview on the remote or sync from a release build")
+				assert.NoFileExists(t, remotesync.RemappedDir(remotesync.MirrorDir(env.dataDir, sourceTestHost), env.sessionPath))
+				return
+			}
+			require.NoError(t, err)
+			assert.Zero(t, stats.SessionsSynced)
+			id, err := env.build.ContentID()
+			require.NoError(t, err)
+			assert.FileExists(t, filepath.Join(env.ssh.Home, ".cache", "agentsview", "bin", id, "agentsview"))
+			assert.NoFileExists(t, remotesync.RemappedDir(remotesync.MirrorDir(env.dataDir, sourceTestHost), env.sessionPath))
+		})
+	}
+}

@@ -3,6 +3,7 @@ package remotesync
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,10 +28,14 @@ func ResolveTargets(ctx context.Context, cfg config.Config) (TargetSet, error) {
 	providerExtraFiles := make(map[parser.AgentType][]string)
 	codexIndexFiles := make(map[string][]string)
 	var forbiddenRoots []string
+	var metadata parser.CodexMetadata
 	for _, factory := range parser.ProviderFactories() {
 		def := factory.Definition()
 		resolvedDirs := cfg.ResolveDirs(def.Type)
 		if def.RemoteHostSyncBlocked() {
+			if cfg.RemoteCollection != nil {
+				continue
+			}
 			for _, dir := range resolvedDirs {
 				forbiddenRoots = appendUniqueForbiddenRoot(forbiddenRoots, dir)
 			}
@@ -39,17 +44,19 @@ func ResolveTargets(ctx context.Context, cfg config.Config) (TargetSet, error) {
 		if !resolveAgentHasOnDiskSource(def) {
 			continue
 		}
-		var metadata parser.CodexMetadata
 		if def.Type == parser.AgentCodex {
 			provider := factory.NewProvider(parser.ProviderConfig{Roots: resolvedDirs, MetadataDirs: cfg.ProviderMetadata[def.Type]})
 			metadata = provider.(parser.CodexMetadataProvider).Metadata()
 		}
 		for _, dir := range resolvedDirs {
+			if cfg.RemoteCollection != nil && !slices.Contains(cfg.RemoteCollection[def.Type], dir) {
+				continue
+			}
 			// Remote imports assign the serving host to every transported root.
 			// A structured root attributed to another machine would therefore
 			// lose its identity in transit, so keep it as a local archive input
 			// instead of advertising it for remote sync.
-			if !isLocalRemoteSyncSource(cfg, def.Type, dir) {
+			if !cfg.IsLocalRemoteSyncSource(def.Type, dir) {
 				forbiddenRoots = appendUniqueForbiddenRoot(forbiddenRoots, dir)
 				continue
 			}
@@ -187,7 +194,8 @@ func ResolveTargets(ctx context.Context, cfg config.Config) (TargetSet, error) {
 	return filterForbiddenTargets(TargetSet{
 		Dirs: dirs, Files: files, ProviderExtraFiles: providerExtraFiles,
 		CodexIndexFiles:         codexIndexFiles,
-		ForbiddenRoots:          forbiddenRoots,
+		ForbiddenRoots:          append(forbiddenRoots, collectionExclusions(cfg, metadata, dirs[parser.AgentHermes])...),
+		CollectionRestricted:    cfg.RemoteCollection != nil,
 		InstallationID:          cfg.InstallationID,
 		OriginMetadataSupported: true,
 	}), nil
@@ -307,11 +315,70 @@ func discoverProviderSources(ctx context.Context, provider parser.Provider) ([]p
 	return sources, nil
 }
 
-func isLocalRemoteSyncSource(
-	cfg config.Config, agent parser.AgentType, dir string,
-) bool {
-	machine, ok := cfg.SourceMachines[agent][dir]
-	return !ok || machine == "" || machine == cfg.InstallationID
+// collectionExclusions keeps unlisted roots and their out-of-tree companions
+// out of broader directory exports, independent of provider discovery order.
+func collectionExclusions(
+	cfg config.Config, metadata parser.CodexMetadata, hermesDirs []string,
+) []string {
+	if cfg.RemoteCollection == nil {
+		return nil
+	}
+	var withheld []string
+	for agent, dirs := range cfg.AgentDirs {
+		for _, dir := range dirs {
+			if slices.Contains(cfg.RemoteCollection[agent], dir) {
+				continue
+			}
+			withheld = append(withheld, dir)
+			switch agent {
+			case parser.AgentCodex:
+				withheld = append(withheld, metadata.IndexFiles(dir)...)
+			case parser.AgentHermes:
+				// Either sibling can be configured as the whole archive.
+				if !isHermesNamedProfileRoot(dir) && (filepath.Base(dir) == "sessions" || filepath.Base(dir) == "state.db") {
+					parent := filepath.Dir(dir)
+					withheld = append(withheld, filepath.Join(parent, "sessions"))
+					withheld = append(withheld, sqliteSnapshotPaths(filepath.Join(parent, "state.db"))...)
+				}
+			default:
+			}
+		}
+	}
+
+	// A linked Codex root can have several home indexes. If one is
+	// shared, exclude all of them, including any other root they serve.
+	type archive struct {
+		agent      parser.AgentType
+		dir        string
+		companions []string
+	}
+	var archives []archive
+	for _, dir := range cfg.RemoteCollection[parser.AgentCodex] {
+		archives = append(archives, archive{parser.AgentCodex, dir, metadata.IndexFiles(dir)})
+	}
+	for _, dir := range hermesDirs {
+		if filepath.Base(dir) == "sessions" || filepath.Base(dir) == "state.db" {
+			stateDB := filepath.Join(filepath.Dir(dir), "state.db")
+			archives = append(archives, archive{parser.AgentHermes, dir, sqliteSnapshotPaths(stateDB)})
+		}
+	}
+	for len(archives) > 0 {
+		excluded := newForbiddenRootMatcher(withheld)
+		count := len(archives)
+		archives = slices.DeleteFunc(archives, func(a archive) bool {
+			if !excluded.within(a.dir) && !slices.ContainsFunc(a.companions, excluded.within) {
+				return false
+			}
+			log.Printf("remote sync: omitting %s source %q because its root or companion file is shared with an excluded source", a.agent, a.dir)
+			withheld = append(withheld, a.dir)
+			withheld = append(withheld, a.companions...)
+			return true
+		})
+		if len(archives) == count {
+			break
+		}
+	}
+	return withheld
 }
 
 // filterForbiddenTargets drops resolved targets that lie inside a forbidden
@@ -333,6 +400,13 @@ func filterForbiddenTargets(t TargetSet) TargetSet {
 		fileScopedAgents[agent] = struct{}{}
 	}
 	for agent, dirs := range t.Dirs {
+		if t.CollectionRestricted {
+			for _, dir := range dirs {
+				if forbidden.within(dir) {
+					log.Printf("remote sync: omitting %s source %q because it is inside an excluded source", agent, dir)
+				}
+			}
+		}
 		kept := withoutForbidden(dirs, forbidden)
 		if len(kept) == 0 {
 			delete(t.Dirs, agent)
@@ -953,8 +1027,9 @@ func TargetSetAllowed(allowed TargetSet, requested TargetSet) bool {
 
 func SelectAllowedTargets(allowed TargetSet, requested TargetSet) (TargetSet, bool) {
 	selected := TargetSet{
-		Dirs:           make(map[parser.AgentType][]string),
-		ForbiddenRoots: append([]string(nil), allowed.ForbiddenRoots...),
+		Dirs:                 make(map[parser.AgentType][]string),
+		ForbiddenRoots:       slices.Clone(allowed.ForbiddenRoots),
+		CollectionRestricted: allowed.CollectionRestricted,
 	}
 	forbidden := newForbiddenRootMatcher(selected.ForbiddenRoots)
 	for agent, dirs := range requested.Dirs {

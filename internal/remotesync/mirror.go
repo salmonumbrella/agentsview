@@ -523,8 +523,7 @@ type MirrorLockHandle struct {
 // the mirror root (<mirror>.lock), never inside it: an in-mirror lock
 // file would be absent from every manifest and deleted while held,
 // silently ending mutual exclusion. Callers hold the lock through
-// import because extraction truncates files in place and the engine
-// reads the mirror during SyncAll.
+// import so the published mirror cannot change while SyncAll reads it.
 func AcquireMirrorLock(
 	ctx context.Context, mirrorRoot string,
 ) (*MirrorLockHandle, error) {

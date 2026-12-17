@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -81,6 +82,8 @@ type TargetSet struct {
 	// The files are transported through ProviderExtraFiles.
 	CodexIndexFiles map[string][]string `json:"codex_index_files,omitempty"`
 	ForbiddenRoots  []string            `json:"forbidden_roots,omitempty"`
+	// CollectionRestricted reports that the workstation limits remote collection.
+	CollectionRestricted bool `json:"collection_restricted,omitempty"`
 	// InstallationID is the serving archive's installation identity. The
 	// collector reports the host's sessions under it, so both archives name
 	// the same originating machine. Older remotes omit it.
@@ -88,6 +91,14 @@ type TargetSet struct {
 	// OriginMetadataSupported reports that the remote supports serving
 	// originating-machine session project identity snapshots.
 	OriginMetadataSupported bool `json:"origin_metadata_supported,omitempty"`
+}
+
+// PublicTargets removes private exclusion paths from a restricted response.
+func (t TargetSet) PublicTargets() TargetSet {
+	if t.CollectionRestricted {
+		t.ForbiddenRoots = nil
+	}
+	return t
 }
 
 // AllExtraFiles returns shared and provider-owned curated files without
@@ -186,8 +197,9 @@ func (t TargetSet) IsEmpty() bool {
 // syncs incrementally via the mirror delta; the sanitized half is
 // fetched as a separate small full archive every sync.
 func (t TargetSet) SplitFileScoped() (dirScoped, fileScoped TargetSet) {
-	dirScoped.ForbiddenRoots = append([]string(nil), t.ForbiddenRoots...)
-	fileScoped.ForbiddenRoots = append([]string(nil), t.ForbiddenRoots...)
+	dirScoped.CollectionRestricted, fileScoped.CollectionRestricted = t.CollectionRestricted, t.CollectionRestricted
+	dirScoped.ForbiddenRoots = slices.Clone(t.ForbiddenRoots)
+	fileScoped.ForbiddenRoots = slices.Clone(t.ForbiddenRoots)
 	for agent, dirs := range t.Dirs {
 		if t.isFileScoped(agent) &&
 			!verbatimFileScopedAgent(agent) && !snapshotFileScopedAgent(agent) {
@@ -318,6 +330,9 @@ func (r ArchiveRequest) MarshalJSON() ([]byte, error) {
 	if len(r.ForbiddenRoots) > 0 {
 		out["forbidden_roots"] = r.ForbiddenRoots
 	}
+	if r.CollectionRestricted {
+		out["collection_restricted"] = true
+	}
 	if r.DeltaFiles != nil {
 		out["delta_files"] = r.DeltaFiles
 	}
@@ -329,24 +344,26 @@ func (r ArchiveRequest) MarshalJSON() ([]byte, error) {
 
 func (r *ArchiveRequest) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		Dirs               map[parser.AgentType][]string `json:"dirs"`
-		Files              jsontext.Value                `json:"files"`
-		ExtraFiles         []string                      `json:"extra_files"`
-		ProviderExtraFiles map[parser.AgentType][]string `json:"provider_extra_files"`
-		CodexIndexFiles    map[string][]string           `json:"codex_index_files"`
-		ForbiddenRoots     []string                      `json:"forbidden_roots"`
-		DeltaFiles         []string                      `json:"delta_files"`
-		DeltaAppends       []DeltaAppend                 `json:"delta_appends"`
+		Dirs                 map[parser.AgentType][]string `json:"dirs"`
+		Files                jsontext.Value                `json:"files"`
+		ExtraFiles           []string                      `json:"extra_files"`
+		ProviderExtraFiles   map[parser.AgentType][]string `json:"provider_extra_files"`
+		CodexIndexFiles      map[string][]string           `json:"codex_index_files"`
+		CollectionRestricted bool                          `json:"collection_restricted"`
+		ForbiddenRoots       []string                      `json:"forbidden_roots"`
+		DeltaFiles           []string                      `json:"delta_files"`
+		DeltaAppends         []DeltaAppend                 `json:"delta_appends"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	r.TargetSet = TargetSet{
-		Dirs:               raw.Dirs,
-		ExtraFiles:         raw.ExtraFiles,
-		ProviderExtraFiles: raw.ProviderExtraFiles,
-		CodexIndexFiles:    raw.CodexIndexFiles,
-		ForbiddenRoots:     raw.ForbiddenRoots,
+		Dirs:                 raw.Dirs,
+		ExtraFiles:           raw.ExtraFiles,
+		ProviderExtraFiles:   raw.ProviderExtraFiles,
+		CodexIndexFiles:      raw.CodexIndexFiles,
+		ForbiddenRoots:       raw.ForbiddenRoots,
+		CollectionRestricted: raw.CollectionRestricted,
 	}
 	r.DeltaFiles = raw.DeltaFiles
 	r.DeltaAppends = raw.DeltaAppends

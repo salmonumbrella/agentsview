@@ -1229,6 +1229,11 @@ type SessionSource struct {
 	Identities string `toml:"identities,omitempty" json:"-"`
 }
 
+type remoteSourcePair struct {
+	Agent string `toml:"agent"`
+	Dir   string `toml:"dir"`
+}
+
 type sessionSourceConfig struct {
 	Agent      string  `toml:"agent"`
 	Dir        string  `toml:"dir"`
@@ -1333,8 +1338,12 @@ type Config struct {
 	SourceIdentities map[string]string `json:"-" toml:"-"`
 	// ProviderMetadata holds provider-resolved metadata directories keyed by
 	// canonical transcript root. It is computed once while loading configuration.
-	ProviderMetadata     map[parser.AgentType]map[string][]string `json:"-" toml:"-"`
-	sessionSourceConfigs []sessionSourceConfig
+	ProviderMetadata map[parser.AgentType]map[string][]string `json:"-" toml:"-"`
+	// RemoteCollection limits remote pulls to resolved structured roots.
+	// A nil map leaves remote collection unrestricted. An empty map denies it.
+	RemoteCollection        map[parser.AgentType][]string `json:"-" toml:"-"`
+	remoteCollectionSources []remoteSourcePair
+	sessionSourceConfigs    []sessionSourceConfig
 
 	// agentHomes holds alternate agent home directories from the config
 	// file, keyed by agent. Each home derives the agent's native session
@@ -2243,6 +2252,7 @@ func (c *Config) applyConfigTOML(data string) error {
 		BackgroundSyncInterval         time.Duration          `toml:"background_sync_interval"`
 		RemoteHosts                    []RemoteHost           `toml:"remote_hosts"`
 		ArchiveSources                 []ArchiveSource        `toml:"archive_sources"`
+		RemoteCollectionSources        []remoteSourcePair     `toml:"remote_collection_sources"`
 		SessionSources                 []sessionSourceConfig  `toml:"session_sources"`
 		WorktreeMappings               []worktree.Rule        `toml:"worktree_mappings"`
 		ModelAliases                   map[string]string      `toml:"model_aliases"`
@@ -2260,7 +2270,12 @@ func (c *Config) applyConfigTOML(data string) error {
 		if len(key) == 0 {
 			continue
 		}
+		if slices.Contains(key[1:], "remote_collection_sources") {
+			return errors.New("remote_collection_sources must be at the top level of config.toml")
+		}
 		switch key[0] {
+		case "remote_collection_sources":
+			return fmt.Errorf("unknown remote_collection_sources setting %s", key.String())
 		case "archive_sources":
 			return fmt.Errorf("unknown archive source setting %s", key.String())
 		case "worktree_mappings":
@@ -2687,6 +2702,9 @@ func (c *Config) applyConfigTOML(data string) error {
 			}
 		}
 		c.RemoteHosts = hosts
+	}
+	if meta.IsDefined("remote_collection_sources") {
+		c.remoteCollectionSources = append([]remoteSourcePair{}, file.RemoteCollectionSources...)
 	}
 	if meta.IsDefined("session_sources") {
 		c.sessionSourceConfigs = append([]sessionSourceConfig(nil), file.SessionSources...)
@@ -3316,8 +3334,9 @@ func finalize(cfg *Config) error {
 
 func (c *Config) resolveSessionSources() error {
 	type rootState struct {
-		dir     string
-		machine string
+		structured bool
+		dir        string
+		machine    string
 	}
 
 	resolved := make([]SessionSource, 0)
@@ -3506,11 +3525,13 @@ func (c *Config) resolveSessionSources() error {
 		if duplicate {
 			dir = state.dir
 			state.machine = machine
+			state.structured = true
 			seen[key] = state
 		} else {
 			seen[key] = rootState{
-				dir:     dir,
-				machine: machine,
+				dir:        dir,
+				structured: true,
+				machine:    machine,
 			}
 			c.AgentDirs[agent] = append(c.AgentDirs[agent], dir)
 		}
@@ -3558,7 +3579,48 @@ func (c *Config) resolveSessionSources() error {
 	c.SourceMachines = sourceMachines
 	c.SourceIdentities = sourceIdentities
 	c.ProviderMetadata = metadata
+	if c.remoteCollectionSources == nil {
+		return nil
+	}
+	c.RemoteCollection = make(map[parser.AgentType][]string)
+	for i, input := range c.remoteCollectionSources {
+		agent := parser.AgentType(strings.ToLower(strings.TrimSpace(input.Agent)))
+		entry := fmt.Sprintf("remote_collection_sources entry %d (%s)", i+1, agent)
+		def, ok := parser.AgentByType(agent)
+		if !ok {
+			return fmt.Errorf("%s: unknown agent %q", entry, input.Agent)
+		}
+		if def.RemoteHostSyncBlocked() {
+			return fmt.Errorf("%s: remote host sync is blocked for this agent", entry)
+		}
+		dir, _, err := normalizeRuntimeSessionRoot(agent, input.Dir)
+		if err != nil {
+			return fmt.Errorf("%s: %w", entry, err)
+		}
+		key, err := sessionSourceComparisonKey(dir)
+		if err != nil {
+			return fmt.Errorf("%s: %w", entry, err)
+		}
+		state := rootsByAgent[agent][key]
+		if !state.structured {
+			return fmt.Errorf("%s: dir %q matches no [[session_sources]] entry", entry, input.Dir)
+		}
+		if !c.IsLocalRemoteSyncSource(agent, state.dir) {
+			return fmt.Errorf("%s: dir %q belongs to another machine", entry, input.Dir)
+		}
+		if slices.Contains(c.RemoteCollection[agent], state.dir) {
+			return fmt.Errorf("%s: duplicate dir %q", entry, input.Dir)
+		}
+		c.RemoteCollection[agent] = append(c.RemoteCollection[agent], state.dir)
+	}
 	return nil
+}
+
+// IsLocalRemoteSyncSource reports whether a root can be attributed to this
+// installation when a collector imports it.
+func (c Config) IsLocalRemoteSyncSource(agent parser.AgentType, dir string) bool {
+	machine := c.SourceMachines[agent][dir]
+	return machine == "" || machine == c.InstallationID
 }
 
 func sessionSourceComparisonKey(dir string) (string, error) {

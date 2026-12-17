@@ -100,7 +100,7 @@ func serveOp(ctx context.Context, op Op, cfg config.Config, req serveRequest, ou
 		if err != nil {
 			return fmt.Errorf("resolve targets: %w", err)
 		}
-		return json.MarshalWrite(out, targets)
+		return json.MarshalWrite(out, targets.PublicTargets())
 	case OpManifest:
 		if req.Targets == nil {
 			return errors.New("manifest request has no targets")
@@ -124,7 +124,7 @@ func serveOp(ctx context.Context, op Op, cfg config.Config, req serveRequest, ou
 		if req.OriginMetadata != nil {
 			metaReq = *req.OriginMetadata
 		}
-		metaResp, err := remotesync.ServeOriginMetadata(ctx, cfg, nil, metaReq)
+		metaResp, err := remotesync.ServeCollectorOriginMetadata(ctx, cfg, nil, metaReq)
 		if err != nil {
 			return err
 		}
