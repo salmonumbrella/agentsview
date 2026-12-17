@@ -222,8 +222,10 @@ func TestFrictionListRoutes(t *testing.T) {
 	te := setup(t)
 	seedFrictionDigest(t, te.db, "2026-09-14")
 	require.NoError(t, te.db.UpsertSession(t.Context(), db.Session{ID: "claude:s1", Project: "p", Machine: "m", Agent: "claude", MessageCount: 1}))
-	dbtest.SeedMessages(t, te.db, db.Message{SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
-		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}}})
+	dbtest.SeedMessages(t, te.db, db.Message{
+		SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}},
+	})
 	require.NoError(t, te.db.UpdateSessionSignals(t.Context(), "claude:s1", db.SessionSignalUpdate{Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Hash: "h", Findings: []db.FrictionFinding{
 		{SessionID: "claude:s1", Kind: "error", Detector: "error", ToolName: "Bash", MessageOrdinal: new(1), CallIndex: new(1), Title: "t1", Fingerprint: "fl1:x", Seq: 0, RulesVersion: friction.RulesVersion},
 		{SessionID: "claude:s1", Kind: "workaround", Detector: "workaround", Label: "for now", Title: "t2", Fingerprint: "fl1:y", Seq: 1, RulesVersion: friction.RulesVersion},
@@ -277,7 +279,8 @@ func TestFrictionListRoutes(t *testing.T) {
 					assert.Equal(t, "alpha", item["skill_name"])
 				}
 				if tt.name == "findings_kind_frustration" {
-					assert.Equal(t, "", item["skill_name"])
+					require.IsType(t, "", item["skill_name"])
+					assert.Empty(t, item["skill_name"])
 				}
 			}
 			assert.Equal(t, tt.next, body["next_cursor"])

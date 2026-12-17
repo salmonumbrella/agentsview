@@ -298,8 +298,10 @@ func TestFrictionFindingsAndPatterns(t *testing.T) {
 	t.Setenv("AGENTSVIEW_NO_DAEMON", "1")
 	d := dbtest.OpenTestDBAt(t, filepath.Join(dataDir, "sessions.db"))
 	dbtest.SeedSession(t, d, "claude:s1", "proj")
-	dbtest.SeedMessages(t, d, db.Message{SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
-		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}}})
+	dbtest.SeedMessages(t, d, db.Message{
+		SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+		ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}},
+	})
 	require.NoError(t, d.UpdateSessionSignals(t.Context(), "claude:s1", db.SessionSignalUpdate{
 		Friction: &db.SessionFrictionUpdate{RulesVersion: friction.RulesVersion, Hash: "h", Findings: []db.FrictionFinding{{
 			SessionID: "claude:s1", Kind: "error", Detector: "error", ToolName: "Bash", MessageOrdinal: new(3),

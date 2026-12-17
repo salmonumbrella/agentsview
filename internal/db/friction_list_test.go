@@ -138,8 +138,10 @@ func TestListFrictionFindingsSkill(t *testing.T) {
 	const sid = "claude:skills"
 	insertSession(t, d, sid, "proj")
 	insertSession(t, d, "claude:other", "proj")
-	insertMessages(t, d, Message{SessionID: "claude:other", Ordinal: 0, Role: "assistant",
-		ToolCalls: []ToolCall{{ToolName: "Skill", SkillName: "other"}}})
+	insertMessages(t, d, Message{
+		SessionID: "claude:other", Ordinal: 0, Role: "assistant",
+		ToolCalls: []ToolCall{{ToolName: "Skill", SkillName: "other"}},
+	})
 
 	calls := []ToolCall{{ToolName: "Skill", SkillName: "alpha"}}
 	for range 20 {

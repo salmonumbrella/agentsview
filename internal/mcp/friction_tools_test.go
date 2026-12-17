@@ -80,8 +80,10 @@ func TestFrictionTools(t *testing.T) {
 
 	t.Run("findings", func(t *testing.T) {
 		dbtest.SeedSession(t, d, "claude:s1", "demo", func(s *db.Session) { s.Machine = "worker" })
-		dbtest.SeedMessages(t, d, db.Message{SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
-			ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}}})
+		dbtest.SeedMessages(t, d, db.Message{
+			SessionID: "claude:s1", Ordinal: 1, Role: "assistant",
+			ToolCalls: []db.ToolCall{{ToolName: "Skill", SkillName: "alpha"}},
+		})
 		dbtest.SeedSession(t, d, "claude:s2", "other")
 		seed := func(id string, rows []db.FrictionFinding) {
 			t.Helper()
