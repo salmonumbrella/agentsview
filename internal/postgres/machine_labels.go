@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.kenn.io/agentsview/internal/db"
 )
@@ -16,10 +17,37 @@ func (s *Store) GetMachineAliases(ctx context.Context) (map[string]string, error
 	return s.getMachineMetadata(ctx, db.MachineAliasKeyPrefix)
 }
 
+// GetMachineLastPushAt combines archives and targets by machine identity.
+func (s *Store) GetMachineLastPushAt(ctx context.Context) (map[string]string, error) {
+	rows, err := s.pg.QueryContext(ctx, `
+		SELECT value::jsonb ->> 'machine', MAX((value::jsonb ->> 'at')::timestamptz)
+		FROM sync_metadata
+		WHERE key LIKE $1 ESCAPE '\'
+		GROUP BY 1`, machineMetadataPattern(pushMarkerLastPushAtKeyPrefix))
+	if err != nil {
+		return nil, fmt.Errorf("reading machine push times: %w", err)
+	}
+	defer rows.Close()
+	lastPushAt := make(map[string]string)
+	for rows.Next() {
+		var machine string
+		var at time.Time
+		if err := rows.Scan(&machine, &at); err != nil {
+			return nil, err
+		}
+		lastPushAt[machine] = FormatISO8601(at)
+	}
+	return lastPushAt, rows.Err()
+}
+
+func machineMetadataPattern(prefix string) string {
+	return strings.ReplaceAll(prefix, "_", "\\_") + "%"
+}
+
 func (s *Store) getMachineMetadata(ctx context.Context, prefix string) (map[string]string, error) {
 	rows, err := s.pg.QueryContext(ctx, `
 		SELECT key, value FROM sync_metadata
-		WHERE key LIKE $1 ESCAPE '\'`, strings.ReplaceAll(prefix, "_", "\\_")+"%")
+		WHERE key LIKE $1 ESCAPE '\'`, machineMetadataPattern(prefix))
 	if err != nil {
 		return nil, fmt.Errorf("reading machine metadata: %w", err)
 	}

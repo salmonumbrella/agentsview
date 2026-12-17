@@ -50,6 +50,7 @@ it("shows and searches machine labels while selecting the stored machine key", a
     machines: ["installation-a", "historical-host", "source-a", "source-b", "source-c", "source-d"],
     machine_labels: { "installation-a": "Workstation A" },
     machine_aliases: {},
+    machine_last_push_at: {},
   };
   vi.spyOn(MetadataService, "getApiV1Machines").mockImplementation(async (params) =>
     params?.machine ? { ...response, resolved_machines: ["installation-a"] } : response,
@@ -92,6 +93,7 @@ it("shows a temporary machine failure, disables rows, and retries when reopened"
       resolved_machines: ["retry-machine"],
       machine_labels: {},
       machine_aliases: {},
+      machine_last_push_at: {},
     });
   sessions.machines = ["retry-machine", "another-machine"];
   component = mount(SessionFilterControl, { target: document.body });
@@ -128,11 +130,17 @@ describe("SessionFilterControl agent options", () => {
       .mockResolvedValueOnce({ agents: [{ name: "codex", session_count: 1 }] });
     const machines = vi
       .spyOn(MetadataService, "getApiV1Machines")
-      .mockResolvedValueOnce({ machines: ["old-machine"], machine_labels: {}, machine_aliases: {} })
+      .mockResolvedValueOnce({
+        machines: ["old-machine"],
+        machine_labels: {},
+        machine_aliases: {},
+        machine_last_push_at: {},
+      })
       .mockResolvedValueOnce({
         machines: ["new-machine"],
         machine_labels: {},
         machine_aliases: {},
+        machine_last_push_at: {},
       });
     vi.spyOn(sessions, "loadProjects").mockResolvedValue();
     component = mount(SessionFilterControl, { target: document.body });

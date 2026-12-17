@@ -54,6 +54,7 @@ const (
 	pushMarkerIDStateKey              = "pg_push_marker_id"
 	pushMarkerKeyPrefix               = "push_marker:"
 	pushMarkerMachineAliasesKeyPrefix = "push_marker_machine_aliases:"
+	pushMarkerLastPushAtKeyPrefix     = "push_marker_last_push_at:"
 )
 
 var (
@@ -811,7 +812,7 @@ func (s *Sync) pushWithOptions(
 			}
 		}
 		if err := s.writePushMarker(
-			ctx, markerID, markerMachine, markerMachineAliases,
+			ctx, markerID, markerMachine, markerMachineAliases, result.Errors,
 		); err != nil {
 			return result, err
 		}
@@ -991,7 +992,7 @@ func (s *Sync) pushWithOptions(
 	// the marker absent, so the next push re-detects the reset and retries
 	// rather than skipping the still-missing sessions.
 	if err := s.writePushMarker(
-		ctx, markerID, markerMachine, markerMachineAliases,
+		ctx, markerID, markerMachine, markerMachineAliases, result.Errors,
 	); err != nil {
 		return result, err
 	}
@@ -1420,6 +1421,7 @@ func (s *Sync) writePushMarker(
 	ctx context.Context,
 	markerID, previousMarkerMachine string,
 	previousAliases []string,
+	sessionErrors int,
 ) error {
 	tx, err := s.pg.BeginTx(ctx, nil)
 	if err != nil {
@@ -1451,6 +1453,19 @@ func (s *Sync) writePushMarker(
 	); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("writing pg push marker machine aliases: %w", err)
+	}
+	// Only a complete archive pass establishes freshness, even when it
+	// had no changes. Use the hub clock so different hosts are comparable.
+	if sessionErrors == 0 && !s.isFiltered() {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO sync_metadata (key, value)
+			 VALUES ($1, jsonb_build_object('machine', $2::text, 'at', now())::text)
+			 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+			s.pushMarkerMetadataKey(pushMarkerLastPushAtKeyPrefix, markerID), s.machine,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("writing pg last push time: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing pg push marker: %w", err)

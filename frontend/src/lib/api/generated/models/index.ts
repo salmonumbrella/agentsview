@@ -402,6 +402,7 @@ export * from "./kataStatus.ts";
 export * from "./machinesResponse.ts";
 export * from "./machinesResponseMachineAliases.ts";
 export * from "./machinesResponseMachineLabels.ts";
+export * from "./machinesResponseMachineLastPushAt.ts";
 export * from "./modelTotal.ts";
 export * from "./moneyMoney.ts";
 export * from "./opener.ts";

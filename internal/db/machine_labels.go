@@ -26,6 +26,11 @@ func (db *DB) GetMachineAliases(ctx context.Context) (map[string]string, error) 
 	return db.getMachineMetadata(ctx, MachineAliasKeyPrefix)
 }
 
+// GetMachineLastPushAt is empty because the local archive receives no pg pushes.
+func (db *DB) GetMachineLastPushAt(context.Context) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (db *DB) getMachineMetadata(ctx context.Context, prefix string) (map[string]string, error) {
 	rows, err := db.getReader().QueryContext(ctx, `
 		SELECT key, value FROM pg_sync_state

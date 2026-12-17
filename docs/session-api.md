@@ -144,6 +144,18 @@ sessions. Without a selector, the response omits `resolved_machines`. Visibility
 flags never limit resolution. Unknown or ambiguous selectors return HTTP 400
 along with known choices.
 
+As of API version 82, `GET /api/v1/machines` also returns
+`machine_last_push_at`. On a `pg serve` hub, this map gives the latest time
+each machine ID completed an unfiltered session push. The hub records its
+own time in UTC (RFC 3339), even when no sessions changed. If several archives
+or targets share a machine ID, the latest time wins.
+
+Project-filtered pushes and pushes with session errors leave the time
+unchanged. The time doesn't cover later steps such as vector uploads.
+A missing entry means the time is unknown, including for machines
+that only pushed with older clients. SQLite, ClickHouse, and hosted raw sync
+return an empty map. For hosted devices, use `GET /api/v1/raw-sync/status`.
+
 `GET /api/v1/branches` preserves the stable project-qualified metadata
 contract. It returns distinct `(project, branch)` pairs, ordered by project and
 branch, plus an opaque token for exact filtering:
