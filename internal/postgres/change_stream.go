@@ -59,7 +59,10 @@ func (head hubChangePosition) resume(cursor string) (hubChangePosition, bool) {
 // LIMIT 0 checks permissions and takes relation locks without scanning data.
 func hubChangeHead(ctx context.Context, q storeExecutor) (hubChangePosition, error) {
 	head := hubChangePosition{Version: 1, Kind: "hub-sessions", Phase: "log"}
-	_, err := q.ExecContext(ctx, `SELECT 1 FROM usage_session_changes, sessions LIMIT 0`)
+	// Keep this list aligned with the columns used by the replay query below.
+	_, err := q.ExecContext(ctx, `SELECT c.session_id, c.revision, s.id, s.machine, s.agent,
+		s.is_automated, s.relationship_type, s.started_at, s.ended_at, s.created_at,
+		s.message_count, s.deleted_at FROM usage_session_changes c, sessions s LIMIT 0`)
 	if err == nil {
 		var oid sql.NullInt64
 		err = q.QueryRowContext(ctx, `SELECT revision, to_regclass('usage_session_changes')::oid

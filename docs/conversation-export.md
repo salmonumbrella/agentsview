@@ -106,7 +106,8 @@ for `project`, `models`, and `usage`. Trashed and deleted sessions carry only
 
 Keep a separate cursor per hub. A different journal OID resets the stream, but
 independent hubs or divergent backups can share an OID. After a restore or a
-switch to another hub, reconnect without `after` to refresh your copy.
+switch to another hub, clear your copy and reconnect without `after` to replace
+it. An empty hub sends no session records.
 
 Hosted mode, CockroachDB, and other servers without a readable change journal or
 local SQLite archive return HTTP 501 before streaming starts.

@@ -222,6 +222,15 @@ func TestChangeStreamHubUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reader.Close()) })
 	checkUnavailable(reader)
+	for _, grants := range []string{
+		`GRANT SELECT ON sessions, sync_metadata TO ROLE; GRANT SELECT (session_id) ON usage_session_changes TO ROLE`,
+		`GRANT SELECT ON usage_session_changes, sync_metadata TO ROLE; GRANT SELECT (id) ON sessions TO ROLE`,
+	} {
+		reader, err := NewStore(ctx, newUsageJournalRole(t, syncer, grants), syncer.schema, true)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, reader.Close()) })
+		checkUnavailable(reader)
+	}
 	_, err = syncer.pg.ExecContext(ctx, "DROP TABLE usage_session_changes")
 	require.NoError(t, err)
 	checkUnavailable(store)
