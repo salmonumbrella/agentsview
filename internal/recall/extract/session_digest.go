@@ -57,19 +57,14 @@ func (r *digestRetrySet) addDue(ids []string, cutoff time.Time, limit int) []str
 	return append(ids, due...)
 }
 
-// retryableDigestError reports whether err leaves the session without a
-// digest but does not indict the endpoint: a transient failure, or a
-// permanent rejection of this one request such as an HTTP 400. Returning the
-// latter from extraction would abort every remaining session, so it is queued
-// behind the failure backoff instead. Endpoint-wide failures and cancellation
-// are not retryable here and propagate.
-func retryableDigestError(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() != nil || endpointScopedRejection(err) {
-		return false
+// digestRequestError marks a session-specific model request failure for retry.
+type digestRequestError struct{ *transientError }
+
+func digestRequestFailure(err error) error {
+	if endpointScopedRejection(err) {
+		return err
 	}
-	_, transient := errors.AsType[*transientError](err)
-	_, rejected := errors.AsType[*requestStatusError](err)
-	return transient || rejected || errors.Is(err, errClientOnlyResponseLimit)
+	return &digestRequestError{&transientError{err: err}}
 }
 
 // digestWithRetry writes a session digest. A retryable failure is queued for
@@ -77,7 +72,8 @@ func retryableDigestError(ctx context.Context, err error) bool {
 // requests now.
 func (m *Manager) digestWithRetry(ctx context.Context, s *db.Session, rows []db.Message, messages []Message) error {
 	err := m.digestSession(ctx, s, rows, messages)
-	retry := retryableDigestError(ctx, err)
+	_, retry := errors.AsType[*digestRequestError](err)
+	retry = retry && ctx.Err() == nil
 	m.digestRetries.record(s.ID, retry)
 	if retry {
 		return nil
@@ -211,7 +207,7 @@ func (m *Manager) modelDigest(ctx context.Context, messages []Message) (string, 
 			return "", "", 0, ctx.Err()
 		}
 		if !errors.Is(err, ErrContextOverflow) {
-			return "", "", 0, err
+			return "", "", 0, digestRequestFailure(err)
 		}
 	}
 	var out struct {

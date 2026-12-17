@@ -111,6 +111,34 @@ func TestSessionDigestSessionRejectionDoesNotStopExtraction(t *testing.T) {
 	assert.True(t, extractedNext, "other session should still be extracted")
 }
 
+func TestSessionDigestIncompleteResponseContinuesExtraction(t *testing.T) {
+	for _, reason := range []string{"length", "content_filter"} {
+		t.Run(reason, func(t *testing.T) {
+			d := newTestArchive(t)
+			digestSession(t, d, "incomplete", db.Message{Role: "assistant", Content: "Finished."})
+			server, calls := modelServer(t, func(text string, _ int) (int, string) {
+				if strings.Contains(text, "user: Build") {
+					return http.StatusOK, `{"choices":[{"finish_reason":"` + reason + `","message":{"content":"partial"}}]}`
+				}
+				return http.StatusOK, completionBody(t, entriesJSON(t, "release"))
+			})
+			m := newManager(t, d, server.URL, func(c *ManagerConfig) { c.SessionDigests = true })
+			_, err := m.RunPass(t.Context(), PassOptions{})
+			require.NoError(t, err)
+			got, err := d.SessionDigest(t.Context(), "incomplete")
+			require.NoError(t, err)
+			assert.Nil(t, got)
+			assert.Contains(t, m.digestRetries.failed, "incomplete")
+			var extracted bool
+			for _, call := range calls.all() {
+				text := requestText(t, call, "user")
+				extracted = extracted || (!strings.Contains(text, "user: Build") && strings.Contains(text, "Finished."))
+			}
+			assert.True(t, extracted, "entry extraction should continue")
+		})
+	}
+}
+
 func TestSessionDigestTransientContinuesExtraction(t *testing.T) {
 	d := newTestArchive(t)
 	digestSession(t, d, "transient", db.Message{Role: "assistant", Content: "Finished."})
