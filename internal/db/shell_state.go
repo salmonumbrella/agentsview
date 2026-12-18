@@ -58,10 +58,6 @@ func ShellCallStates(calls []ToolCall) []ShellCallState {
 			continue
 		}
 		state.State = ShellOpen
-		if parser.DetachedCommand(call.InputJSON) {
-			states = append(states, state)
-			continue
-		}
 		var terminal []ToolResultEvent
 		var process string
 		ambiguousProcess := false

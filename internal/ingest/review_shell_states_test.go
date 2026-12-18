@@ -14,7 +14,7 @@ import (
 	"go.kenn.io/agentsview/internal/parser"
 )
 
-func TestReviewParserShellStates(t *testing.T) {
+func TestParserShellStates(t *testing.T) {
 	for _, agent := range []parser.AgentType{parser.AgentClaude, parser.AgentPi, parser.AgentOMP, parser.AgentCodex} {
 		for _, command := range []string{`{"command":"true"}`, `{"command":"printf shell"}`, `{"command":"sleep 1 &"}`, `{"command":"nohup sleep 1"}`, `{"command":"setsid sleep 1"}`, `{"command":"sleep 1; disown"}`, `{"command":"true","run_in_background":true}`, `{"command":"true","async":true}`} {
 			for _, fraction := range []string{"123", "000"} {
@@ -84,7 +84,7 @@ func TestReviewParserShellStates(t *testing.T) {
 	}
 }
 
-func TestReviewParsedOverlapPairing(t *testing.T) {
+func TestParsedOverlapPairing(t *testing.T) {
 	for _, agent := range []parser.AgentType{parser.AgentClaude, parser.AgentPi, parser.AgentOMP} {
 		t.Run(string(agent), func(t *testing.T) {
 			root := t.TempDir()

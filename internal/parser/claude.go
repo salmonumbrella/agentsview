@@ -2210,17 +2210,46 @@ func parseDAG(
 				if err != nil {
 					return nil, nil, err
 				}
-				results := make(map[string]ParsedToolResultEvent)
+				groups := map[string]*ResultOccurrenceGroup[*ParsedToolCall]{}
+				for i := range messages {
+					for j := range messages[i].ToolCalls {
+						call := &messages[i].ToolCalls[j]
+						group := groups[call.ToolUseID]
+						if group == nil {
+							group = &ResultOccurrenceGroup[*ParsedToolCall]{}
+							groups[call.ToolUseID] = group
+						}
+						group.Latest = call
+						if !call.StartedAt.IsZero() {
+							group.Timed = append(group.Timed, ResultOccurrence[*ParsedToolCall]{Call: call})
+						}
+					}
+				}
 				for _, message := range messages {
+					for j := range message.ToolCalls {
+						call := &message.ToolCalls[j]
+						group := groups[call.ToolUseID]
+						if group == nil {
+							continue
+						}
+						for k := range group.Timed {
+							if group.Timed[k].Call == call {
+								group.Timed[k].Seen = true
+							}
+						}
+					}
 					for _, result := range message.ToolResults {
-						results[result.ToolUseID] = ParsedToolResultEvent{Terminal: result.Terminal, Timestamp: message.Timestamp}
+						if group := groups[result.ToolUseID]; group != nil {
+							call, resolved := group.Choose(result.Terminal)
+							if call == nil {
+								continue
+							}
+							call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{Terminal: result.Terminal && resolved, Timestamp: message.Timestamp})
+						}
 					}
 				}
 				for _, message := range messages {
 					for _, call := range message.ToolCalls {
-						if event, ok := results[call.ToolUseID]; ok && !DetachedCommand(call.InputJSON) {
-							call.ResultEvents = append(call.ResultEvents, event)
-						}
 						mode := ExecutionMode(call.ToolName, call.Category, call.InputJSON)
 						if mode == "" {
 							continue

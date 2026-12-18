@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/parser"
 )
 
 // PairAndFilterContext attaches result carriers to calls and removes empty
@@ -38,7 +39,7 @@ func PairAndFilterContext(
 func PairToolResultsContext(
 	ctx context.Context, messages []db.Message, blocked map[string]bool,
 ) error {
-	groups := map[string]*toolCallGroup{}
+	groups := map[string]*parser.ResultOccurrenceGroup[*db.ToolCall]{}
 	for i := range messages {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -48,12 +49,12 @@ func PairToolResultsContext(
 			if call.ToolUseID != "" {
 				group := groups[call.ToolUseID]
 				if group == nil {
-					group = &toolCallGroup{}
+					group = &parser.ResultOccurrenceGroup[*db.ToolCall]{}
 					groups[call.ToolUseID] = group
 				}
-				group.latest = call
+				group.Latest = call
 				if call.StartedAt != "" {
-					group.timed = append(group.timed, toolCallOccurrence{call: call})
+					group.Timed = append(group.Timed, parser.ResultOccurrence[*db.ToolCall]{Call: call})
 				}
 			}
 		}
@@ -66,9 +67,9 @@ func PairToolResultsContext(
 				if !ok {
 					continue
 				}
-				for k := range group.timed {
-					if group.timed[k].call == call {
-						group.timed[k].seen = true
+				for k := range group.Timed {
+					if group.Timed[k].Call == call {
+						group.Timed[k].Seen = true
 					}
 				}
 			}
@@ -81,7 +82,10 @@ func PairToolResultsContext(
 			if group == nil {
 				continue
 			}
-			call := chooseResultOccurrence(group, result.Terminal)
+			call, _ := group.Choose(result.Terminal)
+			if call == nil {
+				continue
+			}
 			needDecode := result.Source != "" || !blocked[call.Category]
 			var decoded string
 			if needDecode {
@@ -215,50 +219,4 @@ func SummarizeToolResultEventsContext(
 		summary = strings.Join(parts, "\n\n")
 	}
 	return summary, ctx.Err()
-}
-
-type toolCallOccurrence struct {
-	call           *db.ToolCall
-	seen, answered bool
-}
-
-type toolCallGroup struct {
-	latest *db.ToolCall
-	timed  []toolCallOccurrence
-}
-
-func chooseResultOccurrence(group *toolCallGroup, terminal bool) *db.ToolCall {
-	if len(group.timed) == 0 {
-		return group.latest
-	}
-	var seen, waiting int
-	chosen := -1
-	for k, c := range group.timed {
-		if c.seen {
-			seen++
-			chosen = k
-			if !c.answered {
-				waiting++
-			}
-		}
-	}
-	switch {
-	case seen == 1:
-	case seen == 0 && len(group.timed) == 1:
-		chosen = 0
-	default:
-		if seen == 0 {
-			chosen = len(group.timed) - 1
-		}
-		if waiting == 1 {
-			for k, c := range group.timed {
-				if c.seen && !c.answered {
-					chosen = k
-					break
-				}
-			}
-		}
-	}
-	group.timed[chosen].answered = group.timed[chosen].answered || terminal
-	return group.timed[chosen].call
 }

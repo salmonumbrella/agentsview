@@ -51,7 +51,8 @@ func TestPiExecutionGaps(t *testing.T) {
 	require.Equal(t, "2026-01-01T00:00:02.123Z", sess.ExecutionEvidence[0].End.Format(time.RFC3339Nano))
 	tail, _ := runPiParserTest(t, header+first+"{partial")
 	require.Zero(t, tail.MalformedLines)
-	require.Empty(t, tail.ExecutionEvidence)
+	require.Len(t, tail.ExecutionEvidence, 1)
+	require.True(t, tail.ExecutionEvidence[0].End.IsZero())
 	reversed, _ := runPiParserTest(t, header+last+"{bad}\n"+first)
 	require.True(t, reversed.ExecutionEvidence[0].Start.IsZero())
 	require.True(t, reversed.ExecutionEvidence[0].End.IsZero())
@@ -144,5 +145,40 @@ func TestClaudeContinuationExecutionEvidence(t *testing.T) {
 		require.Equal(t, 1, joined.Session.MalformedLines)
 		require.Len(t, joined.Session.ExecutionEvidence, 1)
 		require.Equal(t, "gap", joined.Session.ExecutionEvidence[0].Kind)
+	}
+}
+
+func TestPiFamilyPartialTailCompletedAppend(t *testing.T) {
+	for _, agent := range []AgentType{AgentPi, AgentOMP} {
+		t.Run(string(agent), func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "session.jsonl")
+			prefix := `{"type":"session","id":"tail","cwd":"/workspace"}` + "\n" + `{"type":"message","id":"first","timestamp":"2026-01-01T00:00:00.123Z","message":{"role":"user","content":[{"type":"text","text":"first"}]}}` + "\n"
+			last := `{"type":"message","id":"last","parentId":"first","timestamp":"2026-01-01T00:00:02.123Z","message":{"role":"user","content":[{"type":"text","text":"last"}]}}` + "\n"
+			split := len(last) / 2
+			require.NoError(t, os.WriteFile(path, []byte(prefix+last[:split]), 0o600))
+			provider, ok := NewProvider(agent, ProviderConfig{Roots: []string{root}, Machine: "local"})
+			require.True(t, ok)
+			parse := func() *ParsedSession {
+				outcome, err := provider.Parse(t.Context(), ParseRequest{Source: SourceRef{Provider: agent, Key: path, DisplayPath: path, FingerprintKey: path, Opaque: JSONLSource{Root: root, Path: path}}, Machine: "local"})
+				require.NoError(t, err)
+				require.Len(t, outcome.Results, 1)
+				return &outcome.Results[0].Result.Session
+			}
+			partial := parse()
+			require.Len(t, partial.ExecutionEvidence, 1)
+			require.Equal(t, "gap", partial.ExecutionEvidence[0].Kind)
+			require.False(t, partial.ExecutionEvidence[0].Start.IsZero())
+			require.True(t, partial.ExecutionEvidence[0].End.IsZero())
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+			require.NoError(t, err)
+			_, err = f.WriteString(last[split:])
+			closeErr := f.Close()
+			require.NoError(t, err)
+			require.NoError(t, closeErr)
+			completed := parse()
+			require.Empty(t, completed.ExecutionEvidence)
+			require.Equal(t, 2, completed.MessageCount)
+		})
 	}
 }

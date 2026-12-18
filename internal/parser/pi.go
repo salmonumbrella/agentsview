@@ -140,9 +140,9 @@ func parsePiLikeSessionContext(
 		if !gjson.Valid(line) {
 			if lr.terminated {
 				malformed++
-				pending = append(pending, len(evidence))
-				evidence = append(evidence, ExecutionEvidence{Kind: "gap", Start: previous, Reason: "malformed_record"})
 			}
+			pending = append(pending, len(evidence))
+			evidence = append(evidence, ExecutionEvidence{Kind: "gap", Start: previous, Reason: "malformed_record"})
 			continue
 		}
 		if stamp := piTimestamp(line); !stamp.IsZero() {

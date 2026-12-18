@@ -49,8 +49,6 @@ func TestShellCallStates(t *testing.T) {
 		poll.InputJSON = script
 		require.Equal(t, ShellOpen, ShellCallStates([]ToolCall{running, poll})[0].State)
 	}
-	other.InputJSON = `{"cmd":"nohup sleep 1"}`
-	require.Equal(t, ShellOpen, ShellCallStates([]ToolCall{other})[0].State)
 	ownEnd := running
 	ownEnd.ResultEvents = []ToolResultEvent{{ProcessID: "7"}, {ProcessID: "8"}, {Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}
 	require.Equal(t, ShellBounded, ShellCallStates([]ToolCall{ownEnd})[0].State)
@@ -150,13 +148,13 @@ func TestExecutionEvidenceExportQueue(t *testing.T) {
 	require.Equal(t, second, generation())
 }
 
-func TestReviewExecutionTrust(t *testing.T) {
+func TestExecutionTrust(t *testing.T) {
 	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion()+1, ""))
 	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), "{bad"))
 	require.True(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
 }
 
-func TestReviewEmptyCallID(t *testing.T) {
+func TestEmptyCallID(t *testing.T) {
 	states := ShellCallStates([]ToolCall{{ToolName: "Bash", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z"}})
 	require.Len(t, states, 1)
 	require.Equal(t, ShellUnusable, states[0].State)
@@ -183,4 +181,17 @@ func TestExecutionEvidenceIncrementalAppend(t *testing.T) {
 	loaded, err = d.GetSessionFull(ctx, "incremental-evidence")
 	require.NoError(t, err)
 	require.Equal(t, []parser.ExecutionEvidence{first, second}, ExecutionEvidence(*loaded))
+}
+
+func TestShellCallStatesTrustsStoredDetachedTerminalFlag(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		call := ToolCall{ToolUseID: "detached", ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"nohup sleep 1"}`, StartedAt: "2026-01-01T00:00:00.123Z", ResultEvents: []ToolResultEvent{{Terminal: terminal, Timestamp: "2026-01-01T00:00:01.123Z"}}}
+		states := ShellCallStates([]ToolCall{call})
+		require.Len(t, states, 1)
+		want := ShellOpen
+		if terminal {
+			want = ShellBounded
+		}
+		require.Equal(t, want, states[0].State)
+	}
 }
