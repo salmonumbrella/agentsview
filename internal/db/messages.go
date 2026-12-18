@@ -184,8 +184,7 @@ func (db *DB) HasMissingToolResultMetadata(
 ) (bool, error) {
 	for _, position := range positions {
 		var missing bool
-		if err := db.getReader().QueryRowContext(
-			ctx, toolResultMetadataMissingSQL,
+		if err := db.getReader().QueryRowContext(ctx, toolResultMetadataMissingSQL,
 			sessionID, position.MessageOrdinal, position.CallIndex,
 		).Scan(&missing); err != nil {
 			return false, fmt.Errorf("checking tool result metadata for %s/%s: %w",
@@ -231,8 +230,7 @@ func formatToolCallPosition(position ToolCallPosition) string {
 func summarizeToolCallFromStateTx(ctx context.Context,
 	tx *sql.Tx, sessionID string, position ToolCallPosition,
 ) (string, error) {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT s.agent_id, e.content
 		 FROM tool_call_occurrence_agent_state s
 		 JOIN tool_result_events e
@@ -321,8 +319,7 @@ func summarizeToolCallFromStateTx(ctx context.Context,
 func summarizeToolCallLengthFromStateTx(ctx context.Context,
 	tx *sql.Tx, sessionID string, position ToolCallPosition,
 ) (int, error) {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT s.agent_id, e.content_length
 		 FROM tool_call_occurrence_agent_state s
 		 JOIN tool_result_events e
@@ -424,8 +421,7 @@ func backfillToolCallAgentStateTx(ctx context.Context,
 ) error {
 	messageOrdinal := position.MessageOrdinal
 	callIndex := position.CallIndex
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT COALESCE(agent_id, ''), event_index, content, COALESCE(summary_participates, 0), raw_content_digest IS NOT NULL
 		 FROM tool_result_events
 		 WHERE session_id = ? AND tool_call_message_ordinal = ?
@@ -491,15 +487,13 @@ func backfillToolCallAgentStateTx(ctx context.Context,
 	}
 	args := make([]any, 0, len(latest)*7)
 	for key, entry := range latest {
-		args = append(
-			args,
+		args = append(args,
 			sessionID, position.MessageOrdinal, position.CallIndex, key,
 			entry.firstIndex, entry.latestIndex, entry.evidenceIndex,
 		)
 	}
 	for chunk := range slices.Chunk(args, toolCallAgentStateRowsPerStmt*7) {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO tool_call_occurrence_agent_state
 				(session_id, message_ordinal, call_index, agent_id,
 				 first_event_index, latest_event_index, latest_evidence_event_index)
@@ -950,8 +944,7 @@ func (db *DB) ListMessageSourceUUIDs(
 func (db *DB) GetResumeModelCounts(
 	ctx context.Context, sessionID string,
 ) ([]ModelCount, error) {
-	rows, err := db.getReader().QueryContext(
-		ctx, `
+	rows, err := db.getReader().QueryContext(ctx, `
 		SELECT model, COUNT(*)
 		FROM messages
 		WHERE session_id = ?
@@ -1080,8 +1073,7 @@ func (db *DB) scanEmbeddableUnits(
 	}
 
 	rows, err := db.getReader().QueryContext(
-		ctx, embeddableUnitsQuery(since, sessionID, includeAutomated, agents), args...,
-	)
+		ctx, embeddableUnitsQuery(since, sessionID, includeAutomated, agents), args...)
 	if err != nil {
 		return "", fmt.Errorf("scanning embeddable units: %w", err)
 	}
@@ -1479,8 +1471,7 @@ func insertToolCallsChunkTx(
 		if err != nil {
 			return err
 		}
-		args = append(
-			args,
+		args = append(args,
 			tc.MessageID, tc.SessionID,
 			tc.ToolName, tc.Category,
 			nilIfEmpty(tc.ToolUseID),
@@ -1554,8 +1545,7 @@ func insertToolResultEventsChunkTx(
 ) error {
 	args := make([]any, 0, len(rows)*16)
 	for _, r := range rows {
-		args = append(
-			args,
+		args = append(args,
 			r.SessionID, r.MessageOrdinal, r.CallIndex,
 			nilIfEmpty(r.Event.ToolUseID),
 			nilIfEmpty(r.Event.AgentID),
@@ -1604,8 +1594,7 @@ func upsertToolCallAgentStateRows(
 			if strings.TrimSpace(r.Event.Content) != "" {
 				evidenceIndex = new(r.Event.EventIndex)
 			}
-			args = append(
-				args,
+			args = append(args,
 				r.SessionID,
 				r.MessageOrdinal,
 				r.CallIndex,
@@ -1822,8 +1811,7 @@ func insertProjectedMessagesTx(ctx context.Context, tx *sql.Tx, msgs []Message, 
 // of freezing pre-write derived data as current. Only the signal
 // update itself restores the version.
 func invalidateSessionSignalsTx(ctx context.Context, tx *sql.Tx, sessionID string) error {
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		"UPDATE sessions SET quality_signal_version = 0 WHERE id = ?",
 		sessionID,
 	); err != nil {
@@ -1866,8 +1854,7 @@ func applyMessageTokenUsageUpdateTx(ctx context.Context,
 	var role, tokenUsage string
 	var contextTokens, outputTokens int
 	var hasContextTokens, hasOutputTokens bool
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT role, token_usage, context_tokens, output_tokens,
 		        has_context_tokens, has_output_tokens
 		 FROM messages
@@ -1911,8 +1898,7 @@ func applyMessageTokenUsageUpdateTx(ctx context.Context,
 	}
 
 	usageOutputTokens, usageWebSearchRequests := storedMessageUsageCounters(incomingUsage)
-	result, err := tx.ExecContext(
-		ctx,
+	result, err := tx.ExecContext(ctx,
 		`UPDATE messages
 		 SET token_usage = ?, context_tokens = ?, output_tokens = ?,
 		     has_context_tokens = ?, has_output_tokens = ?,
@@ -1953,8 +1939,7 @@ func applyMessageTokenUsageUpdateTx(ctx context.Context,
 func (db *DB) WriteSessionIncremental(ctx context.Context,
 	sessionID string, msgs []Message, update IncrementalSessionUpdate,
 ) (bool, error) {
-	return db.writeSessionIncremental(
-		ctx,
+	return db.writeSessionIncremental(ctx,
 		sessionID, msgs, update, db.ToolResultImages(),
 	)
 }
@@ -2035,11 +2020,33 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 			return false, err
 		}
 	}
+	if len(update.ExecutionEvidence) > 0 {
+		var raw string
+		if err := tx.QueryRowContext(ctx, "SELECT execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&raw); err != nil {
+			return false, err
+		}
+		var evidence []parser.ExecutionEvidence
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
+				return false, fmt.Errorf("decode stored execution evidence: %w", err)
+			}
+		}
+		for _, item := range update.ExecutionEvidence {
+			if !slices.ContainsFunc(evidence, func(existing parser.ExecutionEvidence) bool {
+				return existing.Kind == item.Kind && existing.Mode == item.Mode && existing.Model == item.Model && existing.Reason == item.Reason && existing.Start.Equal(item.Start) && existing.End.Equal(item.End)
+			}) {
+				evidence = append(evidence, item)
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET execution_evidence=? WHERE id=?", EncodeExecutionEvidence(evidence), sessionID); err != nil {
+			return false, err
+		}
+	}
 	transcriptChanged := len(msgs) > 0 || replaced != nil && replaced.count > 0
 	var updatedMessageUsageOrdinals map[int]struct{}
 	for _, usageUpdate := range update.MessageTokenUsageUpdates {
-		changed, err := applyMessageTokenUsageUpdateTx(
-			ctx,
+		changed, err := applyMessageTokenUsageUpdateTx(ctx,
 			tx, sessionID, usageUpdate,
 		)
 		if err != nil {
@@ -2054,8 +2061,7 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 		transcriptChanged = transcriptChanged || changed
 	}
 	for _, link := range update.SubagentLinks {
-		changed, err := applyToolCallSubagentLinkTx(
-			ctx,
+		changed, err := applyToolCallSubagentLinkTx(ctx,
 			tx, sessionID, link, update.BlockedResultCategories, policy, db.AssetsDir(),
 		)
 		if err != nil {
@@ -2065,8 +2071,7 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 	}
 	var insertedResultEvents map[ToolCallPosition][]ToolResultEvent
 	for _, resultUpdate := range update.ToolCallResultUpdates {
-		changed, inserted, err := applyToolCallResultUpdateTx(
-			ctx,
+		changed, inserted, err := applyToolCallResultUpdateTx(ctx,
 			tx, sessionID, resultUpdate,
 			update.BlockedResultCategories, policy, db.AssetsDir(),
 		)
@@ -2179,8 +2184,7 @@ func messageSessionIDs(msgs []Message) []string {
 // or -1 if the session has no messages.
 func (db *DB) MaxOrdinal(ctx context.Context, sessionID string) int {
 	var n sql.NullInt64
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		"SELECT MAX(ordinal) FROM messages"+
 			" WHERE session_id = ?",
 		sessionID,
@@ -2199,8 +2203,7 @@ func (db *DB) MaxOrdinal(ctx context.Context, sessionID string) int {
 // shares the message.id of the previously-stored last assistant).
 func (db *DB) LastClaudeMessageID(ctx context.Context, sessionID string) string {
 	var s sql.NullString
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		`SELECT claude_message_id FROM messages
 		 WHERE session_id = ?
 		   AND role = 'assistant'
@@ -2223,8 +2226,7 @@ func (db *DB) LastClaudeAssistantOrdinal(
 	ctx context.Context, sessionID string,
 ) (int, bool) {
 	var ordinal sql.NullInt64
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		`SELECT ordinal FROM messages
 		 WHERE session_id = ?
 		   AND role = 'assistant'
@@ -2645,8 +2647,7 @@ func (db *DB) ReplaceSessionContent(ctx context.Context,
 	sessionID string, msgs []Message,
 	signals SessionSignalUpdate, findings []SecretFinding,
 ) error {
-	return db.replaceSessionContent(
-		ctx,
+	return db.replaceSessionContent(ctx,
 		sessionID, msgs, signals, findings, nil, nil, db.ToolResultImages(),
 	)
 }
@@ -2660,8 +2661,7 @@ func (db *DB) ReplaceSessionContentWithCheckpoint(ctx context.Context,
 	signals SessionSignalUpdate, findings []SecretFinding,
 	cp *ParserCheckpoint, blobs *ParserCheckpointBlobs,
 ) error {
-	return db.replaceSessionContent(
-		ctx,
+	return db.replaceSessionContent(ctx,
 		sessionID, msgs, signals, findings, cp, blobs, db.ToolResultImages(),
 	)
 }
@@ -2674,8 +2674,7 @@ func (db *DB) ReplaceSessionContentWithCheckpointAndToolResultImages(ctx context
 	cp *ParserCheckpoint, blobs *ParserCheckpointBlobs,
 	policy config.ToolResultImages,
 ) error {
-	return db.replaceSessionContent(
-		ctx,
+	return db.replaceSessionContent(ctx,
 		sessionID, msgs, signals, findings, cp, blobs, policy,
 	)
 }
@@ -2687,8 +2686,7 @@ func (db *DB) ReplaceSessionContentWithToolResultImages(ctx context.Context,
 	signals SessionSignalUpdate, findings []SecretFinding,
 	policy config.ToolResultImages,
 ) error {
-	return db.replaceSessionContent(
-		ctx,
+	return db.replaceSessionContent(ctx,
 		sessionID, msgs, signals, findings, nil, nil, policy,
 	)
 }
@@ -2897,8 +2895,7 @@ func sessionAutomationStateTx(
 		sessionKind      string
 		entrypoint       string
 	)
-	err = tx.QueryRow(
-		`
+	err = tx.QueryRow(`
 		SELECT
 			s.session_kind,
 			s.entrypoint,
@@ -2949,8 +2946,7 @@ func setSessionAutomationTx(
 	tx transactionQueries, sessionID string, isAutomated bool,
 ) error {
 	clearable := clearableHeadlessWorkerSQL("? = 1")
-	if _, err := tx.Exec(
-		`
+	if _, err := tx.Exec(`
 		UPDATE sessions
 		   SET is_automated = ?,
 		       relationship_type = CASE
@@ -3138,8 +3134,7 @@ func savePinsFromSchemaTx(tx transactionQueries, schema, sessionID string, fromO
 	// message_id no longer resolves cleanly. The counts capture whether
 	// source_uuid, or source_uuid plus role and content, uniquely identify
 	// the old message before it is deleted.
-	pinRows, err := tx.Query(
-		fmt.Sprintf(`
+	pinRows, err := tx.Query(fmt.Sprintf(`
 		SELECT p.ordinal, COALESCE(m.source_uuid, ''),
 			COALESCE(m.role, ''), COALESCE(m.content, ''),
 			CASE WHEN m.id IS NULL THEN 0 ELSE 1 END,
@@ -3266,8 +3261,7 @@ func restorePinBySourceUUIDTx(
 	tx transactionQueries, sessionID string, sp savedPin,
 ) error {
 	if sp.sourceUUIDCount == 1 {
-		res, err := tx.Exec(
-			`
+		res, err := tx.Exec(`
 			INSERT OR IGNORE INTO pinned_messages
 				(session_id, message_id, ordinal, note, created_at)
 			SELECT ?, m.id, m.ordinal, ?, ?
@@ -3307,8 +3301,7 @@ func restorePinBySourceUUIDTx(
 	// different count means duplicates were inserted or removed and
 	// the rank no longer identifies an occurrence, so the pin is
 	// dropped instead.
-	if _, err := tx.Exec(
-		`
+	if _, err := tx.Exec(`
 		INSERT OR IGNORE INTO pinned_messages
 			(session_id, message_id, ordinal, note, created_at)
 		SELECT ?, m.id, m.ordinal, ?, ?
@@ -3358,8 +3351,7 @@ func restoreLegacyPinByRankTx(
 	tx transactionQueries, sessionID string, sp savedPin,
 ) error {
 	if _, images := parser.SplitUserImageLines(sp.content); sp.promptIdentityCount > 0 && images == "" {
-		_, err := tx.Exec(
-			`
+		_, err := tx.Exec(`
 			WITH prompts AS (
 				SELECT id, ordinal, content, agentsview_prompt_pin_text(content) AS text
 				FROM messages WHERE session_id = ? AND role = 'user' AND is_system = 0
@@ -3379,8 +3371,7 @@ func restoreLegacyPinByRankTx(
 		}
 		return nil
 	}
-	_, err := tx.Exec(
-		`
+	_, err := tx.Exec(`
 		INSERT OR IGNORE INTO pinned_messages
 			(session_id, message_id, ordinal, note, created_at)
 		SELECT ?, m.id, m.ordinal, ?, ?
@@ -3752,8 +3743,7 @@ func QueryMessagesWithRevision(
 // MessageCount returns the number of messages for a session.
 func (db *DB) MessageCount(ctx context.Context, sessionID string) (int, error) {
 	var count int
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		"SELECT COUNT(*) FROM messages WHERE session_id = ?",
 		sessionID,
 	).Scan(&count)
@@ -3764,8 +3754,7 @@ func (db *DB) MessageCount(ctx context.Context, sessionID string) (int, error) {
 // messages for a session, computed as the sum, max, and min of
 // content_length values.
 func (db *DB) MessageContentFingerprint(ctx context.Context, sessionID string) (sum, maximum, minimum int64, err error) {
-	err = db.getReader().QueryRow(
-		ctx,
+	err = db.getReader().QueryRow(ctx,
 		"SELECT COALESCE(SUM(content_length), 0), COALESCE(MAX(content_length), 0), COALESCE(MIN(content_length), 0) FROM messages WHERE session_id = ?",
 		sessionID,
 	).Scan(&sum, &maximum, &minimum)
@@ -3790,8 +3779,7 @@ func SanitizeUTF8(s string) string {
 // unchanged sessions. Includes the source-tracking columns so
 // metadata-only changes invalidate the fast path.
 func (db *DB) MessageTokenFingerprint(ctx context.Context, sessionID string) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT ordinal, model, reasoning_effort, model_source, provider_id, token_usage, context_tokens,
 			output_tokens, has_context_tokens, has_output_tokens,
 			claude_message_id, claude_request_id,
@@ -3831,8 +3819,7 @@ func (db *DB) MessageTokenFingerprint(ctx context.Context, sessionID string) (st
 // (sum/max/min of content_length), which cannot see equal-length body
 // rewrites or per-message length changes whose aggregates collide.
 func (db *DB) MessageContentHashFingerprint(ctx context.Context, sessionID string) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT ordinal, content, content_length
 		 FROM messages
 		 WHERE session_id = ?
@@ -3871,8 +3858,7 @@ func (db *DB) MessageContentHashFingerprint(ctx context.Context, sessionID strin
 // (selectMessageCols coalesces the same way); without it a single
 // imported NULL row would error here and abort the whole parse-diff run.
 func (db *DB) MessageRoleTimeFingerprint(ctx context.Context, sessionID string) (string, error) {
-	return db.MessageRoleTimeFingerprintWithTimestampNormalizer(
-		ctx,
+	return db.MessageRoleTimeFingerprintWithTimestampNormalizer(ctx,
 		sessionID, nil,
 	)
 }
@@ -3886,8 +3872,7 @@ func (db *DB) MessageRoleTimeFingerprintWithTimestampNormalizer(ctx context.Cont
 	sessionID string,
 	normalizeTimestamp func(string) string,
 ) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT ordinal, role, COALESCE(timestamp, '')
 		 FROM messages
 		 WHERE session_id = ?
@@ -3922,8 +3907,7 @@ func (db *DB) MessageRoleTimeFingerprintWithTimestampNormalizer(ctx context.Cont
 // PG push uses it with a PostgreSQL-side twin to avoid skipping
 // metadata-only rewrites.
 func (db *DB) MessageFlagsFingerprint(ctx context.Context, sessionID string) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT ordinal, is_system, has_thinking, has_tool_use,
 			thinking_text
 		 FROM messages
@@ -3965,8 +3949,7 @@ func (db *DB) MessageFlagsFingerprint(ctx context.Context, sessionID string) (st
 // message fingerprints still triggers the tier-2 comparison. Not used by
 // the PG push fast-path.
 func (db *DB) ToolCallParseDiffFingerprint(ctx context.Context, sessionID string) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT m.ordinal, tc.tool_name, tc.category, tc.tool_use_id,
 			tc.input_json, tc.skill_name, tc.subagent_session_id,
 			tc.result_content_length, COALESCE(tc.file_path, ''), COALESCE(tc.started_at, ''),
@@ -4031,8 +4014,7 @@ func (db *DB) ToolCallParseDiffFingerprint(ctx context.Context, sessionID string
 // ToolCallCount returns the number of tool_calls rows for a session.
 func (db *DB) ToolCallCount(ctx context.Context, sessionID string) (int, error) {
 	var n int
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		"SELECT COUNT(*) FROM tool_calls WHERE session_id = ?",
 		sessionID,
 	).Scan(&n)
@@ -4050,8 +4032,7 @@ func (db *DB) SetToolCallSubagentSession(ctx context.Context,
 		return fmt.Errorf("beginning subagent linkage tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	changed, err := applyToolCallSubagentLinkTx(
-		ctx,
+	changed, err := applyToolCallSubagentLinkTx(ctx,
 		tx, sessionID, ToolCallSubagentLink{
 			ToolUseID:         toolUseID,
 			SubagentSessionID: subagentSessionID,
@@ -4087,8 +4068,7 @@ func soleToolResultEventTx(ctx context.Context,
 ) ([]ToolResultEvent, error) {
 	var count int
 	var content sql.NullString
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM (
 			SELECT 1 FROM tool_result_events
 			WHERE session_id = ? AND tool_call_message_ordinal = ?
@@ -4106,8 +4086,7 @@ func soleToolResultEventTx(ctx context.Context,
 	if count != 1 {
 		return nil, nil
 	}
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT content FROM tool_result_events
 		 WHERE session_id = ? AND tool_call_message_ordinal = ?
 		   AND call_index = ? AND content <> ''`,
@@ -4133,8 +4112,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 ) (bool, error) {
 	var toolName, category, currentSubagent, currentResultContent string
 	var currentResultContentLen, messageOrdinal, callIndex int
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT tc.tool_name, tc.category,
 		        COALESCE(tc.subagent_session_id, ''),
 		        COALESCE(tc.result_content_length, 0),
@@ -4167,8 +4145,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		if currentSubagent == storedSubagent {
 			return false, nil
 		}
-		_, err := tx.ExecContext(
-			ctx,
+		_, err := tx.ExecContext(ctx,
 			`UPDATE tool_calls SET subagent_session_id = ?
 			 WHERE session_id = ? AND tool_use_id = ?`,
 			nilIfEmpty(currentSubagent), sessionID, link.ToolUseID,
@@ -4190,8 +4167,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		if err != nil || currentSubagent == storedSubagent {
 			return changed, err
 		}
-		_, err = tx.ExecContext(
-			ctx,
+		_, err = tx.ExecContext(ctx,
 			`UPDATE tool_calls SET subagent_session_id = ?
 			 WHERE session_id = ? AND tool_use_id = ?`,
 			nilIfEmpty(currentSubagent), sessionID, link.ToolUseID,
@@ -4212,8 +4188,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		// A linked result carries no events of its own, but the call it
 		// targets may already have one stored. Re-storing a summary the
 		// event repeats would undo the dedup on every incremental pass.
-		sole, err := soleToolResultEventTx(
-			ctx,
+		sole, err := soleToolResultEventTx(ctx,
 			tx, sessionID, messageOrdinal, callIndex, imagePolicy,
 		)
 		if err != nil {
@@ -4226,8 +4201,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		currentResultContent == resultContent {
 		return false, nil
 	}
-	_, err := tx.ExecContext(
-		ctx,
+	_, err := tx.ExecContext(ctx,
 		`UPDATE tool_calls
 		 SET subagent_session_id = ?, result_content_length = ?,
 		     result_content = ?
@@ -4250,8 +4224,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 	position := update.Position
 	var toolCallID int64
 	var category string
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT tc.id, tc.category
 		 FROM tool_calls tc
 		 JOIN messages m ON m.id = tc.message_id
@@ -4271,8 +4244,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 	}
 
 	var missing bool
-	if err := tx.QueryRowContext(
-		ctx, toolResultMetadataMissingSQL,
+	if err := tx.QueryRowContext(ctx, toolResultMetadataMissingSQL,
 		sessionID, position.MessageOrdinal, position.CallIndex,
 	).Scan(&missing); err != nil {
 		return false, nil, fmt.Errorf("checking tool result metadata: %w", err)
@@ -4288,8 +4260,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 		return false, nil, err
 	}
 	var nextEventIndex int
-	if err := tx.QueryRowContext(
-		ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(event_index), -1) + 1
 		 FROM tool_result_events
 		 WHERE session_id = ? AND tool_call_message_ordinal = ?
@@ -4344,8 +4315,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 		}
 		// Provider identity is captured before bytes are sanitized or blanked.
 		var exists int
-		err := tx.QueryRowContext(
-			ctx,
+		err := tx.QueryRowContext(ctx,
 			`SELECT 1 FROM tool_result_events
 			 WHERE session_id = ? AND tool_call_message_ordinal = ?
 			   AND call_index = ? AND agent_id IS ? AND status = ?
@@ -4355,8 +4325,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 		).Scan(&exists)
 		if err == nil {
 			if stored.SubagentSessionID != "" {
-				result, err := tx.ExecContext(
-					ctx,
+				result, err := tx.ExecContext(ctx,
 					`UPDATE tool_result_events SET subagent_session_id = ?
 					 WHERE session_id = ? AND tool_call_message_ordinal = ?
 					   AND call_index = ? AND agent_id IS ? AND status = ?
@@ -4405,15 +4374,13 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 		return false, nil, err
 	}
 
-	summary, err := summarizeToolCallFromStateTx(
-		ctx,
+	summary, err := summarizeToolCallFromStateTx(ctx,
 		tx, sessionID, position,
 	)
 	if err != nil {
 		return false, nil, err
 	}
-	resultLength, err := summarizeToolCallLengthFromStateTx(
-		ctx,
+	resultLength, err := summarizeToolCallLengthFromStateTx(ctx,
 		tx, sessionID, position,
 	)
 	if err != nil {
@@ -4432,8 +4399,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 			}
 		}
 
-		sole, err := soleToolResultEventTx(
-			ctx,
+		sole, err := soleToolResultEventTx(ctx,
 			tx, sessionID, position.MessageOrdinal, position.CallIndex,
 			imagePolicy,
 		)
@@ -4442,8 +4408,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 		}
 		storedSummary = DedupToolCallResultSummary(summary, sole)
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE tool_calls
 		 SET result_content_length = ?, result_content = ?
 		 WHERE id = ?`,
@@ -4464,8 +4429,7 @@ func applyToolCallResultUpdateTx(ctx context.Context,
 // remain equal — produces a different string. Used by the PG push fast-path.
 func (db *DB) SystemMessageFingerprint(ctx context.Context, sessionID string) (string, error) {
 	var v sql.NullString
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		`SELECT GROUP_CONCAT(ordinal, ',')
 		 FROM (
 		   SELECT ordinal FROM messages
@@ -4485,8 +4449,7 @@ func (db *DB) SystemMessageFingerprint(ctx context.Context, sessionID string) (s
 // change detector.
 func (db *DB) ToolCallContentFingerprint(ctx context.Context, sessionID string) (int64, error) {
 	var sum int64
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		"SELECT COALESCE(SUM(result_content_length), 0) FROM tool_calls WHERE session_id = ?",
 		sessionID,
 	).Scan(&sum)
@@ -4502,8 +4465,7 @@ func (db *DB) ToolCallFingerprint(ctx context.Context, sessionID string) (string
 }
 
 func toolCallFingerprintWithQuerier(ctx context.Context, q messageRowsQuerier, sessionID string) (string, error) {
-	rows, err := q.QueryContext(
-		ctx,
+	rows, err := q.QueryContext(ctx,
 		`SELECT m.ordinal, tc.call_index, tc.tool_name, tc.category,
 			COALESCE(tc.tool_use_id, ''), COALESCE(tc.input_json, ''),
 			COALESCE(tc.skill_name, ''),
@@ -4554,8 +4516,7 @@ func (db *DB) ToolResultEventFingerprintWithTimestampNormalizer(ctx context.Cont
 	sessionID string,
 	normalizeTimestamp func(string) string,
 ) (string, error) {
-	rows, err := db.getReader().Query(
-		ctx,
+	rows, err := db.getReader().Query(ctx,
 		`SELECT tool_call_message_ordinal, call_index, event_index,
 			COALESCE(tool_use_id, ''), COALESCE(agent_id, ''),
 			COALESCE(subagent_session_id, ''), source, status,

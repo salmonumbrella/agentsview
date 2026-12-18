@@ -19,6 +19,7 @@ import (
 // incremental JSONL parse, used to partially update the
 // session row without overwriting unrelated columns.
 type incrementalUpdate struct {
+	executionEvidence   []parser.ExecutionEvidence
 	agent               parser.AgentType
 	sessionID           string
 	project             string
@@ -196,6 +197,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 	}
 	var prefixReserved, prefixNeeded bool
 	var sidecarSizes map[string]int64
+	var evidence []parser.ExecutionEvidence
 	parseFn := func(
 		_ string, inc *db.IncrementalInfo,
 	) ([]parser.ParsedMessage, []parser.ClaudeSubagentLink, []parser.ParsedToolCallUpdate, []parser.ParsedMessageTokenUsageUpdate, time.Time, int64, *string, []byte, error) {
@@ -241,6 +243,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 			return nil, nil, nil, nil, time.Time{}, 0, nil, nil, perr
 		}
 
+		evidence = outcome.ExecutionEvidence
 		switch status {
 		case parser.IncrementalNeedsFullParse:
 			if outcome.ForceReplace {
@@ -279,10 +282,14 @@ func (e *Engine) tryProviderIncrementalAppend(
 		currentHash = fingerprint.Hash
 	}
 	run := func() (processResult, bool) {
-		return e.tryIncrementalJSONL(
+		result, ok := e.tryIncrementalJSONL(
 			ctx, file, info, fingerprint.Size, file.Agent, parseFn,
-			checkpoint, fullHash, hashState, currentHash, metaTitleChanged, prefixReserved, &sidecarSizes,
+			checkpoint, fullHash, hashState, currentHash, metaTitleChanged, prefixReserved, &sidecarSizes, &evidence,
 		)
+		if result.incremental != nil {
+			result.incremental.executionEvidence = evidence
+		}
+		return result, ok
 	}
 	// A cursor-cache miss is reported before any prefix read, so the small
 	// tail lease is released and the retry reserves for the rescan.
@@ -442,6 +449,7 @@ func (e *Engine) tryIncrementalJSONL(
 	metaTitleChanged bool,
 	rebuildsPrefix bool,
 	sidecarSizes *map[string]int64,
+	evidence *[]parser.ExecutionEvidence,
 ) (processResult, bool) {
 	if e.forceParse || e.forceFullParse || file.ForceFullParse {
 		// Parse-diff and explicit full imports never produce append deltas.
@@ -864,9 +872,10 @@ func (e *Engine) tryIncrementalJSONL(
 		// so they aren't re-read on every sync. Carry
 		// endedAt forward so session bounds stay current
 		// with non-message timestamps (e.g. progress).
-		if consumed > 0 {
+		if consumed > 0 || evidence != nil && len(*evidence) > 0 {
 			return processResult{
 				sourceBytes: sourceBytes,
+				noCacheSkip: consumed == 0,
 				incremental: &incrementalUpdate{
 					agent:                agent,
 					sessionID:            inc.ID,

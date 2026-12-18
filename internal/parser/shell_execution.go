@@ -1,11 +1,8 @@
 package parser
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,7 +16,7 @@ var (
 	shellRunningRE  = regexp.MustCompile(`(?m)^Process running with session ID ([0-9]+)\r?$`)
 	shellCellRE     = regexp.MustCompile(`(?m)^Script running with cell ID (\S+)\r?$`)
 	shellPollRE     = regexp.MustCompile(`\btools\.write_stdin\s*\(\s*\{[^{}]*["']?session_id["']?\s*:\s*([0-9]+)`)
-	shellTerminalRE = regexp.MustCompile(`(?m)^(Process exited with code -?[0-9]+|Script completed)(\r?$|\n)`)
+	shellTerminalRE = regexp.MustCompile(`(?m)^(Process exited with code -?[0-9]+|Exit code: -?[0-9]+|Script completed)(\r?$|\n)`)
 )
 
 const (
@@ -56,25 +53,21 @@ func ResultProcessID(content, structuralID string) string {
 	return ""
 }
 
-// ResultTerminal recognizes explicit Codex completion evidence.
+// ResultTerminal treats a result as complete unless its protocol says it is running.
 func ResultTerminal(content string) bool {
-	outputs, running := ShellOutputs(content)
-	if len(running) != 0 {
-		return false
-	}
-	terminal := false
+	outputs, _ := ShellOutputs(content)
 	for _, output := range outputs {
-		if shellRunningRE.MatchString(output.Text) || shellCellRE.MatchString(output.Text) {
+		if !output.terminal && output.running {
 			return false
 		}
-		terminal = terminal || shellTerminalRE.MatchString(output.Text)
 	}
-	return terminal
+	return true
 }
 
 // ShellOutput keeps an explicitly identified result separate from other results.
 type ShellOutput struct {
-	Text, Process string
+	Text, Process     string
+	terminal, running bool
 }
 
 // ShellOutputs decodes shell results and all their running process or cell IDs.
@@ -83,6 +76,10 @@ func ShellOutputs(result string) ([]ShellOutput, []string) {
 		Output      *string        `json:"output"`
 		OutputDelta *string        `json:"output_delta"`
 		SessionID   jsontext.Value `json:"session_id"`
+		ExitCode    *int           `json:"exit_code"`
+		Metadata    struct {
+			ExitCode *int `json:"exit_code"`
+		} `json:"metadata"`
 	}
 	if json.Unmarshal([]byte(result), &payload) == nil {
 		output := payload.Output
@@ -90,7 +87,7 @@ func ShellOutputs(result string) ([]ShellOutput, []string) {
 			output = payload.OutputDelta
 		}
 		if output != nil {
-			var running []string
+			children, running := ShellOutputs(*output)
 			process := ""
 			if err := json.Unmarshal(payload.SessionID, &process); err != nil {
 				var id int64
@@ -101,7 +98,14 @@ func ShellOutputs(result string) ([]ShellOutput, []string) {
 			if process != "" {
 				running = append(running, process)
 			}
-			return []ShellOutput{{Text: *output, Process: process}}, running
+			explicitExit := payload.ExitCode != nil || payload.Metadata.ExitCode != nil
+			childTerminal, childRunning := len(children) > 0, false
+			for _, child := range children {
+				childTerminal = childTerminal && child.terminal
+				childRunning = childRunning || child.running
+			}
+			terminal := explicitExit || process == "" && childTerminal
+			return []ShellOutput{{Text: *output, Process: process, terminal: terminal, running: !terminal && (process != "" || childRunning)}}, running
 		}
 	}
 	var blocks []struct {
@@ -118,18 +122,25 @@ func ShellOutputs(result string) ([]ShellOutput, []string) {
 		}
 		return outputs, running
 	}
+	header := result
+	for _, separator := range []string{"\nOutput:", "\nFinal output:"} {
+		if before, _, ok := strings.Cut(header, separator); ok {
+			header = before
+		}
+	}
 	var running []string
-	for _, match := range shellRunningRE.FindAllStringSubmatch(result, -1) {
+	for _, match := range shellRunningRE.FindAllStringSubmatch(header, -1) {
 		running = append(running, match[1])
 	}
-	for _, match := range shellCellRE.FindAllStringSubmatch(result, -1) {
+	for _, match := range shellCellRE.FindAllStringSubmatch(header, -1) {
 		running = append(running, "cell:"+match[1])
 	}
 	process := ""
 	if len(running) == 1 {
 		process = running[0]
 	}
-	return []ShellOutput{{Text: result, Process: process}}, running
+	terminal := shellTerminalRE.MatchString(header)
+	return []ShellOutput{{Text: result, Process: process, terminal: terminal, running: !terminal && len(running) > 0}}, running
 }
 
 func ShellPollIDs(tool, input string) []string {
@@ -163,8 +174,9 @@ func ShellPollIDs(tool, input string) []string {
 func DetachedCommand(input string) bool {
 	var args struct {
 		RunInBackground bool `json:"run_in_background"`
+		Async           bool `json:"async"`
 	}
-	if json.Unmarshal([]byte(input), &args) == nil && args.RunInBackground {
+	if json.Unmarshal([]byte(input), &args) == nil && (args.RunInBackground || args.Async) {
 		return true
 	}
 	commands, _ := ShellInputCommands(input)
@@ -212,22 +224,48 @@ func executionGap(count int, reason string) []ExecutionEvidence {
 	return []ExecutionEvidence{{Kind: "gap", Reason: reason}}
 }
 
-// readExecutionTail uses the existing Codex tail scanner's loss detection.
-func readExecutionTail(ctx context.Context, path string, offset, limit int64, fn func(string)) (int64, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, err
+// executionGaps bounds lost records by their neighboring parsed timestamps.
+type executionGaps struct {
+	previous time.Time
+	pending  bool
+	evidence []ExecutionEvidence
+}
+
+func (g *executionGaps) lost() {
+	if !g.pending {
+		g.evidence = append(g.evidence, ExecutionEvidence{Kind: "gap", Start: g.previous, Reason: "skipped_record"})
+		g.pending = true
 	}
-	defer file.Close()
-	var source io.Reader
-	if limit > 0 {
-		source = io.NewSectionReader(file, offset, max(limit-offset, 0))
-	} else {
-		if _, err = file.Seek(offset, io.SeekStart); err != nil {
-			return 0, err
+}
+
+func (g *executionGaps) timestamp(ts time.Time) {
+	if ts.IsZero() {
+		return
+	}
+	if g.pending {
+		gap := &g.evidence[len(g.evidence)-1]
+		gap.End = ts
+		if !gap.Start.IsZero() && ts.Before(gap.Start) {
+			gap.Start = time.Time{}
+			gap.End = time.Time{}
 		}
-		source = file
+		g.pending = false
 	}
-	consumed, err := readCodexJSONLReaderContext(ctx, source, fn)
-	return consumed, err
+	g.previous = ts
+}
+
+// markExecutionResults applies the result protocol before ingestion pairs occurrences.
+func markExecutionResults(messages []ParsedMessage, terminalByDefault bool) {
+	calls := make(map[string]ParsedToolCall)
+	for i := range messages {
+		for _, call := range messages[i].ToolCalls {
+			calls[call.ToolUseID] = call
+		}
+		for j := range messages[i].ToolResults {
+			result := &messages[i].ToolResults[j]
+			call := calls[result.ToolUseID]
+			// Claude and Pi-family content is command stdout, not the Codex runner protocol.
+			result.Terminal = (terminalByDefault || result.Terminal) && !DetachedCommand(call.InputJSON) && call.ToolName != "execute_code"
+		}
+	}
 }

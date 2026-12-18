@@ -402,6 +402,7 @@ func parsePiLikeSessionContext(
 
 	accumulateMessageTokenUsage(sess, messages)
 
+	markExecutionResults(messages, false)
 	return sess, messages, nil
 }
 
@@ -802,6 +803,8 @@ func parsePiToolResultMessage(
 		ToolResults: []ParsedToolResult{
 			{
 				ToolUseID:     toolUseID,
+				Terminal:      gjson.Get(line, "message.details.async.state").Str != "running" || gjson.Get(line, "message.details.exitCode").Exists(),
+				ProcessID:     strings.Clone(gjson.Get(line, "message.details.async.jobId").Str),
 				Source:        "tool_result",
 				ContentLength: contentLen,
 				ContentRaw:    content.Raw,

@@ -290,7 +290,7 @@ type segmentToolCall struct {
 }
 
 type segmentResultEvent struct {
-	Terminal          bool   `json:"terminal,omitempty"`
+	Terminal          bool   `json:"terminal,omitzero"`
 	ProcessID         string `json:"process_id,omitempty"`
 	ToolUseID         string `json:"tool_use_id,omitempty"`
 	AgentID           string `json:"agent_id,omitempty"`

@@ -252,7 +252,7 @@ func readJSONLFrom(
 // readJSONLFromCounting also reports skipped oversized records. A positive
 // limit stops the read at that absolute file offset.
 func readJSONLFromCounting(
-	ctx context.Context, path string, offset, limit int64, fn func(line string),
+	ctx context.Context, path string, offset, limit int64, fn func(line string), gaps ...*executionGaps,
 ) (consumed int64, skipped int, err error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -269,19 +269,34 @@ func readJSONLFromCounting(
 		)
 	}
 
+	malformed := 0
 	lr := newLineReaderContext(ctx, source, maxLineSize)
 	defer releaseLineReader(lr)
 	for {
+		skippedBefore := lr.SkippedLines()
 		line, ok := lr.next()
+		for _, gap := range gaps {
+			if lr.SkippedLines() > skippedBefore {
+				gap.lost()
+			}
+		}
 		if !ok {
 			break
 		}
 		if gjson.Valid(line) {
+			for _, gap := range gaps {
+				gap.timestamp(extractTimestamp(line))
+			}
 			fn(line)
 			// Track offset through last valid JSON line
 			// so partial lines at EOF are not skipped.
 			consumed = lr.bytesRead
+		} else if len(gaps) > 0 {
+			malformed++
+			for _, gap := range gaps {
+				gap.lost()
+			}
 		}
 	}
-	return consumed, lr.SkippedLines(), lr.Err()
+	return consumed, malformed + lr.SkippedLines(), lr.Err()
 }

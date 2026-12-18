@@ -313,8 +313,7 @@ func exportToStoreWithLimits(
 		return result, fmt.Errorf("cleaning artifact session map spool: %w", err)
 	}
 	mapSpool = nil
-	if _, err := store.Create(
-		ctx, checkpointRef, checkpointIdentity,
+	if _, err := store.Create(ctx, checkpointRef, checkpointIdentity,
 		canonicalArtifactMediaType(KindCheckpoints), checkpointSpool,
 	); err != nil {
 		return result, fmt.Errorf("creating artifact checkpoint: %w", err)
@@ -712,8 +711,7 @@ func exportMessageSegmentsToStore(
 		if len(segmentHashes) >= limits.manifestSegments {
 			return rejectArtifactExportf(
 				"manifest segment reference limit exceeded for %s: limit %d",
-				sessionID, limits.manifestSegments,
-			)
+				sessionID, limits.manifestSegments)
 		}
 		if segmentVersion > messageSegmentPreDialogueVersion {
 			version := []byte(strconv.Itoa(segmentVersion))
@@ -804,8 +802,7 @@ func exportMessageSegmentsToStore(
 		if int64(len(data)) > limits.sessionDecodedBytes-decodedBytes {
 			return nil, rejectArtifactExportf(
 				"session decoded byte limit exceeded for %s: limit %d",
-				sessionID, limits.sessionDecodedBytes,
-			)
+				sessionID, limits.sessionDecodedBytes)
 		}
 		// "v" sorts after every other record key, so canonical JSON ends
 		// each record with the version.

@@ -157,8 +157,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent_label        TEXT NOT NULL DEFAULT '',
     entrypoint         TEXT NOT NULL DEFAULT '',
     session_kind       TEXT NOT NULL DEFAULT '',
-    -- JSON array of parser-derived pull request links; '' when none.
     execution_evidence TEXT NOT NULL DEFAULT '',
+    -- JSON array of parser-derived pull request links; '' when none.
     pr_links           TEXT NOT NULL DEFAULT '',
     -- Sorted user labels pushed from the SQLite archive.
     labels             TEXT[] NOT NULL DEFAULT '{}',

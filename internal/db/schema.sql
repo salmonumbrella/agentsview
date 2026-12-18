@@ -1,6 +1,5 @@
 -- Sessions table
 CREATE TABLE IF NOT EXISTS sessions (
- execution_evidence TEXT NOT NULL DEFAULT '',
     id          TEXT PRIMARY KEY,
     project     TEXT NOT NULL,
     machine     TEXT NOT NULL DEFAULT 'local',
@@ -13,6 +12,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     session_name TEXT,
     started_at  TEXT,
     ended_at    TEXT,
+    execution_evidence TEXT NOT NULL DEFAULT '',
     message_count INTEGER NOT NULL DEFAULT 0,
     user_message_count INTEGER NOT NULL DEFAULT 0,
     file_path   TEXT,

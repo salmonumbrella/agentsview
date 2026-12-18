@@ -9,4 +9,7 @@
 {"type":"assistant","uuid":"a3","parentUuid":"c3","timestamp":"2026-10-22T19:04:05Z","message":{"content":[{"type":"text","text":"answer 3"}]}}
 {"type":"user","uuid":"retry","parentUuid":"root","timestamp":"2026-10-22T19:05:00Z","message":{"content":"try again"}}
 {"type":"assistant","uuid":"retry-old","parentUuid":"retry","timestamp":"2026-10-22T19:05:01.123Z","message":{"id":"retry-old-message","model":"retry-model-b","content":[{"type":"tool_use","id":"retry-shell","name":"Bash","input":{"command":"true"}}]}}
+{"type":"user","uuid":"retry-result","parentUuid":"retry-old","timestamp":"2026-10-22T19:05:01.456Z","message":{"content":[{"type":"tool_result","tool_use_id":"retry-shell","content":"done"}]}}
 {"type":"assistant","uuid":"retry-kept","parentUuid":"retry","timestamp":"2026-10-22T19:05:02.123Z","message":{"id":"retry-kept-message","model":"retry-model-a","content":[{"type":"text","text":"retry finished"}]}}
+{"type":"assistant","uuid":"background-call","parentUuid":"retry-kept","timestamp":"2026-10-22T19:05:03.123Z","message":{"content":[{"type":"tool_use","id":"background-shell","name":"Bash","input":{"command":"sleep 100"}}]}}
+{"type":"user","uuid":"background-result","parentUuid":"background-call","timestamp":"2026-10-22T19:05:04.123Z","message":{"content":[{"type":"tool_result","tool_use_id":"background-shell","content":"backgrounded"}]},"toolUseResult":{"backgroundTaskId":"fixture-job"}}

@@ -33,7 +33,16 @@ func executionInstant(value string) (time.Time, bool) {
 func ShellCallStates(calls []ToolCall) []ShellCallState {
 	counts := make(map[string]int)
 	for _, call := range calls {
-		counts[call.ToolUseID]++
+		if call.ToolUseID != "" {
+			counts[call.ToolUseID]++
+		}
+	}
+	polls := make(map[string][]int)
+	for i, call := range calls {
+		ids := parser.ShellPollIDs(call.ToolName, call.InputJSON)
+		if len(ids) == 1 && call.ToolUseID != "" && counts[call.ToolUseID] == 1 && (call.ToolName != "exec" || len(parser.CodeModeToolCallRE.FindAllString(call.InputJSON, -1)) == 1) {
+			polls[ids[0]] = append(polls[ids[0]], i)
+		}
 	}
 	var states []ShellCallState
 	for i, call := range calls {
@@ -44,7 +53,7 @@ func ShellCallStates(calls []ToolCall) []ShellCallState {
 		state := ShellCallState{Call: call, Mode: mode, State: ShellUnusable}
 		start, valid := executionInstant(call.StartedAt)
 		state.Start = start
-		if !valid || counts[call.ToolUseID] > 1 {
+		if !valid || call.ToolUseID == "" || counts[call.ToolUseID] > 1 {
 			states = append(states, state)
 			continue
 		}
@@ -73,14 +82,11 @@ func ShellCallStates(calls []ToolCall) []ShellCallState {
 			process = ""
 		}
 		if len(terminal) == 0 && process != "" {
-			for _, poll := range calls[i+1:] {
-				ids := parser.ShellPollIDs(poll.ToolName, poll.InputJSON)
-				if len(ids) != 1 || ids[0] != process || counts[poll.ToolUseID] > 1 {
+			for _, pollIndex := range polls[process] {
+				if pollIndex <= i {
 					continue
 				}
-				if poll.ToolName == "exec" && len(parser.CodeModeToolCallRE.FindAllString(poll.InputJSON, -1)) != 1 {
-					continue
-				}
+				poll := calls[pollIndex]
 				pollStart, ok := executionInstant(poll.StartedAt)
 				if !ok || pollStart.Before(start) {
 					continue
@@ -127,12 +133,19 @@ func ExecutionEvidence(session Session) []parser.ExecutionEvidence {
 		return nil
 	}
 	if err := json.Unmarshal([]byte(session.ExecutionEvidenceJSON), &evidence); err != nil {
-		return []parser.ExecutionEvidence{{Kind: "gap", Reason: "invalid_execution_evidence"}}
+		return nil
 	}
 	return evidence
 }
 
 // ExecutionEvidenceTrusted excludes scoped-upgrade promotions without a reparse.
-func ExecutionEvidenceTrusted(agent string, version int) bool {
-	return version >= 237 && slices.Contains(dataVersionScopes[237], parser.AgentType(agent))
+func ExecutionEvidenceTrusted(agent string, version int, stored string) bool {
+	if version < 237 || version > dataVersion || !slices.Contains(dataVersionScopes[237], parser.AgentType(agent)) {
+		return false
+	}
+	if stored == "" {
+		return true
+	}
+	var evidence []parser.ExecutionEvidence
+	return json.Unmarshal([]byte(stored), &evidence) == nil
 }

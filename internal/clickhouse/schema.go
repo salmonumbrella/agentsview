@@ -925,8 +925,7 @@ func movePricingMeta(ctx context.Context, conn *sql.DB) error {
 		return fmt.Errorf("copying clickhouse pricing metadata to pricing_meta: %w", err)
 	}
 	for _, table := range []string{"model_pricing_bands", "model_pricing"} {
-		if _, err := conn.ExecContext(
-			ctx,
+		if _, err := conn.ExecContext(ctx,
 			"DELETE FROM "+table+" WHERE startsWith(model_pattern, '_')",
 		); err != nil {
 			return fmt.Errorf("deleting clickhouse pricing metadata from %s: %w", table, err)
@@ -957,8 +956,7 @@ func typePricingTimes(ctx context.Context, conn *sql.DB) error {
 		} else if _, ok := columns["updated_at_text"]; !ok {
 			continue
 		}
-		statements = append(
-			statements,
+		statements = append(statements,
 			"ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS updated_at "+tNullTime,
 			"ALTER TABLE "+table+" UPDATE updated_at = "+
 				"parseDateTime64BestEffortOrNull(updated_at_text, 6, 'UTC') "+
@@ -1186,8 +1184,7 @@ func checkSchemaCompatOptions(ctx context.Context, conn *sql.DB, allowDeferredBa
 			return fmt.Errorf(
 				"clickhouse %s comes from an older agentsview version; "+
 					"run `agentsview replica clickhouse push` to upgrade it",
-				table,
-			)
+				table)
 		}
 	}
 	if len(missing) == 0 {

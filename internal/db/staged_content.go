@@ -150,8 +150,7 @@ func stagedSessionHasStoredMessagesTx(ctx context.Context,
 	tx *sql.Tx, sessionID string,
 ) (bool, error) {
 	var exists int
-	err := tx.QueryRowContext(
-		ctx,
+	err := tx.QueryRowContext(ctx,
 		`SELECT 1 FROM messages WHERE session_id = ? LIMIT 1`, sessionID,
 	).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {

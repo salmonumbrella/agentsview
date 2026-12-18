@@ -221,8 +221,7 @@ func TestScopedDataVersionProviders(t *testing.T) {
 		132: {parser.AgentAugureDesktop},
 	}))
 	assert.Nil(t, ScopedDataVersionProviders(129, 132))
-	assert.ElementsMatch(
-		t,
+	assert.ElementsMatch(t,
 		[]parser.AgentType{parser.AgentHermes, parser.AgentAugureDesktop},
 		ScopedDataVersionProviders(130, 132),
 	)
@@ -523,8 +522,7 @@ func TestScopedUpgradePending(t *testing.T) {
 	assert.False(t, pending)
 
 	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(
-			ctx,
+		_, err := tx.ExecContext(ctx,
 			"INSERT INTO stats(key, value) VALUES (?, ?)",
 			scopedUpgradePendingKey, dataVersion,
 		)

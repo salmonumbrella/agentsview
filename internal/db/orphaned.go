@@ -194,8 +194,7 @@ func (d *DB) CopyOrphanedDataFromExcluding(
 	}
 	defer func() { _, _ = execWithoutCancel(ctx, conn, dropCodexSessionIDMapSQL) }()
 
-	if _, err := conn.ExecContext(
-		ctx, `
+	if _, err := conn.ExecContext(ctx, `
 		CREATE TEMP TABLE _extra_excluded_orphan_ids (
 			id TEXT PRIMARY KEY
 		)`,
@@ -218,8 +217,7 @@ func (d *DB) CopyOrphanedDataFromExcluding(
 				"begin extra orphan exclusions: %w", err,
 			)
 		}
-		stmt, err := tx.PrepareContext(
-			ctx,
+		stmt, err := tx.PrepareContext(ctx,
 			"INSERT OR IGNORE INTO _extra_excluded_orphan_ids (id) VALUES (?)",
 		)
 		if err != nil {
@@ -277,8 +275,7 @@ func (d *DB) CopyOrphanedDataFromExcluding(
 	// Snapshot orphaned session IDs before any inserts
 	// change main.sessions. Exclude permanently deleted sessions
 	// so they are not resurrected as orphans.
-	if _, err := conn.ExecContext(
-		ctx, `
+	if _, err := conn.ExecContext(ctx, `
 		CREATE TEMP TABLE _orphaned_ids AS
 		SELECT id, id AS source_id FROM old_db.sessions
 		WHERE id NOT IN (SELECT id FROM main.sessions)
@@ -844,8 +841,7 @@ func copyArtifactImportState(ctx context.Context, tx *sql.Tx) error {
 			quarantinePending = "quarantine_pending"
 		}
 		var conflicts int
-		err := tx.QueryRowContext(
-			ctx, `
+		err := tx.QueryRowContext(ctx, `
 			SELECT count(*)
 			FROM old_db.artifact_import_queue old
 			JOIN main.artifact_import_queue current
@@ -970,8 +966,7 @@ func copyArtifactCheckpointStages(ctx context.Context, tx *sql.Tx) error {
 		return nil
 	}
 	var conflicts int
-	err := tx.QueryRowContext(
-		ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT count(*)
 		FROM old_db.artifact_checkpoint_stages old
 		JOIN main.artifact_checkpoint_stages current
@@ -999,8 +994,7 @@ func copyArtifactCheckpointStages(ctx context.Context, tx *sql.Tx) error {
 	)
 	if !oldHasStageSessions {
 		var stages int
-		err = tx.QueryRowContext(
-			ctx, `
+		err = tx.QueryRowContext(ctx, `
 			SELECT count(*) FROM old_db.artifact_checkpoint_stages`,
 		).Scan(&stages)
 		if err != nil {
@@ -1097,8 +1091,7 @@ func validateArtifactCheckpointStageMerges(
 	tx *sql.Tx,
 ) error {
 	var conflicts int
-	err := tx.QueryRowContext(
-		ctx, `
+	err := tx.QueryRowContext(ctx, `
 		WITH overlapping AS (
 			SELECT
 				old_stage.complete AS old_complete,
@@ -1198,8 +1191,7 @@ func copyArtifactPeerHeads(ctx context.Context, tx *sql.Tx) error {
 		return nil
 	}
 	var conflicts int
-	err := tx.QueryRowContext(
-		ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT count(*)
 		FROM old_db.artifact_peer_checkpoint_heads old
 		JOIN main.artifact_peer_checkpoint_heads current
@@ -1239,8 +1231,7 @@ func copyArtifactCheckpointLandings(ctx context.Context, tx *sql.Tx) error {
 		return nil
 	}
 	var conflicts int
-	err := tx.QueryRowContext(
-		ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT count(*)
 		FROM old_db.artifact_checkpoint_landings old
 		JOIN main.artifact_checkpoint_landings current
@@ -1369,8 +1360,7 @@ func (d *DB) CopyExcludedSessionsFrom(
 
 	// Only copy if the source has the table (older DBs won't).
 	var tableExists int
-	err = conn.QueryRowContext(
-		ctx,
+	err = conn.QueryRowContext(ctx,
 		"SELECT 1 FROM old_db.sqlite_master WHERE type='table' AND name='excluded_sessions'",
 	).Scan(&tableExists)
 	if err != nil {
@@ -1383,8 +1373,7 @@ func (d *DB) CopyExcludedSessionsFrom(
 
 	filePath := "NULL"
 	var hasFilePath bool
-	if err := conn.QueryRowContext(
-		ctx,
+	if err := conn.QueryRowContext(ctx,
 		"SELECT EXISTS(SELECT 1 FROM pragma_table_info('excluded_sessions', 'old_db') WHERE name = 'file_path')",
 	).Scan(&hasFilePath); err != nil {
 		return fmt.Errorf("probing excluded_sessions columns: %w", err)
@@ -2452,8 +2441,7 @@ func (d *DB) CopySessionMetadataFrom(
 
 	if d.usageOnlyStorage() {
 		// Pin notes are free text, which a usage archive does not store.
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			"UPDATE main.pinned_messages SET note = NULL",
 		); err != nil {
 			return fmt.Errorf("clearing copied pin notes: %w", err)
@@ -2557,8 +2545,7 @@ func oldDBHasTable(
 	ctx context.Context, tx *sql.Tx, name string,
 ) bool {
 	var n int
-	err := tx.QueryRowContext(
-		ctx,
+	err := tx.QueryRowContext(ctx,
 		"SELECT 1 FROM old_db.sqlite_master WHERE type='table' AND name=?",
 		name,
 	).Scan(&n)
@@ -2579,8 +2566,7 @@ func orphanSessionCols(ctx context.Context, tx *sql.Tx) string {
 		cols = append(cols, "session_name")
 	}
 	// name_source was removed from the schema; do not copy it.
-	cols = append(
-		cols,
+	cols = append(cols,
 		"started_at", "ended_at", "message_count",
 		"user_message_count", "file_path", "file_size",
 		"file_mtime", "file_hash", "parent_session_id",
@@ -2817,8 +2803,7 @@ func copySessionDataForIDs(
 	// abort the migration.
 	orphanCols := orphanSessionCols(ctx, tx)
 
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		"INSERT OR IGNORE INTO sessions ("+orphanCols+") "+
 			"SELECT copied.id, "+strings.TrimPrefix(orphanCols, "id, ")+" FROM old_db.sessions old_s "+
 			"JOIN "+tempIDsTable+" copied ON copied.source_id = old_s.id",
@@ -2871,8 +2856,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		}
 	}
 	if oldDBHasTable(ctx, tx, "claude_subagent_sources") {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			"INSERT OR IGNORE INTO claude_subagent_sources (session_id, file_path) "+
 				"SELECT session_id, file_path FROM old_db.claude_subagent_sources "+
 				"WHERE session_id IN (SELECT id FROM "+tempIDsTable+")",
@@ -2972,8 +2956,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 	}
 	// Restrict the source scan as well as mapping IDs. The join alone scans
 	// the whole archive even when only one session is missing.
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO messages ("+insertCols+") "+
 			"SELECT copied.id, "+selectCols+" FROM old_db.messages old_m "+
 			"JOIN "+tempIDsTable+" copied ON copied.source_id = old_m.session_id "+
@@ -3007,8 +2990,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 				occurred_at, dedup_key,
 				CASE WHEN typeof(occurred_at) = 'text'
 					THEN agentsview_timestamp_unix_micro(occurred_at) END`
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO usage_events (`+usageEventCols+`)
 			SELECT `+usageEventSelect+`
 			FROM old_db.usage_events
@@ -3020,8 +3002,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		}
 	}
 	if oldDBHasTable(ctx, tx, "session_plan_usage") {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO session_plan_usage (session_id, `+SessionPlanUsageColumns+`)
 			SELECT session_id, `+SessionPlanUsageColumns+`
 			FROM old_db.session_plan_usage
@@ -3033,8 +3014,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		}
 	}
 	if oldDBHasTable(ctx, tx, "session_usage_totals") {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO session_usage_totals (session_id, `+SessionUsageTotalColumns+`)
 			SELECT session_id, `+SessionUsageTotalColumns+`
 			FROM old_db.session_usage_totals
@@ -3089,8 +3069,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		}
 	}
 
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO tool_calls
 			(`+strings.Join(toolCallCols, ", ")+`)
 		SELECT
@@ -3121,8 +3100,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		if len(metadataColumns) > 0 {
 			metadata = ", " + strings.Join(metadataColumns, ", ")
 		}
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO tool_result_events
 				(session_id, tool_call_message_ordinal,
 				 call_index, tool_use_id, agent_id,
@@ -3147,8 +3125,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 	}
 
 	if oldDBHasTable(ctx, tx, "secret_findings") {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO secret_findings
 				(session_id, rule_name, confidence, location_kind,
 				 message_ordinal, call_index, event_index,
@@ -3172,8 +3149,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 		if oldDBHasColumn(ctx, tx, "friction_findings", "error_group_key") {
 			groupKey = "error_group_key"
 		}
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO friction_findings
 				(session_id, kind, detector, message_ordinal, call_index,
 				 tool_name, label, text, evidence, title, fingerprint,
@@ -3334,8 +3310,7 @@ func sanitizeCopiedMessageContent(
 	tx *sql.Tx,
 	tempIDsTable string,
 ) error {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT id, content, content_length
 		 FROM main.messages
 		 WHERE session_id IN (SELECT id FROM `+tempIDsTable+`)`,
@@ -3366,8 +3341,7 @@ func sanitizeCopiedMessageContent(
 		return fmt.Errorf("iterating copied messages: %w", err)
 	}
 	for _, row := range updates {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE main.messages
 			 SET content = ?, content_length = ?
 			 WHERE id = ?`,
@@ -3390,8 +3364,7 @@ func sanitizeCopiedToolCallInputs(
 	tx *sql.Tx,
 	tempIDsTable string,
 ) error {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT id, input_json
 		 FROM main.tool_calls
 		 WHERE session_id IN (SELECT id FROM `+tempIDsTable+`)
@@ -3427,8 +3400,7 @@ func sanitizeCopiedToolCallInputs(
 		return fmt.Errorf("iterating copied tool call inputs: %w", err)
 	}
 	for _, row := range updates {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE main.tool_calls
 			 SET input_json = ?
 			 WHERE id = ?`,
@@ -3445,8 +3417,7 @@ func sanitizeCopiedToolCallResults(
 	tx *sql.Tx,
 	tempIDsTable string,
 ) error {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT id, result_content, result_content_length
 		 FROM main.tool_calls
 		 WHERE session_id IN (SELECT id FROM `+tempIDsTable+`)
@@ -3487,8 +3458,7 @@ func sanitizeCopiedToolCallResults(
 		return fmt.Errorf("iterating copied tool calls: %w", err)
 	}
 	for _, row := range updates {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE main.tool_calls
 			 SET result_content = ?, result_content_length = ?
 			 WHERE id = ?`,
@@ -3505,8 +3475,7 @@ func sanitizeCopiedToolResultEvents(
 	tx *sql.Tx,
 	tempIDsTable string,
 ) error {
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT id, content, content_length
 		 FROM main.tool_result_events
 		 WHERE session_id IN (SELECT id FROM `+tempIDsTable+`)`,
@@ -3537,8 +3506,7 @@ func sanitizeCopiedToolResultEvents(
 		return fmt.Errorf("iterating copied tool result events: %w", err)
 	}
 	for _, row := range updates {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE main.tool_result_events
 			 SET content = ?, content_length = ?
 			 WHERE id = ?`,
@@ -3593,8 +3561,7 @@ func copyPinnedMessagesForIDs(
 	// cannot shift. source_uuid is not a safe key here because providers
 	// can duplicate it across messages; joining on it would turn one pin
 	// into one pin for every matching row.
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO main.pinned_messages
 			(session_id, message_id, ordinal, note, created_at)
 		SELECT
@@ -3620,8 +3587,7 @@ func copyPinnedMessagesForIDs(
 // via PRAGMA table_info. Safe to call even if the table is missing.
 func oldDBHasColumn(ctx context.Context, tx *sql.Tx, table, column string) bool {
 	var exists bool
-	err := tx.QueryRowContext(
-		ctx,
+	err := tx.QueryRowContext(ctx,
 		"SELECT EXISTS(SELECT 1 FROM pragma_table_info(?, 'old_db') WHERE name = ?)",
 		table, column,
 	).Scan(&exists)
@@ -3848,8 +3814,7 @@ func excludeLegacyCodexPagesByFileName(ctx context.Context, conn *sql.Conn) erro
 		return fmt.Errorf("reading excluded Codex file names: %w", err)
 	}
 	for _, p := range pages {
-		if _, err := conn.ExecContext(
-			ctx,
+		if _, err := conn.ExecContext(ctx,
 			`INSERT OR IGNORE INTO excluded_sessions (id, created_at)
 			 VALUES (?, COALESCE(NULLIF(?, ''), strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
 			p.id, p.createdAt,

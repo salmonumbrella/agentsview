@@ -9,3 +9,6 @@
 {"type":"thinking_level_change","id":"entry-8","parentId":"entry-7","timestamp":"2025-01-01T10:00:08Z","thinkingLevel":"high"}
 not valid json -- malformed line that should be skipped silently
 {"type":"unknown_future_entry_type","id":"entry-9","parentId":"entry-8","timestamp":"2025-01-01T10:00:09Z"}
+{"type":"message","id":"shell-call","parentId":"entry-9","timestamp":"2025-01-01T10:00:10.123Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"shell-1","name":"bash","arguments":{"command":"sleep 100"}}]}}
+{"type":"message","id":"shell-running","parentId":"shell-call","timestamp":"2025-01-01T10:00:11.123Z","message":{"role":"toolResult","toolCallId":"shell-1","toolName":"bash","content":[{"type":"text","text":"running"}],"details":{"async":{"state":"running","jobId":"fixture-job","type":"bash"}}}}
+{"type":"message","id":"shell-ended","parentId":"shell-running","timestamp":"2025-01-01T10:00:12.123Z","message":{"role":"toolResult","toolCallId":"shell-1","toolName":"bash","content":[{"type":"text","text":"done"}],"details":{"async":{"state":"completed","jobId":"fixture-job","type":"bash"}}}}

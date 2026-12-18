@@ -18,10 +18,10 @@ func TestShellExecutionEvidence(t *testing.T) {
 		{"Process running with session ID 7", "7", false},
 		{"Process exited with code 0\nOutput:\nok", "", true},
 		{"Script completed\nOutput:\nok", "", true},
-		{"ok", "", false},
-		{`[{"type":"input_text","text":"Script completed"},{"type":"input_text","text":"{\"output\":\"Process running with session ID 7\"}"}]`, "", false},
+		{"ok", "", true},
+		{`[{"type":"input_text","text":"Script completed"},{"type":"input_text","text":"{\"output\":\"Process running with session ID 7\"}"}]`, "7", false},
 		{"Process running with session ID 7\nProcess running with session ID 8", "", false},
-		{"Process running with session ID 7\nScript completed", "7", false},
+		{"Process running with session ID 7\nScript completed", "7", true},
 	} {
 		t.Run(tc.output, func(t *testing.T) {
 			require.Equal(t, tc.id, ResultProcessID(tc.output, ""))
@@ -103,8 +103,16 @@ func TestExecutionEvidenceOversizedRecords(t *testing.T) {
 			}
 			require.Len(t, evidence, 1)
 			require.Equal(t, "gap", evidence[0].Kind)
-			require.True(t, evidence[0].Start.IsZero())
-			require.True(t, evidence[0].End.IsZero())
+			if agent == "claude" {
+				require.False(t, evidence[0].Start.IsZero())
+			} else {
+				require.True(t, evidence[0].Start.IsZero())
+			}
+			if agent == "pi" {
+				require.True(t, evidence[0].End.IsZero())
+			} else {
+				require.False(t, evidence[0].End.IsZero())
+			}
 		})
 	}
 }

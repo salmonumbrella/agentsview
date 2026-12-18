@@ -215,6 +215,7 @@ func (e *Engine) writeIncremental(ctx context.Context,
 		inc.sessionID,
 		dbMsgs,
 		db.IncrementalSessionUpdate{
+			ExecutionEvidence:        inc.executionEvidence,
 			EndedAt:                  endedAt,
 			TerminationStatus:        inc.terminationStatus,
 			MsgCount:                 msgCount,

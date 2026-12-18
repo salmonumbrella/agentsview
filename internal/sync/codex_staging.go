@@ -508,8 +508,7 @@ func (s *codexStagingSink) AppendToolResultEvent(ctx context.Context,
 	db.PrepareToolResultEvent(&rawEvent)
 	rawContentDigest := rawEvent.RawContentDigest
 	var exists int
-	err := s.scratch.QueryRowContext(
-		ctx,
+	err := s.scratch.QueryRowContext(ctx,
 		`SELECT 1 FROM stage_events
 		 WHERE call_key = ? AND agent_id = ? AND status = ?
 		   AND raw_content_digest = ? LIMIT 1`,
@@ -575,8 +574,7 @@ func (s *codexStagingSink) AppendToolResultEvent(ctx context.Context,
 		// deduplication and result_content_length parity without storing bytes.
 		ev.Content = ""
 	}
-	if _, err := s.scratch.ExecContext(
-		ctx,
+	if _, err := s.scratch.ExecContext(ctx,
 		`INSERT INTO stage_events (
 		     seq, call_key, tool_use_id, agent_id, subagent_session_id,
 		     source, status, content, raw_content_digest, content_length,
@@ -677,8 +675,7 @@ func (s *codexStagingSink) PublishToolResultImages(ctx context.Context) error {
 	for _, seq := range seqs {
 		var content string
 		var contentLength int
-		if err := s.scratch.QueryRowContext(
-			ctx,
+		if err := s.scratch.QueryRowContext(ctx,
 			`SELECT content, content_length FROM stage_events WHERE seq = ?`,
 			seq,
 		).Scan(&content, &contentLength); err != nil {
@@ -692,8 +689,7 @@ func (s *codexStagingSink) PublishToolResultImages(ctx context.Context) error {
 		if projected == content && length == contentLength {
 			continue
 		}
-		if _, err := s.scratch.ExecContext(
-			ctx,
+		if _, err := s.scratch.ExecContext(ctx,
 			`UPDATE stage_events SET content = ?, content_length = ? WHERE seq = ?`,
 			projected, length, seq,
 		); err != nil {
@@ -967,8 +963,7 @@ func (s *codexStagingSink) InsertEventsTx(
 		return s.stageErr
 	}
 	for stageKey, pos := range messageOrdinals {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO tool_result_events (
 				session_id, tool_call_message_ordinal, call_index,
 				tool_use_id, agent_id, subagent_session_id,
@@ -1057,8 +1052,7 @@ func (s *codexStagingSink) ResolveSummary(
 		}
 		return "", contentLength, nil
 	}
-	rows, err := s.scratch.QueryContext(
-		ctx, `
+	rows, err := s.scratch.QueryContext(ctx, `
 		SELECT agent_id, content, COALESCE(summary_participates, summary_effective)
 		FROM stage_events
 		WHERE call_key = ?
@@ -1171,8 +1165,7 @@ func (s *codexStagingSink) ResolveSummary(
 func (s *codexStagingSink) resolveBlockedSummaryLength(
 	ctx context.Context, stageKey string,
 ) (int, error) {
-	rows, err := s.scratch.QueryContext(
-		ctx, `
+	rows, err := s.scratch.QueryContext(ctx, `
 		SELECT agent_id, content_length, COALESCE(summary_participates, summary_effective)
 		FROM stage_events
 		WHERE call_key = ?

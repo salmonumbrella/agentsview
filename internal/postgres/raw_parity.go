@@ -425,8 +425,7 @@ func compareRawParityDiscrepancy(a, b RawParityDiscrepancy) int {
 
 func loadRawParityCorpusState(ctx context.Context, q hostedQuerier) (rawCorpusRevision, error) {
 	var rev rawCorpusRevision
-	err := q.QueryRowContext(
-		ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT corpus_revision, identity_revision, selection_revision FROM raw_corpus_state WHERE singleton = 1`,
 	).Scan(&rev.corpus, &rev.identity, &rev.selection)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -679,8 +678,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	var frictionCount int
 	var frictionRulesVersion, frictionHash string
 	sess, rawPRLinks, err := scanPGSessionWithExtras(
-		tx.QueryRowContext(
-			ctx,
+		tx.QueryRowContext(ctx,
 			`SELECT `+pgSessionCols+`, friction_count, friction_rules_version, friction_hash FROM sessions WHERE id = $1`, id,
 		),
 		true,
@@ -696,8 +694,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	snap.RawPRLinks = rawPRLinks
 
 	// 2. Messages: compare persisted counters and raw token_usage, not derived dialogue.
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT `+pgMessageBaseCols+`, usage_output_tokens, usage_web_search_requests FROM messages WHERE session_id = $1 ORDER BY ordinal`,
 		id,
 		func(rows *sql.Rows) error {
@@ -736,8 +733,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	}
 
 	// 4. Usage events.
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT message_ordinal, source, model, provider_id,
 			input_tokens, output_tokens, cache_creation_input_tokens,
 			cache_read_input_tokens, reasoning_tokens,
@@ -770,8 +766,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	}
 
 	// 5. Plan usage.
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT `+planUsageColumns+` FROM session_plan_usage WHERE session_id = $1`,
 		id,
 		func(rows *sql.Rows) error {
@@ -787,8 +782,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	}
 
 	// 6. Session usage totals.
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT `+sessionUsageTotalColumns+` FROM session_usage_totals WHERE session_id = $1`,
 		id,
 		func(rows *sql.Rows) error {
@@ -804,8 +798,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	}
 
 	// 7. Secret findings (including rules_version, which list queries filter on).
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT rule_name, confidence, location_kind, message_ordinal,
 			call_index, event_index, match_start, match_end, match_index,
 			redacted_match, rules_version
@@ -828,8 +821,7 @@ func loadRawParitySnapshot(ctx context.Context, tx *sql.Tx, id string) (rawParit
 	}
 
 	// 8. Friction findings (including title, fingerprint, and rules_version).
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT kind, detector, message_ordinal, call_index, tool_name,
 			label, text, evidence, title, fingerprint, occurred_at, seq, rules_version
 		FROM friction_findings WHERE session_id = $1 ORDER BY seq, id`,
@@ -864,8 +856,7 @@ func loadRawParityTools(ctx context.Context, tx *sql.Tx, id string, snap *rawPar
 	}
 	// COALESCE maps nullable PG columns to Go's zero-value representation on db.ToolCall,
 	// matching the store's attachToolCalls scanner.
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT message_ordinal, call_index, tool_name, category,
 			COALESCE(tool_use_id, ''), COALESCE(input_json, ''), COALESCE(skill_name, ''),
 			COALESCE(file_path, ''), COALESCE(result_content_length, 0),
@@ -903,8 +894,7 @@ func loadRawParityTools(ctx context.Context, tx *sql.Tx, id string, snap *rawPar
 			byCall[[2]int{messages[mi].Ordinal, messages[mi].ToolCalls[ci].CallIndex}] = &messages[mi].ToolCalls[ci]
 		}
 	}
-	if err := queryParityRows(
-		ctx, tx,
+	if err := queryParityRows(ctx, tx,
 		`SELECT tool_call_message_ordinal, call_index, event_index,
 			COALESCE(tool_use_id, ''), COALESCE(agent_id, ''), COALESCE(subagent_session_id, ''),
 			source, status, content, content_length, timestamp, terminal, process_id

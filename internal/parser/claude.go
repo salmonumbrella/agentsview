@@ -203,6 +203,7 @@ func claudeParseFile(
 		lineIndex        int
 		uuidLineOrdinal  int
 		malformedLines   int
+		gaps             executionGaps
 		lastLineHasData  bool
 		lastLineValid    bool
 		subagentMap      = map[string]string{}
@@ -245,7 +246,11 @@ func claudeParseFile(
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		skippedBefore := lr.SkippedLines()
 		lineBytes, ok := lr.nextBytes()
+		if lr.SkippedLines() > skippedBefore {
+			gaps.lost()
+		}
 		if !ok {
 			break
 		}
@@ -253,10 +258,12 @@ func claudeParseFile(
 		lastLineValid = gjson.ValidBytes(lineBytes)
 		if !lastLineValid {
 			malformedLines++
+			gaps.lost()
 			lastLineFailed = true
 			continue
 		}
 		lastLineFailed = false
+		gaps.timestamp(extractTimestamp(string(lineBytes)))
 
 		entryType := gjson.GetBytes(lineBytes, "type").Str
 		// kept marks copied ancestry retained as hidden structure only: it
@@ -583,6 +590,7 @@ func claudeParseFile(
 		sessionKind:     sessionKind,
 		prLinks:         prLinks.result(),
 		malformedLines:  malformedLines + lr.SkippedLines(),
+		evidence:        gaps.evidence,
 		isTruncated:     isTruncated,
 	}
 
@@ -763,7 +771,7 @@ type claudeCompactEntry struct {
 	top           [11]claudeCompactField
 	snapshot      [1]claudeCompactField
 	message       [5]claudeCompactField
-	toolUseResult [3]claudeCompactField
+	toolUseResult [4]claudeCompactField
 	origin        [1]claudeCompactField
 
 	// Only the first occurrence of a nested object is read.
@@ -797,6 +805,7 @@ func newClaudeCompactEntry() claudeCompactEntry {
 		// WebSearch tool result performed; it is the only surviving record
 		// of them in a Claude Code transcript.
 		toolUseResult: [...]claudeCompactField{
+			{name: "backgroundTaskId"},
 			{name: "agentId"},
 			{name: "persistedOutputPath"},
 			{name: "searchCount"},
@@ -1073,6 +1082,7 @@ type claudeStoredIdentity struct {
 // claudeIncrementalScan carries the per-session stored state an
 // incremental parse needs beyond the file path and byte offset.
 type claudeIncrementalScan struct {
+	evidence      *[]ExecutionEvidence
 	limit         int64
 	startOrdinal  int
 	lastEntryUUID string
@@ -1137,7 +1147,8 @@ func claudeParseSessionFrom(
 		sawCostState           bool
 	)
 
-	consumed, err := readExecutionTail(
+	gaps := executionGaps{previous: scan.storedTailTimestamp}
+	consumed, skipped, err := readJSONLFromCounting(
 		ctx, path, offset, scan.limit, func(line string) {
 			// Its only error is cancellation, which the later
 			// context-aware passes report.
@@ -1254,7 +1265,7 @@ func claudeParseSessionFrom(
 				outputs:    savedOutputs,
 			})
 			lineIndex++
-		},
+		}, &gaps,
 	)
 	if err != nil {
 		return nil, nil, time.Time{}, 0, fmt.Errorf(
@@ -1282,6 +1293,10 @@ func claudeParseSessionFrom(
 	// A rename-only append produces no entries and no queued commands, so
 	// the empty-entries early return below would silently succeed. Check
 	// first and force a full parse so the display name is persisted.
+	if scan.evidence != nil && skipped > 0 {
+		*scan.evidence = gaps.evidence
+	}
+
 	if sawRename {
 		return nil, nil, time.Time{}, 0, needsFullParse(ErrClaudeIncrementalNeedsFullParse, "renamed")
 	}
@@ -1854,6 +1869,7 @@ func extractMessagesFrom(
 	); err != nil {
 		return nil, time.Time{}, time.Time{}, err
 	}
+	markClaudeExecutionResults(messages, entries)
 	return messages, startedAt, endedAt, nil
 }
 
@@ -1870,6 +1886,7 @@ type claudeSessionMeta struct {
 	sessionKind     string
 	prLinks         []PRLink
 	malformedLines  int
+	evidence        []ExecutionEvidence
 	isTruncated     bool
 }
 
@@ -1885,7 +1902,7 @@ func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
 	sess.SessionKind = m.sessionKind
 	sess.PRLinks = slices.Clone(m.prLinks)
 	sess.MalformedLines = m.malformedLines
-	sess.ExecutionEvidence = append(sess.ExecutionEvidence, executionGap(m.malformedLines, "skipped_record")...)
+	sess.ExecutionEvidence = append(sess.ExecutionEvidence, m.evidence...)
 	sess.IsTruncated = m.isTruncated
 }
 
@@ -2184,13 +2201,26 @@ func parseDAG(
 		meta.applyTo(&sess)
 		if indices := dropped[sid]; len(indices) > 0 {
 			slices.Sort(indices)
+			branch := make([]dagEntry, 0, len(indices))
 			for _, index := range indices {
-				messages, _, _, err := extractMessagesContext(ctx, []dagEntry{entries[index]})
+				branch = append(branch, entries[index])
+			}
+			{
+				messages, _, _, err := extractMessagesContext(ctx, branch)
 				if err != nil {
 					return nil, nil, err
 				}
+				results := make(map[string]ParsedToolResultEvent)
+				for _, message := range messages {
+					for _, result := range message.ToolResults {
+						results[result.ToolUseID] = ParsedToolResultEvent{Terminal: result.Terminal, Timestamp: message.Timestamp}
+					}
+				}
 				for _, message := range messages {
 					for _, call := range message.ToolCalls {
+						if event, ok := results[call.ToolUseID]; ok && !DetachedCommand(call.InputJSON) {
+							call.ResultEvents = append(call.ResultEvents, event)
+						}
 						mode := ExecutionMode(call.ToolName, call.Category, call.InputJSON)
 						if mode == "" {
 							continue
@@ -3435,6 +3465,7 @@ func extractMessagesContext(
 	); err != nil {
 		return nil, time.Time{}, time.Time{}, err
 	}
+	markClaudeExecutionResults(messages, entries)
 	return messages, startedAt, endedAt, nil
 }
 
@@ -4118,4 +4149,23 @@ func isClaudeSystemMessage(content string) bool {
 		return true
 	}
 	return strings.HasPrefix(trimmed, "<local-command-")
+}
+
+// markClaudeExecutionResults keeps background task metadata separate from stdout.
+func markClaudeExecutionResults(messages []ParsedMessage, entries []dagEntry) {
+	markExecutionResults(messages, true)
+	running := make(map[string]string)
+	for _, entry := range entries {
+		if id := gjson.Get(entry.line, "toolUseResult.backgroundTaskId").Str; id != "" {
+			running[entry.uuid] = id
+		}
+	}
+	for i := range messages {
+		if id := running[messages[i].SourceUUID]; id != "" {
+			for j := range messages[i].ToolResults {
+				messages[i].ToolResults[j].Terminal = false
+				messages[i].ToolResults[j].ProcessID = strings.Clone(id)
+			}
+		}
+	}
 }

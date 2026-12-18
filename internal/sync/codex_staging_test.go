@@ -132,8 +132,7 @@ func TestCodexStagingBlockedContentNeverEntersScratch(t *testing.T) {
 
 	var content string
 	var length, blanked int
-	require.NoError(t, sink.scratch.QueryRowContext(
-		t.Context(),
+	require.NoError(t, sink.scratch.QueryRowContext(t.Context(),
 		`SELECT content, content_length, blanked FROM stage_events LIMIT 1`,
 	).Scan(&content, &length, &blanked))
 	require.Empty(t, content)
@@ -161,8 +160,7 @@ func TestCodexStagingDropsOrphanResultEvents(t *testing.T) {
 	defer func() { require.NoError(t, sink.Close()) }()
 
 	large := strings.Repeat("orphan output ", 1000)
-	sink.AppendToolResultEvent(
-		t.Context(), "call_never_registered", nil,
+	sink.AppendToolResultEvent(t.Context(), "call_never_registered", nil,
 		parser.ParsedToolResultEvent{
 			ToolUseID: "call_never_registered",
 			Source:    "function_call_output",
@@ -176,8 +174,7 @@ func TestCodexStagingDropsOrphanResultEvents(t *testing.T) {
 			"sink's toolCallUpdates, which no full-parse consumer reads")
 
 	var rowCount int
-	require.NoError(t, sink.scratch.QueryRowContext(
-		t.Context(),
+	require.NoError(t, sink.scratch.QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM stage_events`,
 	).Scan(&rowCount))
 	assert.Zero(t, rowCount, "an orphan event must not be staged either")
@@ -838,8 +835,7 @@ func assertCodexStagedParity(t *testing.T, uuid, content string) {
 	}, nil)
 
 	updateL, findingsL := computeSignalsAndSecrets(rowL, legacyDBMsgs)
-	require.NoError(t, dbLegacy.ReplaceSessionContent(
-		t.Context(),
+	require.NoError(t, dbLegacy.ReplaceSessionContent(t.Context(),
 		rowL.ID, legacyDBMsgs, updateL, findingsL,
 	))
 

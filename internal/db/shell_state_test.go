@@ -116,17 +116,17 @@ func TestExecutionEvidencePersistence(t *testing.T) {
 	loaded, err = d.GetSessionFull(ctx, session.ID)
 	require.NoError(t, err)
 	require.Empty(t, ExecutionEvidence(*loaded))
-	require.Len(t, ExecutionEvidence(Session{ExecutionEvidenceJSON: "{bad"}), 1)
+	require.Empty(t, ExecutionEvidence(Session{ExecutionEvidenceJSON: "{bad"}))
 }
 
 func TestExecutionEvidenceTrusted(t *testing.T) {
-	require.False(t, ExecutionEvidenceTrusted("codex", 236))
-	require.True(t, ExecutionEvidenceTrusted("codex", 237))
-	require.True(t, ExecutionEvidenceTrusted("claude", 237))
-	require.True(t, ExecutionEvidenceTrusted("pi", 237))
-	require.False(t, ExecutionEvidenceTrusted("codex-cloud", 237))
-	require.False(t, ExecutionEvidenceTrusted("cursor", 237))
-	require.False(t, ExecutionEvidenceTrusted("codebuddy", 999))
+	require.False(t, ExecutionEvidenceTrusted("codex", 236, ""))
+	require.True(t, ExecutionEvidenceTrusted("codex", 237, ""))
+	require.True(t, ExecutionEvidenceTrusted("claude", 237, ""))
+	require.True(t, ExecutionEvidenceTrusted("pi", 237, ""))
+	require.False(t, ExecutionEvidenceTrusted("codex-cloud", 237, ""))
+	require.False(t, ExecutionEvidenceTrusted("cursor", 237, ""))
+	require.False(t, ExecutionEvidenceTrusted("codebuddy", 999, ""))
 	require.Equal(t, dataVersionScopes[236], dataVersionScopes[237])
 }
 
@@ -148,4 +148,39 @@ func TestExecutionEvidenceExportQueue(t *testing.T) {
 	require.Greater(t, second, first)
 	require.NoError(t, d.UpsertSession(ctx, session))
 	require.Equal(t, second, generation())
+}
+
+func TestReviewExecutionTrust(t *testing.T) {
+	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion()+1, ""))
+	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), "{bad"))
+	require.True(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
+}
+
+func TestReviewEmptyCallID(t *testing.T) {
+	states := ShellCallStates([]ToolCall{{ToolName: "Bash", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z"}})
+	require.Len(t, states, 1)
+	require.Equal(t, ShellUnusable, states[0].State)
+}
+
+func TestExecutionEvidenceIncrementalAppend(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	insertSession(t, d, "incremental-evidence", "project")
+	first := parser.ExecutionEvidence{Kind: "gap", Reason: "skipped_record"}
+	_, err := d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{first}})
+	require.NoError(t, err)
+	loaded, err := d.GetSessionFull(ctx, "incremental-evidence")
+	require.NoError(t, err)
+	require.Equal(t, []parser.ExecutionEvidence{first}, ExecutionEvidence(*loaded))
+	_, err = d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{first}})
+	require.NoError(t, err)
+	loaded, err = d.GetSessionFull(ctx, "incremental-evidence")
+	require.NoError(t, err)
+	require.Equal(t, []parser.ExecutionEvidence{first}, ExecutionEvidence(*loaded))
+	second := parser.ExecutionEvidence{Kind: "gap", Reason: "another_record"}
+	_, err = d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{second}})
+	require.NoError(t, err)
+	loaded, err = d.GetSessionFull(ctx, "incremental-evidence")
+	require.NoError(t, err)
+	require.Equal(t, []parser.ExecutionEvidence{first, second}, ExecutionEvidence(*loaded))
 }

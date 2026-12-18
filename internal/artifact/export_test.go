@@ -525,8 +525,7 @@ func TestExportContinuesPastInvalidManifestValue(t *testing.T) {
 	database := testExportDB(t)
 	store := newTestArtifactStore(t)
 	seedSession(t, database, "invalid", "alpha")
-	require.NoError(t, database.UpdateSessionSignals(
-		t.Context(),
+	require.NoError(t, database.UpdateSessionSignals(t.Context(),
 		"invalid", db.SessionSignalUpdate{
 			ContextPressureMax: new(math.Inf(1)),
 		},
@@ -853,8 +852,7 @@ func TestExportKeepsAgentSessionNameSeparateFromUserDisplayName(t *testing.T) {
 		sess.SessionName = &agentName
 	})
 	var storedDisplayName, storedSessionName *string
-	require.NoError(t, database.Reader().QueryRow(
-		t.Context(),
+	require.NoError(t, database.Reader().QueryRow(t.Context(),
 		`SELECT display_name, session_name FROM sessions WHERE id = ?`, "sess-1",
 	).Scan(&storedDisplayName, &storedSessionName))
 	assert.Nil(t, storedDisplayName)
@@ -885,8 +883,7 @@ func TestExportToStorePublishesConfiguredHostnameSession(t *testing.T) {
 	t.Parallel()
 
 	database := testExportDB(t)
-	require.NoError(t, database.SetSyncState(
-		t.Context(),
+	require.NoError(t, database.SetSyncState(t.Context(),
 		"artifact_local_machine_name", "workstation.example",
 	))
 	seedSession(t, database, "sess-hostname", "alpha", func(sess *db.Session) {
@@ -910,8 +907,7 @@ func TestExportPreservesSessionIDsAfterInstallationAdoption(t *testing.T) {
 	database := testExportDB(t)
 	store := newTestArtifactStore(t)
 	sourcePath := filepath.Join(t.TempDir(), "session.jsonl")
-	require.NoError(t, database.SetSyncState(
-		t.Context(),
+	require.NoError(t, database.SetSyncState(t.Context(),
 		"artifact_local_machine_name", "workstation.example",
 	))
 	seedSession(t, database, "hostname-session", "alpha", func(sess *db.Session) {

@@ -1213,6 +1213,7 @@ type IncrementalRequest struct {
 
 // IncrementalOutcome is the append-only parse output.
 type IncrementalOutcome struct {
+	ExecutionEvidence        []ExecutionEvidence
 	SessionID                string
 	Messages                 []ParsedMessage
 	SubagentLinks            []ClaudeSubagentLink

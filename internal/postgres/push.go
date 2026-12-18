@@ -268,8 +268,7 @@ func (s *Sync) pushWithOptions(
 			"reading last_push_at: %w", err,
 		)
 	}
-	storedTargetFingerprint, err := state.GetSyncState(
-		ctx,
+	storedTargetFingerprint, err := state.GetSyncState(ctx,
 		lastPushTargetFingerprintKey,
 	)
 	if err != nil {
@@ -278,8 +277,7 @@ func (s *Sync) pushWithOptions(
 			lastPushTargetFingerprintKey, err,
 		)
 	}
-	boundaryState, err := state.GetSyncState(
-		ctx,
+	boundaryState, err := state.GetSyncState(ctx,
 		lastPushBoundaryStateKey,
 	)
 	if err != nil {
@@ -369,8 +367,7 @@ func (s *Sync) pushWithOptions(
 	// state remains scoped by full effective sync state (including filter
 	// fingerprint when present).
 	var aliasBackfillNeeded bool
-	full, aliasBackfillNeeded, err = applySessionAliasBackfillRequirement(
-		ctx,
+	full, aliasBackfillNeeded, err = applySessionAliasBackfillRequirement(ctx,
 		aliasBackfillState, full,
 	)
 	if err != nil {
@@ -390,8 +387,7 @@ func (s *Sync) pushWithOptions(
 		provenanceBackfillState = state
 	}
 	var provenanceBackfillNeeded bool
-	full, provenanceBackfillNeeded, err = applySessionProvenanceBackfillRequirement(
-		ctx,
+	full, provenanceBackfillNeeded, err = applySessionProvenanceBackfillRequirement(ctx,
 		provenanceBackfillState, full,
 	)
 	if err != nil {
@@ -677,8 +673,7 @@ func (s *Sync) pushWithOptions(
 	externalParents := make(map[string]string)
 	if !full {
 		var bErr error
-		priorFingerprints, _, _, bErr = readBoundaryAndFingerprints(
-			ctx,
+		priorFingerprints, _, _, bErr = readBoundaryAndFingerprints(ctx,
 			state, lastPush,
 		)
 		if bErr != nil {
@@ -804,8 +799,7 @@ func (s *Sync) pushWithOptions(
 	}
 
 	if len(sessions) == 0 {
-		if err := s.savePushState(
-			ctx, state, lastPush, cutoff, runCommitted,
+		if err := s.savePushState(ctx, state, lastPush, cutoff, runCommitted,
 			priorFingerprints, sessionFingerprints, result.Errors,
 		); err != nil {
 			return result, err
@@ -821,20 +815,17 @@ func (s *Sync) pushWithOptions(
 		); err != nil {
 			return result, err
 		}
-		if err := completeSessionAliasBackfill(
-			ctx,
+		if err := completeSessionAliasBackfill(ctx,
 			aliasBackfillState, aliasBackfillNeeded, result,
 		); err != nil {
 			return result, err
 		}
-		if err := completeSessionProvenanceBackfill(
-			ctx,
+		if err := completeSessionProvenanceBackfill(ctx,
 			provenanceBackfillState, provenanceBackfillNeeded, result,
 		); err != nil {
 			return result, err
 		}
-		if err := completeBackfill(
-			ctx,
+		if err := completeBackfill(ctx,
 			state, transcriptRevisionBackfillStateKey, transcriptRevisionBackfillNeeded, result,
 		); err != nil {
 			return result, err
@@ -856,8 +847,7 @@ func (s *Sync) pushWithOptions(
 		if err := completeBackfill(ctx, state, messageDialogueBackfillStateKey, messageDialogueBackfillNeeded, result); err != nil {
 			return result, err
 		}
-		if err := completeTimestampNormalizationBackfill(
-			ctx,
+		if err := completeTimestampNormalizationBackfill(ctx,
 			state, timestampNormalizationBackfillNeeded, result,
 		); err != nil {
 			return result, err
@@ -984,8 +974,7 @@ func (s *Sync) pushWithOptions(
 		}
 	}
 
-	if err := s.savePushState(
-		ctx, state, lastPush, cutoff,
+	if err := s.savePushState(ctx, state, lastPush, cutoff,
 		append(pushed, runCommitted...), priorFingerprints, sessionFingerprints,
 		result.Errors,
 	); err != nil {
@@ -1006,20 +995,17 @@ func (s *Sync) pushWithOptions(
 	); err != nil {
 		return result, err
 	}
-	if err := completeSessionAliasBackfill(
-		ctx,
+	if err := completeSessionAliasBackfill(ctx,
 		aliasBackfillState, aliasBackfillNeeded, result,
 	); err != nil {
 		return result, err
 	}
-	if err := completeSessionProvenanceBackfill(
-		ctx,
+	if err := completeSessionProvenanceBackfill(ctx,
 		provenanceBackfillState, provenanceBackfillNeeded, result,
 	); err != nil {
 		return result, err
 	}
-	if err := completeBackfill(
-		ctx,
+	if err := completeBackfill(ctx,
 		state, transcriptRevisionBackfillStateKey, transcriptRevisionBackfillNeeded, result,
 	); err != nil {
 		return result, err
@@ -1041,8 +1027,7 @@ func (s *Sync) pushWithOptions(
 	if err := completeBackfill(ctx, state, messageDialogueBackfillStateKey, messageDialogueBackfillNeeded, result); err != nil {
 		return result, err
 	}
-	if err := completeTimestampNormalizationBackfill(
-		ctx,
+	if err := completeTimestampNormalizationBackfill(ctx,
 		state, timestampNormalizationBackfillNeeded, result,
 	); err != nil {
 		return result, err
@@ -1150,8 +1135,7 @@ func (s *Sync) syncProjectIdentityObservations(
 	}
 	adoptLegacyFilteredScope := false
 	if s.isFiltered() && publishedRevisionValue == "" {
-		legacyValue, loadErr := state.GetSyncState(
-			ctx,
+		legacyValue, loadErr := state.GetSyncState(ctx,
 			legacyProjectIdentityStateKey+":"+databaseGeneration,
 		)
 		if loadErr != nil {
@@ -1299,8 +1283,7 @@ func (s *Sync) syncProjectIdentityObservations(
 	); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO sync_metadata (key, value) VALUES ($1, '1')
 		ON CONFLICT (key) DO UPDATE SET
 			value = (sync_metadata.value::bigint + 1)::text`,
@@ -1384,8 +1367,7 @@ func (s *Sync) pgPushMarkerMetadataValue(
 	ctx context.Context, key string,
 ) (string, bool, error) {
 	var value string
-	err := s.pg.QueryRowContext(
-		ctx,
+	err := s.pg.QueryRowContext(ctx,
 		`SELECT value FROM sync_metadata WHERE key = $1`,
 		key,
 	).Scan(&value)
@@ -1405,8 +1387,7 @@ func (s *Sync) pgPushMarkerMachineAliases(
 	ctx context.Context, key string,
 ) ([]string, error) {
 	var raw string
-	err := s.pg.QueryRowContext(
-		ctx,
+	err := s.pg.QueryRowContext(ctx,
 		`SELECT value FROM sync_metadata WHERE key = $1`,
 		key,
 	).Scan(&raw)
@@ -1452,8 +1433,7 @@ func (s *Sync) writePushMarker(
 		_ = tx.Rollback()
 		return fmt.Errorf("encoding pg push marker machine aliases: %w", err)
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO sync_metadata (key, value)
 		 VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
@@ -1462,8 +1442,7 @@ func (s *Sync) writePushMarker(
 		_ = tx.Rollback()
 		return fmt.Errorf("writing pg push marker: %w", err)
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO sync_metadata (key, value)
 		 VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
@@ -1545,8 +1524,7 @@ func (s *Sync) pushMarkerID(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("generating push marker id: %w", err)
 	}
 	id = hex.EncodeToString(buf)
-	storedID, err := state.GetOrCreateSyncState(
-		ctx,
+	storedID, err := state.GetOrCreateSyncState(ctx,
 		pushMarkerIDStateKey, id,
 	)
 	if err != nil {
@@ -1830,8 +1808,7 @@ func (s *Sync) pushBatchAttempt(
 		// already advanced updated_at.
 		if !messagesChanged && (findingsChanged || commitLinksChanged || imageTextChanged ||
 			frictionChanged || planUsageChanged || sessionTotalChanged) {
-			if _, err := tx.ExecContext(
-				ctx, `
+			if _, err := tx.ExecContext(ctx, `
 				UPDATE sessions
 				SET updated_at = NOW()
 				WHERE id = $1`,
@@ -1889,14 +1866,12 @@ func finalizePushState(ctx context.Context,
 	priorFingerprints map[string]string,
 	sessionFingerprints map[string]string,
 ) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		"last_push_at", cutoff,
 	); err != nil {
 		return fmt.Errorf("updating last_push_at: %w", err)
 	}
-	return writePushBoundaryState(
-		ctx,
+	return writePushBoundaryState(ctx,
 		local, cutoff, sessions, priorFingerprints,
 		sessionFingerprints,
 	)
@@ -1919,8 +1894,7 @@ func finalizeUnfilteredPushState(ctx context.Context,
 	if errors > 0 {
 		finalizeCutoff = lastPush
 	}
-	return finalizePushState(
-		ctx,
+	return finalizePushState(ctx,
 		local, finalizeCutoff, sessions,
 		priorFingerprints, sessionFingerprints,
 	)
@@ -1938,8 +1912,7 @@ func finalizeFilteredPushState(ctx context.Context,
 	if errors > 0 {
 		finalizeCutoff = lastPush
 	}
-	return finalizePushState(
-		ctx,
+	return finalizePushState(ctx,
 		local, finalizeCutoff, sessions,
 		priorFingerprints, sessionFingerprints,
 	)
@@ -1948,24 +1921,21 @@ func finalizeFilteredPushState(ctx context.Context,
 // clearPushState resets the active watermark and boundary state so
 // that the next push for this sync-state scope starts from scratch.
 func clearPushState(ctx context.Context, local syncStateStore) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		lastPushBoundaryStateKey, "",
 	); err != nil {
 		return fmt.Errorf(
 			"clearing boundary state: %w", err,
 		)
 	}
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		"last_push_at", "",
 	); err != nil {
 		return fmt.Errorf(
 			"clearing last_push_at: %w", err,
 		)
 	}
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		incrementalPushRunStateKey, "",
 	); err != nil {
 		return fmt.Errorf(
@@ -2009,8 +1979,7 @@ func (s *Sync) retireSourceArchiveMetadata(
 			"source_session_project_identity_snapshots",
 			"source_worktree_project_mappings",
 		} {
-			if _, err := tx.ExecContext(
-				ctx,
+			if _, err := tx.ExecContext(ctx,
 				"DELETE FROM "+table+" WHERE source_archive_id = $1",
 				archiveID,
 			); err != nil {
@@ -2087,8 +2056,7 @@ func sessionAliasBackfillNeeded(ctx context.Context, local syncStateStore) (bool
 }
 
 func markSessionAliasBackfillDone(ctx context.Context, local syncStateStore) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		sessionAliasBackfillStateKey, "1",
 	); err != nil {
 		return fmt.Errorf(
@@ -2118,8 +2086,7 @@ func sessionProvenanceBackfillNeeded(ctx context.Context, local syncStateStore) 
 	done, err := local.GetSyncState(ctx, sessionProvenanceBackfillStateKey)
 	if err != nil {
 		return false, fmt.Errorf(
-			"reading session provenance backfill state: %w", err,
-		)
+			"reading session provenance backfill state: %w", err)
 	}
 	return done == "", nil
 }
@@ -2142,13 +2109,11 @@ func applySessionProvenanceBackfillRequirement(ctx context.Context,
 }
 
 func markSessionProvenanceBackfillDone(ctx context.Context, local syncStateStore) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		sessionProvenanceBackfillStateKey, "1",
 	); err != nil {
 		return fmt.Errorf(
-			"marking session provenance backfill done: %w", err,
-		)
+			"marking session provenance backfill done: %w", err)
 	}
 	return nil
 }
@@ -2181,8 +2146,7 @@ func applyBackfillRequirement(ctx context.Context,
 }
 
 func markBackfillDone(ctx context.Context, local syncStateStore, key string) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		key, "1",
 	); err != nil {
 		return fmt.Errorf(
@@ -2234,8 +2198,7 @@ func persistPushTargetFingerprint(ctx context.Context,
 	local syncStateStore,
 	fingerprint string,
 ) error {
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		lastPushTargetFingerprintKey,
 		fingerprint,
 	); err != nil {
@@ -2275,8 +2238,7 @@ func (s *Sync) savePushState(ctx context.Context,
 	if s.isFiltered() {
 		finalize = finalizeFilteredPushState
 	}
-	if err := finalize(
-		ctx, batch, lastPush, cutoff, sessions,
+	if err := finalize(ctx, batch, lastPush, cutoff, sessions,
 		priorFingerprints, sessionFingerprints, sessionErrors,
 	); err != nil {
 		return err
@@ -2331,8 +2293,7 @@ func readBoundaryAndFingerprints(ctx context.Context,
 	boundaryOK bool,
 	err error,
 ) {
-	raw, err := local.GetSyncState(
-		ctx,
+	raw, err := local.GetSyncState(ctx,
 		lastPushBoundaryStateKey,
 	)
 	if err != nil {
@@ -2392,8 +2353,7 @@ func writePushBoundaryState(ctx context.Context,
 			lastPushBoundaryStateKey, err,
 		)
 	}
-	if err := local.SetSyncState(
-		ctx,
+	if err := local.SetSyncState(ctx,
 		lastPushBoundaryStateKey, string(data),
 	); err != nil {
 		return fmt.Errorf(
@@ -2789,8 +2749,7 @@ func deletePGExcludedSessionRows(
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := pg.ExecContext(
-		ctx,
+	if _, err := pg.ExecContext(ctx,
 		`WITH deleted AS (DELETE FROM sessions WHERE id = ANY($1) RETURNING id)
 		DELETE FROM commit_links WHERE NOT retained AND session_id IN (SELECT id FROM deleted)`,
 		ids,
@@ -2920,8 +2879,7 @@ func sessionPushFingerprint(
 	// before friction existed, so upgrading with the setting off does not
 	// re-push the archive. Length prefixes keep the two shapes distinct.
 	if sess.FrictionCount != 0 || sess.FrictionRulesVersion != "" || sess.FrictionHash != "" {
-		fields = append(
-			fields,
+		fields = append(fields,
 			strconv.Itoa(sess.FrictionCount),
 			sess.FrictionRulesVersion,
 			sess.FrictionHash,
@@ -3471,8 +3429,7 @@ func writePGSession(ctx context.Context, tx *sql.Tx, sess db.Session, markerID s
 	pushedMachine := db.MirroredSessionMachine(sess, options.Machine)
 	var existingMachine sql.NullString
 	var existingOwnerMarker sql.NullString
-	checkErr := tx.QueryRowContext(
-		ctx,
+	checkErr := tx.QueryRowContext(ctx,
 		`SELECT machine, owner_marker FROM sessions WHERE id = $1`, sess.ID,
 	).Scan(&existingMachine, &existingOwnerMarker)
 	if checkErr != nil && !errors.Is(checkErr, sql.ErrNoRows) {
@@ -3507,8 +3464,7 @@ func writePGSession(ctx context.Context, tx *sql.Tx, sess db.Session, markerID s
 		if excluded {
 			return errSessionExcluded
 		}
-		refreshErr := tx.QueryRowContext(
-			ctx,
+		refreshErr := tx.QueryRowContext(ctx,
 			`SELECT machine, owner_marker FROM sessions WHERE id = $1`, sess.ID,
 		).Scan(&existingMachine, &existingOwnerMarker)
 		if refreshErr != nil {
@@ -3994,8 +3950,7 @@ func restorePinnedMessages(
 	// database): such a pin survives and wins any target conflict
 	// because it represents the newer user action.
 	for _, pin := range pins {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM pinned_messages
 			WHERE session_id = $1 AND id = $2`,
 			pin.sessionID, pin.id,
@@ -4037,8 +3992,7 @@ func restorePinnedMessages(
 		if pin.saved.note.Valid {
 			note = pin.saved.note.String
 		}
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO pinned_messages (
 				id, session_id, message_id, ordinal,
 				source_uuid, note, created_at
@@ -4097,8 +4051,7 @@ func resolvePinnedMessageTarget(
 		}
 		if pin.sourceUUIDCount == 1 {
 			target, sourceUUID, ok, err := scanPinnedMessageTarget(
-				tx.QueryRowContext(
-					ctx, `
+				tx.QueryRowContext(ctx, `
 					SELECT m.ordinal, m.source_uuid
 					FROM messages m
 					WHERE m.session_id = $1
@@ -4135,8 +4088,7 @@ func resolvePinnedMessageTarget(
 		// multiplicity, so the pin drops instead of attaching to an
 		// arbitrary row.
 		target, sourceUUID, ok, err := scanPinnedMessageTarget(
-			tx.QueryRowContext(
-				ctx, `
+			tx.QueryRowContext(ctx, `
 				SELECT m.ordinal, m.source_uuid
 				FROM messages m
 				WHERE m.session_id = $1
@@ -4181,8 +4133,7 @@ func resolvePinnedMessageTarget(
 	// instead could attach the pin to an earlier equal message that
 	// shifted into its place.
 	target, sourceUUID, ok, err := scanPinnedMessageTarget(
-		tx.QueryRowContext(
-			ctx, `
+		tx.QueryRowContext(ctx, `
 			SELECT m.ordinal, m.source_uuid
 			FROM messages m
 			WHERE m.session_id = $1
@@ -4249,8 +4200,7 @@ func preferResolvedPostgresPin(
 func localMessageRoleTimePGFingerprint(ctx context.Context,
 	local *db.DB, sessionID string,
 ) (string, error) {
-	return local.MessageRoleTimeFingerprintWithTimestampNormalizer(
-		ctx,
+	return local.MessageRoleTimeFingerprintWithTimestampNormalizer(ctx,
 		sessionID,
 		pgPushTimestampFingerprintText,
 	)
@@ -4295,8 +4245,7 @@ func bulkInsertMessages(
 				b.WriteByte(',')
 			}
 			p := j*columns + 1
-			fmt.Fprintf(
-				&b,
+			fmt.Fprintf(&b,
 				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
 				p, p+1, p+2, p+3, p+4,
 				p+5, p+6, p+7, p+8, p+9,
@@ -4324,8 +4273,7 @@ func bulkInsertMessages(
 			}
 			tokenUsage := sanitizePG(string(m.TokenUsage))
 			usageOutputTokens, usageWebSearchRequests := messageUsageCounters(tokenUsage)
-			args = append(
-				args,
+			args = append(args,
 				sessionID, m.Ordinal, sanitizePG(m.Role),
 				sanitizePG(m.Content),
 				sanitizePG(m.ThinkingText), dialogue, ts,
@@ -4386,8 +4334,7 @@ func bulkInsertUsageEvents(
 				b.WriteByte(',')
 			}
 			p := j*15 + 1
-			fmt.Fprintf(
-				&b,
+			fmt.Fprintf(&b,
 				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
 				p, p+1, p+2, p+3, p+4, p+5, p+6,
 				p+7, p+8, p+9, p+10, p+11, p+12, p+13, p+14,
@@ -4407,8 +4354,7 @@ func bulkInsertUsageEvents(
 			if ev.Cost != nil {
 				cost = ev.Cost.Microdollars
 			}
-			args = append(
-				args,
+			args = append(args,
 				ev.SessionID,
 				ordinal,
 				sanitizePG(ev.Source),
@@ -4471,8 +4417,7 @@ func bulkInsertCursorUsageEvents(
 				width++
 			}
 			p := j*width + 1
-			fmt.Fprintf(
-				&b,
+			fmt.Fprintf(&b,
 				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d",
 				p, p+1, p+2, p+3, p+4, p+5, p+6,
 				p+7, p+8, p+9, p+10, p+11, p+12, p+13,
@@ -4489,8 +4434,7 @@ func bulkInsertCursorUsageEvents(
 			if agent == "" {
 				agent = "cursor"
 			}
-			args = append(
-				args,
+			args = append(args,
 				occurredAt,
 				sanitizePG(ev.Model),
 				sanitizePG(ev.Kind),
@@ -4563,8 +4507,7 @@ func bulkInsertToolCalls(
 				p, p+1, p+2, p+3, p+4, p+5,
 				p+6, p+7, p+8, p+9, p+10, p+11, p+12, p+13, p+14, p+15,
 			)
-			args = append(
-				args,
+			args = append(args,
 				sessionID,
 				sanitizePG(r.tc.ToolName),
 				sanitizePG(r.tc.Category),
@@ -4645,8 +4588,7 @@ func bulkInsertToolResultEvents(
 					sessionID, r.ordinal, err,
 				)
 			}
-			args = append(
-				args,
+			args = append(args,
 				sessionID,
 				r.ordinal,
 				r.index,
@@ -4680,8 +4622,7 @@ func bulkInsertToolResultEvents(
 func (s *Sync) pushSecretFindings(
 	ctx context.Context, tx pgSessionExecer, sessionID string,
 ) (bool, error) {
-	res, err := tx.ExecContext(
-		ctx,
+	res, err := tx.ExecContext(ctx,
 		`DELETE FROM secret_findings WHERE session_id = $1`,
 		sessionID,
 	)
@@ -4736,15 +4677,13 @@ func bulkInsertSecretFindings(ctx context.Context, tx pgSessionExecer, sessionID
 				b.WriteByte(',')
 			}
 			p := j*cols + 1
-			fmt.Fprintf(
-				&b,
+			fmt.Fprintf(&b,
 				"($%d,$%d,$%d,$%d,$%d,"+
 					"$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
 				p, p+1, p+2, p+3, p+4,
 				p+5, p+6, p+7, p+8, p+9, p+10, p+11,
 			)
-			args = append(
-				args,
+			args = append(args,
 				f.SessionID, f.RuleName, f.Confidence,
 				f.LocationKind, f.MessageOrdinal,
 				f.CallIndex, f.EventIndex,
@@ -4949,8 +4888,7 @@ func (s *Sync) syncCursorUsageTable(ctx context.Context, full, conversations boo
 	if err := bulkInsertCursorUsageEvents(ctx, tx, selected, conversations); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO sync_metadata (key, value) VALUES ($1, $2)
 		ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
 		key, strconv.FormatInt(maxID, 10)+":"+s.databaseGeneration,
@@ -4970,14 +4908,12 @@ func lockCuratedCodexThreads(ctx context.Context, tx *sql.Tx, ids []string) ([]s
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		`SELECT 1 FROM sessions WHERE id = ANY($1) ORDER BY id FOR UPDATE`, ids,
 	); err != nil {
 		return nil, fmt.Errorf("locking Codex threads: %w", err)
 	}
-	rows, err := tx.QueryContext(
-		ctx, `
+	rows, err := tx.QueryContext(ctx, `
 		SELECT s.id FROM sessions s
 		WHERE s.id = ANY($1) AND (
 			EXISTS (SELECT 1 FROM pinned_messages p WHERE p.session_id = s.id)

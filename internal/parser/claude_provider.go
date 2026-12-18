@@ -405,11 +405,14 @@ func (p *claudeProvider) ParseIncremental(
 		return IncrementalOutcome{ForceReplace: true, FullParseReason: "sibling subagent transcript"},
 			IncrementalNeedsFullParse, nil
 	}
+	var evidence []ExecutionEvidence
+	scan := claudeIncrementalScanFor(req)
+	scan.evidence = &evidence
 	newMsgs, links, endedAt, consumed, err := claudeParseSessionFrom(
 		ctx,
 		path,
 		req.Offset,
-		claudeIncrementalScanFor(req),
+		scan,
 	)
 	if err != nil {
 		if IsIncrementalFullParseFallback(err) || errorsIsClaudeDAG(err) {
@@ -426,10 +429,11 @@ func (p *claudeProvider) ParseIncremental(
 	if len(newMsgs) == 0 {
 		if consumed > 0 {
 			outcome := IncrementalOutcome{
-				SessionID:     req.SessionID,
-				SubagentLinks: links,
-				EndedAt:       endedAt,
-				ConsumedBytes: consumed,
+				ExecutionEvidence: evidence,
+				SessionID:         req.SessionID,
+				SubagentLinks:     links,
+				EndedAt:           endedAt,
+				ConsumedBytes:     consumed,
 			}
 			if req.Offset+consumed < req.Fingerprint.Size {
 				// A half-written record follows; the stored status can't be kept.
@@ -437,12 +441,13 @@ func (p *claudeProvider) ParseIncremental(
 			}
 			return outcome, IncrementalApplied, nil
 		}
-		return IncrementalOutcome{}, IncrementalNoNewData, nil
+		return IncrementalOutcome{ExecutionEvidence: evidence}, IncrementalNoNewData, nil
 	}
 	if req.StoredUserMessageCount == 0 && req.StoredSessionKind == "" && req.StoredEntrypoint == "sdk-cli" && slices.ContainsFunc(newMsgs, isRealClaudeUserMessage) {
 		return IncrementalOutcome{ForceReplace: true, FullParseReason: "first real prompt"}, IncrementalNeedsFullParse, nil
 	}
 	outcome := claudeAppendOutcome(newMsgs)
+	outcome.ExecutionEvidence = evidence
 	outcome.SessionID, outcome.SubagentLinks = req.SessionID, links
 	outcome.EndedAt, outcome.ConsumedBytes = endedAt, consumed
 	return outcome, IncrementalApplied, nil

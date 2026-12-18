@@ -267,8 +267,7 @@ func (s *Store) FindSessionIDsByPartial(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := s.pg.QueryContext(
-		ctx,
+	rows, err := s.pg.QueryContext(ctx,
 		`SELECT id FROM sessions
 		 WHERE strpos(id, $1) > 0 AND deleted_at IS NULL
 		 ORDER BY COALESCE(ended_at, started_at, created_at) DESC
@@ -382,8 +381,7 @@ func (s *Store) DecodeCursor(
 		return db.SessionCursor{},
 			fmt.Errorf(
 				"%w: invalid signature encoding: %w",
-				db.ErrInvalidCursor, err,
-			)
+				db.ErrInvalidCursor, err)
 	}
 
 	s.runtimeState().cursorMu.RLock()
@@ -912,8 +910,7 @@ func (s *Store) FindSessionIDsByRawSuffix(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := s.pg.QueryContext(
-		ctx,
+	rows, err := s.pg.QueryContext(ctx,
 		`SELECT id FROM sessions
 		 WHERE `+pgSessionIDTailExpr+` = $3
 		   AND (id = $1
@@ -1338,8 +1335,7 @@ func (s *Store) SearchBranchNames(
 	}
 	if query.Search != "" {
 		q += ` AND git_branch ILIKE ` + pb.add(
-			"%"+db.EscapeLikePattern(query.Search)+"%",
-		) + ` ESCAPE '\'`
+			"%"+db.EscapeLikePattern(query.Search)+"%") + ` ESCAPE '\'`
 	}
 	limitPlaceholder := pb.add(query.Limit + 1)
 	q += ` GROUP BY git_branch

@@ -2547,8 +2547,7 @@ func initializeSchemaUpgradeMetadata(ctx context.Context, tx *sql.Tx) error {
 		{archiveMetadataArchiveIDKey, archiveID},
 		{archiveMetadataArchiveSaltKey, hex.EncodeToString(random)},
 	} {
-		if _, err := tx.ExecContext(
-			ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO archive_metadata (key, value)
 			VALUES (?, ?)
 			ON CONFLICT(key) DO UPDATE SET
@@ -2869,8 +2868,7 @@ func checkReadOnlySchemaCompatibility(ctx context.Context, conn *sql.DB) error {
 
 func (db *DB) hasCursorUsageTable(ctx context.Context) bool {
 	var n int
-	err := db.getReader().QueryRow(
-		ctx,
+	err := db.getReader().QueryRow(ctx,
 		"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cursor_usage_events'",
 	).Scan(&n)
 	return err == nil && n == 1
@@ -2982,8 +2980,7 @@ func readUserVersion(ctx context.Context, conn interface {
 },
 ) (int, bool, error) {
 	var version int
-	err := conn.QueryRowContext(
-		ctx,
+	err := conn.QueryRowContext(ctx,
 		"PRAGMA user_version",
 	).Scan(&version)
 	if err != nil {
@@ -3810,8 +3807,7 @@ func applySchemaColumnMigrations(ctx context.Context, w *writerHandle, progress 
 	}
 	if _, err := tx.ExecContext(ctx, provider_freshnessDDL); err != nil {
 		return fmt.Errorf(
-			"creating provider_freshness side-table: %w", err,
-		)
+			"creating provider_freshness side-table: %w", err)
 	}
 
 	if err := applyColumnMigrations(
@@ -4280,8 +4276,7 @@ func (db *DB) migrateColumns(ctx context.Context, progress OpenProgressFunc, def
 		}
 	}
 
-	if _, err := w.ExecContext(
-		ctx, `
+	if _, err := w.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS remote_skipped_files (
 			host       TEXT NOT NULL,
 			path       TEXT NOT NULL,
@@ -4616,8 +4611,7 @@ func (db *DB) setArtifactOrigin(ctx context.Context, origin string, adopt bool) 
 			return err
 		}
 		var existing string
-		err := tx.QueryRowContext(
-			ctx,
+		err := tx.QueryRowContext(ctx,
 			`SELECT value FROM pg_sync_state WHERE key = 'artifact_origin_id'`,
 		).Scan(&existing)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -4629,8 +4623,7 @@ func (db *DB) setArtifactOrigin(ctx context.Context, origin string, adopt bool) 
 				return nil
 			}
 		}
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO pg_sync_state (key, value)
 			 VALUES ('artifact_origin_id', ?)
 			 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -4890,8 +4883,7 @@ func (db *DB) scrubProjectIdentityGitRemoteCredentialsLocked(ctx context.Context
 	); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO stats (key, value) VALUES (?, '1')
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		projectIdentityRemoteScrubCompletedKey,
@@ -4972,8 +4964,7 @@ func ensureUsageIndexesLocked(ctx context.Context, w *writerHandle) error {
 	if _, err := w.Exec(ctx, `DROP INDEX IF EXISTS idx_messages_usage_covering`); err != nil {
 		return fmt.Errorf("dropping superseded usage covering index: %w", err)
 	}
-	if err := ensureIndexColumnsLocked(
-		ctx,
+	if err := ensureIndexColumnsLocked(ctx,
 		w, "idx_messages_usage_timestamp", []string{"timestamp", "session_id"},
 		`CREATE INDEX IF NOT EXISTS idx_messages_usage_timestamp
 		 ON messages(timestamp, session_id)
@@ -4981,8 +4972,7 @@ func ensureUsageIndexesLocked(ctx context.Context, w *writerHandle) error {
 	); err != nil {
 		return err
 	}
-	if err := ensureIndexColumnsLocked(
-		ctx,
+	if err := ensureIndexColumnsLocked(ctx,
 		w, "idx_messages_usage_session_covering", usageSessionCoveringIndexColumns,
 		`CREATE INDEX IF NOT EXISTS idx_messages_usage_session_covering
 		 ON messages(session_id, ordinal, timestamp, role, model, provider_id,
@@ -4992,8 +4982,7 @@ func ensureUsageIndexesLocked(ctx context.Context, w *writerHandle) error {
 	); err != nil {
 		return err
 	}
-	if err := ensureIndexColumnsLocked(
-		ctx,
+	if err := ensureIndexColumnsLocked(ctx,
 		w, "idx_messages_activity_timestamp",
 		[]string{"timestamp", "session_id", "ordinal", "model"},
 		`CREATE INDEX IF NOT EXISTS idx_messages_activity_timestamp
@@ -5077,8 +5066,7 @@ func ensureIndexColumnsWithHookLocked(ctx context.Context,
 			return fmt.Errorf("starting index %s rebuild: %w", name, err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`DROP INDEX IF EXISTS `+name,
 		); err != nil {
 			return fmt.Errorf("dropping stale index %s: %w", name, err)
@@ -5098,8 +5086,7 @@ func ensureIndexColumnsWithHookLocked(ctx context.Context,
 
 func tableHasRowsLocked(ctx context.Context, w *writerHandle, table string) (bool, error) {
 	var populated bool
-	if err := w.QueryRow(
-		ctx,
+	if err := w.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM "`+table+`")`,
 	).Scan(&populated); err != nil {
 		return false, err
@@ -5115,8 +5102,7 @@ const clearAutomationAuditSQL = `UPDATE sessions SET automation_audit = 0 WHERE 
 func (db *DB) backfillIsAutomatedLocked(ctx context.Context, w *writerHandle) error {
 	current := ClassifierHash()
 	var stored string
-	err := w.QueryRow(
-		ctx,
+	err := w.QueryRow(ctx,
 		`SELECT value FROM stats WHERE key = ?`,
 		ClassifierHashKey,
 	).Scan(&stored)
@@ -5139,8 +5125,7 @@ func (db *DB) backfillIsAutomatedLocked(ctx context.Context, w *writerHandle) er
 		// Usage-only archives deliberately discard the text this migration
 		// audits. Session writes classify while raw parser/importer data is
 		// still available, so the stored flag is the durable authority here.
-		_, err := w.Exec(
-			ctx,
+		_, err := w.Exec(ctx,
 			`INSERT INTO stats (key, value) VALUES (?, ?)
 			 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 			ClassifierHashKey, current,
@@ -5162,14 +5147,12 @@ func (db *DB) backfillIsAutomatedLocked(ctx context.Context, w *writerHandle) er
 		return err
 	}
 
-	if err := batchUpdateAutomated(
-		ctx,
+	if err := batchUpdateAutomated(ctx,
 		w, setIDs, 1,
 	); err != nil {
 		return err
 	}
-	if err := batchUpdateAutomated(
-		ctx,
+	if err := batchUpdateAutomated(ctx,
 		w, clearIDs, 0,
 	); err != nil {
 		return err
@@ -5177,8 +5160,7 @@ func (db *DB) backfillIsAutomatedLocked(ctx context.Context, w *writerHandle) er
 	if err := reconcileParentlessWorkers(ctx, w, matchingHash); err != nil {
 		return err
 	}
-	if _, err := w.Exec(
-		ctx,
+	if _, err := w.Exec(ctx,
 		clearAutomationAuditSQL,
 	); err != nil {
 		return fmt.Errorf("marking automation audit rows fresh: %w", err)
@@ -5195,8 +5177,7 @@ func (db *DB) backfillIsAutomatedLocked(ctx context.Context, w *writerHandle) er
 	// stats.value is INTEGER affinity; SQLite stores hex text
 	// here verbatim. Switching to STRICT tables would require
 	// moving this row to a TEXT-typed table.
-	if _, err := w.Exec(
-		ctx,
+	if _, err := w.Exec(ctx,
 		`INSERT INTO stats (key, value) VALUES (?, ?)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		ClassifierHashKey, current,
@@ -5330,8 +5311,7 @@ func (db *DB) shouldRunToolCallFieldBackfillLocked(ctx context.Context,
 	w *writerHandle,
 ) (bool, error) {
 	var done int
-	if err := w.QueryRow(
-		ctx,
+	if err := w.QueryRow(ctx,
 		`SELECT count(*)
 		 FROM stats
 		 WHERE key = ? AND value != 0`,
@@ -5349,8 +5329,7 @@ func (db *DB) shouldRunToolCallFieldBackfillLocked(ctx context.Context,
 func (db *DB) markToolCallFieldBackfillDoneLocked(ctx context.Context,
 	w *writerHandle,
 ) error {
-	if _, err := w.Exec(
-		ctx,
+	if _, err := w.Exec(ctx,
 		`INSERT INTO stats (key, value)
 		 VALUES (?, 1)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -5374,8 +5353,7 @@ func (db *DB) ForceBackfillIsAutomated(ctx context.Context) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	w := db.getWriter()
-	if _, err := w.Exec(
-		ctx,
+	if _, err := w.Exec(ctx,
 		`DELETE FROM stats WHERE key = ?`,
 		ClassifierHashKey,
 	); err != nil {
@@ -5421,8 +5399,7 @@ func applyAutomatedBatchLocked(
 		args[j+1] = id
 		phs[j] = "?"
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		"UPDATE sessions"+
 			" SET is_automated = ?,"+
 			"     local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"+
@@ -5439,8 +5416,7 @@ func applyAutomatedBatchLocked(
 		return err
 	}
 	for _, u := range updates {
-		if _, err := tx.ExecContext(
-			ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE sessions
 			 SET outcome = ?,
 			     outcome_confidence = ?,
@@ -5471,8 +5447,7 @@ func loadAutomatedSignalRefreshesTx(
 		args[j] = id
 		phs[j] = "?"
 	}
-	rows, err := tx.QueryContext(
-		ctx,
+	rows, err := tx.QueryContext(ctx,
 		`SELECT s.id, s.is_automated, s.message_count, s.ended_at,
 		        s.ended_with_role, s.final_failure_streak,
 		        s.signals_pending_since, s.has_tool_calls,
@@ -5599,8 +5574,7 @@ func (db *DB) backfillSessionGitBranchFromSnapshotsLocked(ctx context.Context,
 	w *writerHandle,
 ) error {
 	var done int
-	if err := w.QueryRow(
-		ctx,
+	if err := w.QueryRow(ctx,
 		`SELECT count(*)
 		 FROM stats
 		 WHERE key = ? AND value != 0`,
@@ -5651,8 +5625,7 @@ func (db *DB) backfillSessionGitBranchFromSnapshotsLocked(ctx context.Context,
 	if err != nil {
 		return fmt.Errorf("backfilling session git_branch from snapshots: %w", err)
 	}
-	if _, err := tx.ExecContext(
-		ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO stats (key, value) VALUES (?, 1)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		sessionGitBranchBackfillStatsKey,
@@ -5680,8 +5653,7 @@ func (db *DB) shouldRunTokenCoverageRepairLocked(ctx context.Context,
 	w *writerHandle,
 ) (bool, error) {
 	var done int
-	if err := w.QueryRow(
-		ctx,
+	if err := w.QueryRow(ctx,
 		`SELECT count(*)
 		 FROM stats
 		 WHERE key = ? AND value != 0`,
@@ -5697,8 +5669,7 @@ func (db *DB) shouldRunTokenCoverageRepairLocked(ctx context.Context,
 func (db *DB) markTokenCoverageRepairDoneLocked(ctx context.Context,
 	w *writerHandle,
 ) error {
-	if _, err := w.Exec(
-		ctx,
+	if _, err := w.Exec(ctx,
 		`INSERT INTO stats (key, value)
 		 VALUES (?, 1)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -5750,8 +5721,7 @@ func (db *DB) backfillMessageTokenCoverageLocked(ctx context.Context,
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	stmt, err := tx.PrepareContext(
-		ctx,
+	stmt, err := tx.PrepareContext(ctx,
 		`UPDATE messages
 		 SET has_context_tokens = ?, has_output_tokens = ?
 		 WHERE id = ?`,
@@ -5765,8 +5735,7 @@ func (db *DB) backfillMessageTokenCoverageLocked(ctx context.Context,
 
 	sessions := make(map[string]struct{})
 	for _, candidate := range candidates {
-		if _, err := stmt.ExecContext(
-			ctx,
+		if _, err := stmt.ExecContext(ctx,
 			candidate.hasContext, candidate.hasOutput, candidate.id,
 		); err != nil {
 			return 0, fmt.Errorf(
@@ -5793,8 +5762,7 @@ func (db *DB) backfillMessageTokenCoverageLocked(ctx context.Context,
 func (db *DB) messageTokenCoverageBackfillCandidatesLocked(ctx context.Context,
 	w *writerHandle,
 ) ([]messageTokenCoverageBackfillCandidate, error) {
-	rows, err := w.Query(
-		ctx,
+	rows, err := w.Query(ctx,
 		`SELECT id, session_id, token_usage, context_tokens, output_tokens,
 			has_context_tokens, has_output_tokens
 		 FROM messages
@@ -5867,8 +5835,7 @@ func (db *DB) backfillSessionTokenCoverageLocked(ctx context.Context,
 		return 0, nil
 	}
 
-	msgCoverage, err := db.batchLoadMessageCoverage(
-		ctx,
+	msgCoverage, err := db.batchLoadMessageCoverage(ctx,
 		w, candidates,
 	)
 	if err != nil {
@@ -5887,8 +5854,7 @@ func (db *DB) backfillSessionTokenCoverageLocked(ctx context.Context,
 func (db *DB) loadSessionCoverageCandidates(ctx context.Context,
 	w *writerHandle,
 ) ([]SessionCoverageCandidate, error) {
-	rows, err := w.Query(
-		ctx,
+	rows, err := w.Query(ctx,
 		`SELECT id, total_output_tokens, peak_context_tokens,
 			has_total_output_tokens, has_peak_context_tokens
 		 FROM sessions
@@ -5940,8 +5906,7 @@ func (db *DB) batchLoadMessageCoverage(ctx context.Context,
 				args[i] = c.ID
 				placeholders[i] = "?"
 			}
-			rows, err := w.Query(
-				ctx,
+			rows, err := w.Query(ctx,
 				`SELECT session_id, has_context_tokens,
 				has_output_tokens
 			 FROM messages
@@ -6005,8 +5970,7 @@ func (db *DB) applySessionCoverageUpdates(ctx context.Context,
 	// sync_marker signal, so this one-time repair would otherwise leave
 	// already-pushed rows stale until an unrelated change re-selected them
 	// (see updateSessionSignalsTx for the same pattern).
-	stmt, err := tx.PrepareContext(
-		ctx,
+	stmt, err := tx.PrepareContext(ctx,
 		`UPDATE sessions
 		 SET has_total_output_tokens = ?,
 		     has_peak_context_tokens = ?,
@@ -6021,8 +5985,7 @@ func (db *DB) applySessionCoverageUpdates(ctx context.Context,
 	defer stmt.Close()
 
 	for _, u := range updates {
-		if _, err := stmt.ExecContext(
-			ctx,
+		if _, err := stmt.ExecContext(ctx,
 			u.HasTotal, u.HasPeak, u.ID,
 		); err != nil {
 			return 0, fmt.Errorf(
@@ -6314,8 +6277,7 @@ func (db *DB) DropFTS(ctx context.Context) error {
 			return fmt.Errorf("drop fts (%s): %w", s, err)
 		}
 	}
-	if _, err := tx.ExecContext(
-		ctx,
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM stats WHERE key IN (?, ?, ?)", cjkFTSFingerprintStatsKey, searchCorpusVersionStatsKey, toolSubstringStateKey,
 	); err != nil {
 		return fmt.Errorf("clearing FTS versions: %w", err)
@@ -6517,8 +6479,7 @@ func (db *DB) HasCJKFTS(ctx context.Context) (available bool) {
 		}
 	}()
 	var storedFingerprint string
-	if err := db.getReader().QueryRow(
-		ctx,
+	if err := db.getReader().QueryRow(ctx,
 		"SELECT CAST(value AS TEXT) FROM stats WHERE key = ?",
 		cjkFTSFingerprintStatsKey,
 	).Scan(&storedFingerprint); err != nil ||
@@ -6526,16 +6487,14 @@ func (db *DB) HasCJKFTS(ctx context.Context) (available bool) {
 		return false
 	}
 	var hasPendingSessions bool
-	if err := db.getReader().QueryRow(
-		ctx, `
+	if err := db.getReader().QueryRow(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM messages_cjk_fts_pending_sessions LIMIT 1
 		)`,
 	).Scan(&hasPendingSessions); err != nil || hasPendingSessions {
 		return false
 	}
-	_, err := db.getReader().Exec(
-		ctx,
+	_, err := db.getReader().Exec(ctx,
 		"SELECT 1 FROM messages_cjk_fts LIMIT 1",
 	)
 	return err == nil
@@ -6569,16 +6528,14 @@ func (db *DB) init(ctx context.Context, progress OpenProgressFunc, deferMessageF
 	// Add result_content column to tool_calls if not present
 	// (non-destructive migration for existing databases).
 	var rcCount int
-	if err := w.QueryRowContext(
-		ctx,
+	if err := w.QueryRowContext(ctx,
 		`SELECT count(*) FROM pragma_table_info('tool_calls')`+
 			` WHERE name = 'result_content'`,
 	).Scan(&rcCount); err != nil {
 		return fmt.Errorf("probing result_content column: %w", err)
 	}
 	if rcCount == 0 {
-		if _, err := w.ExecContext(
-			ctx,
+		if _, err := w.ExecContext(ctx,
 			`ALTER TABLE tool_calls ADD COLUMN result_content TEXT`,
 		); err != nil {
 			return fmt.Errorf("adding result_content column: %w", err)
@@ -6597,8 +6554,7 @@ func (db *DB) init(ctx context.Context, progress OpenProgressFunc, deferMessageF
 
 	progress.report("Initializing full-text search")
 	var fts5Available bool
-	if err := w.QueryRowContext(
-		ctx,
+	if err := w.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM pragma_module_list WHERE name = 'fts5')`,
 	).Scan(&fts5Available); err != nil {
 		return fmt.Errorf("checking full-text search modules: %w", err)
@@ -6606,8 +6562,7 @@ func (db *DB) init(ctx context.Context, progress OpenProgressFunc, deferMessageF
 
 	// Check if FTS table exists before trying to create it
 	var ftsCount int
-	if err := w.QueryRowContext(
-		ctx,
+	if err := w.QueryRowContext(ctx,
 		"SELECT count(*) FROM sqlite_master"+
 			" WHERE type='table' AND name='messages_fts'",
 	).Scan(&ftsCount); err != nil {
@@ -6730,8 +6685,7 @@ func (db *DB) CloseContext(ctx context.Context) error {
 		}
 		errs = append(errs, fmt.Errorf(
 			"db connections still in use at close deadline; "+
-				"write ownership is not safe to release: %w", closeErr,
-		))
+				"write ownership is not safe to release: %w", closeErr))
 	}
 	return errors.Join(errs...)
 }
@@ -6909,8 +6863,7 @@ func (db *DB) closeConnectionsLocked(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf(
 			"db connections still in use %v after close; "+
 				"database file is not safe to replace",
-			closeDrainTimeout,
-		))
+			closeDrainTimeout))
 	}
 
 	// A write barrier (CloseWriter) may have closed the writer pool earlier,
@@ -6945,8 +6898,7 @@ func checkpointWALWithoutWriter(ctx context.Context, path string) error {
 	}
 	defer conn.Close()
 	var busy, logPages, checkpointedPages int
-	if err := conn.QueryRowContext(
-		ctx,
+	if err := conn.QueryRowContext(ctx,
 		"PRAGMA wal_checkpoint(TRUNCATE)",
 	).Scan(&busy, &logPages, &checkpointedPages); err != nil {
 		return fmt.Errorf("final wal checkpoint: %w", err)
@@ -7142,8 +7094,7 @@ func (db *DB) CloseWriter() error {
 		db.retainUndrainedPools(undrained)
 		return fmt.Errorf(
 			"writer connection still in use %v after close; "+
-				"keeping write ownership", closeDrainTimeout,
-		)
+				"keeping write ownership", closeDrainTimeout)
 	}
 	return nil
 }
@@ -7253,8 +7204,7 @@ func (db *DB) SetSyncState(ctx context.Context, key, value string) error {
 		return err
 	}
 	defer db.mu.Unlock()
-	_, err := db.getWriter().Exec(
-		ctx,
+	_, err := db.getWriter().Exec(ctx,
 		setSyncStateQuery,
 		key, value,
 	)
@@ -7275,8 +7225,7 @@ func (db *DB) SetSyncStatesForDatabase(
 ) error {
 	return db.Update(ctx, func(tx *sql.Tx) error {
 		var current string
-		if err := tx.QueryRowContext(
-			ctx,
+		if err := tx.QueryRowContext(ctx,
 			`SELECT value FROM archive_metadata WHERE key = ?`,
 			archiveMetadataDatabaseIDKey,
 		).Scan(&current); err != nil {
@@ -7302,8 +7251,7 @@ func (db *DB) DeleteSyncStateByPrefix(ctx context.Context, prefix string) error 
 	}
 	defer db.mu.Unlock()
 	escaped := escapeSyncStatePrefix(prefix)
-	_, err := db.getWriter().Exec(
-		ctx,
+	_, err := db.getWriter().Exec(ctx,
 		"DELETE FROM pg_sync_state WHERE key LIKE ? ESCAPE '\\'",
 		escaped+"%",
 	)
@@ -7314,8 +7262,7 @@ func (db *DB) DeleteSyncStateByPrefix(ctx context.Context, prefix string) error 
 func (db *DB) DeleteSyncState(ctx context.Context, key string) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	_, err := db.getWriter().Exec(
-		ctx,
+	_, err := db.getWriter().Exec(ctx,
 		deleteSyncStateQuery, key,
 	)
 	return err
@@ -7369,8 +7316,7 @@ func (db *DB) GetOrCreateSyncState(ctx context.Context, key, defaultValue string
 	defer db.mu.Unlock()
 	w := db.getWriter()
 	var value string
-	err := w.QueryRow(
-		ctx,
+	err := w.QueryRow(ctx,
 		`INSERT INTO pg_sync_state (key, value)
 		 VALUES (?, ?)
 		 ON CONFLICT(key) DO NOTHING
@@ -7383,8 +7329,7 @@ func (db *DB) GetOrCreateSyncState(ctx context.Context, key, defaultValue string
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	err = w.QueryRow(
-		ctx,
+	err = w.QueryRow(ctx,
 		"SELECT value FROM pg_sync_state WHERE key = ?", key,
 	).Scan(&value)
 	return value, err

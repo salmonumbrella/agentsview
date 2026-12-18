@@ -66,6 +66,7 @@ type codexSessionIndexEntry struct {
 // codexSessionBuilder accumulates state while scanning a Codex
 // JSONL session file line by line.
 type codexSessionBuilder struct {
+	detachedCalls      map[string]bool
 	sourceLine         int
 	sourceTurnID       string
 	sourceInTurn       bool
@@ -1201,6 +1202,16 @@ func (b *codexSessionBuilder) handleFunctionCall(
 			MessageOrdinal: messageOrdinal,
 			CallIndex:      0,
 		}
+		if DetachedCommand(call.InputJSON) {
+			if b.detachedCalls == nil {
+				b.detachedCalls = make(map[string]bool)
+			}
+			b.detachedCalls[callID] = true
+			// The cursor does not persist detached execution state. Reparse on append.
+			b.checkpointUnsafe = true
+		} else {
+			delete(b.detachedCalls, callID)
+		}
 		if !b.rememberToolCall(callID, outputName, position) {
 			b.checkpointUnsafe = true
 		}
@@ -1349,7 +1360,7 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 				Source:    source,
 				Status:    status,
 				Content:   text,
-				Terminal:  ResultTerminal(text),
+				Terminal:  !b.detachedCalls[callID] && b.toolCallNameForOutput(callID) != "execute_code" && ResultTerminal(text),
 				ProcessID: ResultProcessID(text, ""),
 				Timestamp: ts,
 			})
@@ -2582,12 +2593,17 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		p.spec.agent, includeExec, p.parentTurnResolver(ctx, path), sink,
 	)
 	malformedLines := 0
+	var gaps executionGaps
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, codexCursorState{}, false, nil, "", "", err
 		}
+		skippedBefore := lr.SkippedLines()
 		line, ok := lr.next()
+		if lr.SkippedLines() > skippedBefore {
+			gaps.lost()
+		}
 		if !ok {
 			break
 		}
@@ -2597,9 +2613,11 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 			// unterminated tail only when the caller owns a stable snapshot.
 			if lr.terminated || p.Config.StableSourceSnapshots {
 				malformedLines++
+				gaps.lost()
 			}
 			continue
 		}
+		gaps.timestamp(extractTimestamp(line))
 		skip, err := b.processLine(ctx, line)
 		if err != nil {
 			return nil, nil, codexCursorState{}, false, nil, "", "", err
@@ -2730,7 +2748,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		SessionName:        sessionName,
 		SessionNamePresent: sessionNamePresent,
 		MalformedLines:     malformedLines + lr.SkippedLines(),
-		ExecutionEvidence:  executionGap(malformedLines+lr.SkippedLines(), "skipped_record"),
+		ExecutionEvidence:  gaps.evidence,
 		StartedAt:          b.startedAt,
 		EndedAt:            b.endedAt,
 		MessageCount:       len(msgs),
@@ -3012,8 +3030,7 @@ func (p *codexProvider) seedCodexIncrementalState(ctx context.Context,
 		)
 	}
 	defer f.Close()
-	seed, err := seedCodexIncrementalStateFromReader(
-		ctx, p.spec.agent,
+	seed, err := seedCodexIncrementalStateFromReader(ctx, p.spec.agent,
 		io.LimitReader(f, offset),
 		p.parentTurnResolver(ctx, path),
 	)
@@ -3254,8 +3271,7 @@ func (p *codexProvider) parseSessionFromDetailed(ctx context.Context,
 			"stat codex %s: %w", path, err,
 		)
 	}
-	return p.parseSessionFromSnapshot(
-		ctx,
+	return p.parseSessionFromSnapshot(ctx,
 		path, offset, startOrdinal, includeExec, f, info, info.Size(), true, codexStoredUsageTargets{},
 	)
 }
@@ -3271,8 +3287,7 @@ func (p *codexProvider) parseSessionFromSnapshot(ctx context.Context,
 	prefixReserved bool,
 	targets codexStoredUsageTargets,
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithSources(
-		ctx,
+	return p.parseSessionFromWithSources(ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3285,8 +3300,7 @@ func (p *codexProvider) parseSessionFromSnapshot(ctx context.Context,
 			if !prefixReserved {
 				return codexIncrementalSeed{}, ErrIncrementalPrefixNotReserved
 			}
-			return seedCodexIncrementalStateFromReader(
-				ctx, p.spec.agent,
+			return seedCodexIncrementalStateFromReader(ctx, p.spec.agent,
 				io.NewSectionReader(f, 0, offset),
 				p.parentTurnResolver(ctx, path),
 			)
@@ -3309,8 +3323,7 @@ func (p *codexProvider) parseSessionFromCheckpoint(ctx context.Context,
 	seed codexCursorState,
 	targets codexStoredUsageTargets,
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithSources(
-		ctx,
+	return p.parseSessionFromWithSources(ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3333,8 +3346,7 @@ func (p *codexProvider) parseSessionFromWithReader(ctx context.Context,
 	includeExec bool,
 	readLines func(string, int64, func(string)) (int64, error),
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithReaders(
-		ctx,
+	return p.parseSessionFromWithReaders(ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3358,8 +3370,7 @@ func (p *codexProvider) parseSessionFromWithReaders(ctx context.Context,
 			"stat codex %s: %w", path, err,
 		)
 	}
-	return p.parseSessionFromWithSources(
-		ctx,
+	return p.parseSessionFromWithSources(ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3489,8 +3500,7 @@ func (p *codexProvider) parseSessionFrom(ctx context.Context,
 	startOrdinal int,
 	includeExec bool,
 ) ([]ParsedMessage, time.Time, int64, error) {
-	result, err := p.parseSessionFromWithReader(
-		ctx,
+	result, err := p.parseSessionFromWithReader(ctx,
 		path,
 		offset,
 		startOrdinal,
