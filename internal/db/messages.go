@@ -88,7 +88,6 @@ const (
 // the tool_calls table.
 type ToolCall struct {
 	StartedAt           string `json:"-"`
-	PairingUnresolved   bool   `json:"-"`
 	usageTouchCandidate bool
 	usageRebuildTouch   bool
 	usageTouchReadOnly  bool
@@ -1474,7 +1473,7 @@ func insertToolCallsChunkTx(
 	if len(calls) == 0 {
 		return nil
 	}
-	args := make([]any, 0, len(calls)*18)
+	args := make([]any, 0, len(calls)*17)
 	for _, tc := range calls {
 		touches, err := encodeRepositoryTouches(tc)
 		if err != nil {
@@ -1492,7 +1491,7 @@ func insertToolCallsChunkTx(
 			nilIfEmpty(tc.SubagentSessionID),
 			nilIfEmpty(tc.FilePath),
 			tc.CallIndex, tc.ObservedOutcome, tc.ObservedRepeat, tc.SequenceEnding,
-			touches, nilIfEmpty(tc.StartedAt), tc.PairingUnresolved,
+			touches, nilIfEmpty(tc.StartedAt),
 		)
 	}
 	query := `
@@ -1501,8 +1500,8 @@ func insertToolCallsChunkTx(
 			 tool_use_id, input_json, skill_name,
 			 result_content_length, result_content, subagent_session_id,
 			 file_path, call_index, observed_outcome, observed_repeat, sequence_ending,
-			 repository_touches, started_at, pairing_unresolved)
-		VALUES ` + multiRowPlaceholders(len(calls), 18)
+			 repository_touches, started_at)
+		VALUES ` + multiRowPlaceholders(len(calls), 17)
 	if _, err := tx.Exec(query, args...); err != nil {
 		return fmt.Errorf(
 			"inserting tool_calls batch (%d rows): %w",
@@ -3502,7 +3501,7 @@ func attachToolCallsBatch(
 		SELECT message_id, session_id, tool_name, category,
 			tool_use_id, input_json, skill_name,
 			result_content_length, %s, subagent_session_id,
-			file_path, call_index, observed_outcome, observed_repeat, sequence_ending, COALESCE(started_at, ''), pairing_unresolved
+			file_path, call_index, observed_outcome, observed_repeat, sequence_ending, COALESCE(started_at, '')
 		FROM tool_calls
 		WHERE message_id IN (%s)
 		ORDER BY message_id, call_index`,
@@ -3526,7 +3525,7 @@ func attachToolCallsBatch(
 			&tc.ToolName, &tc.Category,
 			&toolUseID, &inputJSON, &skillName,
 			&resultLen, &resultContent, &subagentSessionID,
-			&filePath, &callIndex, &tc.ObservedOutcome, &tc.ObservedRepeat, &tc.SequenceEnding, &tc.StartedAt, &tc.PairingUnresolved,
+			&filePath, &callIndex, &tc.ObservedOutcome, &tc.ObservedRepeat, &tc.SequenceEnding, &tc.StartedAt,
 		); err != nil {
 			return fmt.Errorf("scanning tool_call: %w", err)
 		}
@@ -4504,7 +4503,7 @@ func toolCallFingerprintWithQuerier(ctx context.Context, q messageRowsQuerier, s
 			COALESCE(tc.subagent_session_id, ''),
 			COALESCE(tc.result_content_length, 0),
 			COALESCE(tc.result_content, ''),
-			COALESCE(tc.file_path, ''), COALESCE(tc.observed_outcome, ''), COALESCE(tc.observed_repeat, ''), COALESCE(tc.sequence_ending, ''), COALESCE(tc.started_at, ''), tc.pairing_unresolved
+			COALESCE(tc.file_path, ''), COALESCE(tc.observed_outcome, ''), COALESCE(tc.observed_repeat, ''), COALESCE(tc.sequence_ending, ''), COALESCE(tc.started_at, '')
 		 FROM tool_calls tc
 		 JOIN messages m ON m.id = tc.message_id
 		 WHERE tc.session_id = ?
@@ -4525,7 +4524,7 @@ func toolCallFingerprintWithQuerier(ctx context.Context, q messageRowsQuerier, s
 			&r.MessageOrdinal, &callIndex, &r.ToolName, &r.Category,
 			&r.ToolUseID, &r.InputValue, &r.SkillName,
 			&r.SubagentSessionID, &r.ResultContentLength,
-			&r.ResultValue, &r.FilePathValue, &r.ObservedOutcome, &r.ObservedRepeat, &r.SequenceEnding, &r.StartedAt, &r.PairingUnresolved,
+			&r.ResultValue, &r.FilePathValue, &r.ObservedOutcome, &r.ObservedRepeat, &r.SequenceEnding, &r.StartedAt,
 		); err != nil {
 			return "", err
 		}
@@ -4638,7 +4637,7 @@ func resolveToolCalls(
 			calls = append(calls, ToolCall{
 				MessageID: ids[i],
 				SessionID: m.SessionID,
-				StartedAt: tc.StartedAt, PairingUnresolved: tc.PairingUnresolved,
+				StartedAt: tc.StartedAt,
 				ToolName:  tc.ToolName,
 				Category:  tc.Category,
 				ToolUseID: tc.ToolUseID,

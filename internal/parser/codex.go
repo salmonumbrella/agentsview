@@ -113,8 +113,8 @@ type codexSessionBuilder struct {
 	// Calls beyond the persisted cursor's capacity remain parse-local until
 	// enough results arrive to fit the bounded checkpoint again.
 	overflowPendingCalls map[string]codexPendingToolCall
+	answeredCalls        map[string]codexPendingToolCall
 	// Once overlapping calls lose their identity, later outputs cannot settle it.
-	ambiguousCallIDs map[string]bool
 }
 
 // codexForkGate drops replayed parent history at the top of a Codex
@@ -304,6 +304,9 @@ func (b *codexSessionBuilder) incrementalSeed() codexIncrementalSeed {
 }
 
 func (b *codexSessionBuilder) toolCallPosition(id string) (*ParsedToolCallPosition, bool) {
+	if pending, ok := b.answeredCalls[id]; ok && pending.positionKnown {
+		return &ParsedToolCallPosition{MessageOrdinal: pending.messageOrdinal, CallIndex: pending.callIndex}, true
+	}
 	if pending, ok := b.overflowPendingCalls[id]; ok {
 		if !pending.positionKnown {
 			return nil, false
@@ -324,6 +327,7 @@ func (b *codexSessionBuilder) rememberToolCall(
 	if id == "" || name == "" {
 		return false
 	}
+	delete(b.answeredCalls, id)
 	b.forgetToolCall(id)
 	if b.codexCursorState.rememberToolCall(id, name, position) {
 		return true
@@ -341,9 +345,7 @@ func (b *codexSessionBuilder) rememberToolCall(
 	return true
 }
 
-// retainedToolCall keeps the latest occurrence of each ID until session end
-// or replacement by a later occurrence. The fixed cursor overflow forces a
-// prefix rescan rather than losing occurrence coordinates in a continuation.
+// retainedToolCall returns calls that have not received terminal output.
 func (b *codexSessionBuilder) retainedToolCall(id string) (*codexPendingToolCall, bool) {
 	for i := range b.pendingCallCount {
 		if b.pendingCalls[i].id == id {
@@ -360,7 +362,7 @@ func (b *codexSessionBuilder) forgetToolCall(id string) {
 	b.codexCursorState.forgetToolCall(id)
 	delete(b.overflowPendingCalls, id)
 	for key, pending := range b.overflowPendingCalls {
-		if int(b.pendingCallCount) == len(b.pendingCalls) {
+		if int(b.pendingCallCount) == codexCursorMaxPendingCalls {
 			break
 		}
 		b.pendingCalls[b.pendingCallCount] = pending
@@ -1179,28 +1181,6 @@ func (b *codexSessionBuilder) handleFunctionCall(
 			toolCalls[i].StartedAt = ts
 		}
 	}
-	pending, exists := b.retainedToolCall(callID)
-	if callID != "" && exists && !pending.answered {
-		if b.ambiguousCallIDs == nil {
-			b.ambiguousCallIDs = make(map[string]bool)
-		}
-		b.ambiguousCallIDs[callID] = true
-		// Mark all emitted occurrences as well as the new one. A tail parse
-		// falls back below because the earlier occurrence may already be stored.
-		for _, message := range b.sink.Messages() {
-			for i := range message.ToolCalls {
-				if message.ToolCalls[i].ToolUseID == callID {
-					message.ToolCalls[i].PairingUnresolved = true
-				}
-			}
-		}
-		// This process-only ambiguity must be reconstructed from the transcript
-		// rather than lost in a persisted continuation checkpoint.
-		b.checkpointUnsafe = true
-	}
-	for i := range toolCalls {
-		toolCalls[i].PairingUnresolved = b.ambiguousCallIDs[callID]
-	}
 
 	messageOrdinal := b.sink.AppendMessage(ParsedMessage{
 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
@@ -1300,12 +1280,14 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 		return
 	}
 	output, raw := parseCodexFunctionOutput(payload, b.agent)
-	// Output is an observation, not proof that the process has finished.
-	if pending, ok := b.retainedToolCall(callID); ok {
-		pending.answered = pending.answered || ResultTerminal(raw)
-		if _, overflow := b.overflowPendingCalls[callID]; overflow {
-			b.overflowPendingCalls[callID] = *pending
+	if pending, ok := b.retainedToolCall(callID); ok && ResultTerminal(raw) {
+		if b.answeredCalls == nil {
+			b.answeredCalls = make(map[string]codexPendingToolCall)
 		}
+		b.answeredCalls[callID] = *pending
+	}
+	if ResultTerminal(raw) {
+		defer b.forgetToolCall(callID)
 	}
 
 	// A call can report several results; its launch is judged on all of them.
@@ -1427,6 +1409,9 @@ func (b *codexSessionBuilder) appendToolResultEvent(ctx context.Context,
 }
 
 func (b *codexSessionBuilder) toolCallNameForOutput(callID string) string {
+	if pending, ok := b.answeredCalls[callID]; ok {
+		return pending.name
+	}
 	if pending, ok := b.overflowPendingCalls[callID]; ok {
 		return pending.name
 	}

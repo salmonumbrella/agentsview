@@ -34,7 +34,6 @@ func TestCodexCursorStateCheckpointRoundTrip(t *testing.T) {
 		activeTurnID:  "turn-one",
 	}
 	seed.rememberToolCall("call_1", "exec_command", &ParsedToolCallPosition{MessageOrdinal: 1, CallIndex: 0})
-	seed.pendingCalls[0].answered = true
 	seed.rememberToolCall("call_2", "apply_patch", &ParsedToolCallPosition{MessageOrdinal: 2, CallIndex: 0})
 
 	blob, err := seed.MarshalBinary()
@@ -54,8 +53,8 @@ func TestCodexCursorStateCheckpointRejectsBadPayloads(t *testing.T) {
 	// Wrong version.
 	blob, err := state.MarshalBinary()
 	require.NoError(t, err)
-	blob[0] = 13
-	require.ErrorContains(t, state.UnmarshalBinary(blob), "unsupported codex cursor version 13")
+	blob[0] = 9
+	require.Error(t, state.UnmarshalBinary(blob))
 
 	// Truncated payload.
 	blob, err = state.MarshalBinary()
@@ -215,7 +214,7 @@ func TestCodexParseCarriesSinglePassHashState(t *testing.T) {
 		"resuming the captured state must reproduce the full-file hash")
 }
 
-func TestCodexProviderIncrementalDeclinesAmbiguousDuplicateCallID(t *testing.T) {
+func TestCodexProviderIncrementalTargetsLatestDuplicateCallIDOccurrence(t *testing.T) {
 	const (
 		uuid   = "019eb791-cf7d-75c1-8439-9ed74c122d01"
 		callID = "reused-call"
@@ -247,7 +246,7 @@ func TestCodexProviderIncrementalDeclinesAmbiguousDuplicateCallID(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, outcome.Results, 1)
 	checkpoint := outcome.Results[0].Result.Checkpoint
-	require.Empty(t, checkpoint)
+	require.NotEmpty(t, checkpoint)
 
 	tail := testjsonl.JoinJSONL(testjsonl.CodexFunctionCallOutputJSON(
 		callID, "second result", "2026-08-02T09:00:06Z",
@@ -266,12 +265,18 @@ func TestCodexProviderIncrementalDeclinesAmbiguousDuplicateCallID(t *testing.T) 
 		},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, IncrementalNeedsFullParse, status)
-	assert.True(t, incOutcome.ForceReplace)
-	require.Empty(t, incOutcome.ToolCallUpdates)
+	assert.Equal(t, IncrementalApplied, status)
+	require.Len(t, incOutcome.ToolCallUpdates, 1)
+	update := incOutcome.ToolCallUpdates[0]
+	assert.Equal(t, callID, update.ToolUseID)
+	assert.True(t, update.TargetKnown)
+	assert.Equal(t, 2, update.MessageOrdinal)
+	assert.Equal(t, 0, update.CallIndex)
+	require.Len(t, update.ResultEvents, 1)
+	assert.Equal(t, "second result", update.ResultEvents[0].Content)
 }
 
-func TestCodexCheckpointRetainsAnsweredCallBurst(t *testing.T) {
+func TestCodexCheckpointRecoversAfterPendingCallBurst(t *testing.T) {
 	for _, outputs := range []int{0, 1, 8, 9} {
 		t.Run(strconv.Itoa(outputs), func(t *testing.T) {
 			const uuid = "019eb791-cf7d-75c1-8439-9ed74c122a09"
@@ -283,7 +288,7 @@ func TestCodexCheckpointRetainsAnsweredCallBurst(t *testing.T) {
 				lines = append(lines, testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", strconv.Itoa(i), nil, tsEarlyS5))
 			}
 			for i := range outputs {
-				lines = append(lines, testjsonl.CodexFunctionCallOutputJSON(strconv.Itoa(i), "done", tsLate))
+				lines = append(lines, testjsonl.CodexFunctionCallOutputJSON(strconv.Itoa(i), "Process exited with code 0\ndone", tsLate))
 			}
 			content := testjsonl.JoinJSONL(lines...)
 			root := t.TempDir()
@@ -302,13 +307,15 @@ func TestCodexCheckpointRetainsAnsweredCallBurst(t *testing.T) {
 			for _, msg := range result.Messages[1 : outputs+1] {
 				require.Len(t, msg.ToolCalls, 1)
 				require.Len(t, msg.ToolCalls[0].ResultEvents, 1)
-				assert.Equal(t, "done", msg.ToolCalls[0].ResultEvents[0].Content)
+				assert.Equal(t, "Process exited with code 0\ndone", msg.ToolCalls[0].ResultEvents[0].Content)
 			}
-			// Outputs do not retire calls. Nine distinct IDs still exceed the
-			// checkpoint bound even after all nine have answered.
-			require.Empty(t, result.Checkpoint)
+			if outputs == 0 {
+				assert.Empty(t, result.Checkpoint)
+				return
+			}
+			require.NotEmpty(t, result.Checkpoint)
 			if outputs == 8 {
-				appendCodexProviderContent(t, path, testjsonl.JoinJSONL(testjsonl.CodexFunctionCallOutputJSON("8", "last result", tsLateS5)))
+				appendCodexProviderContent(t, path, testjsonl.JoinJSONL(testjsonl.CodexFunctionCallOutputJSON("8", "Process exited with code 0\nlast result", tsLateS5)))
 				fingerprint, err := provider.Fingerprint(ctx, source)
 				require.NoError(t, err)
 				tail, status, err := provider.ParseIncremental(ctx, IncrementalRequest{
@@ -320,7 +327,7 @@ func TestCodexCheckpointRetainsAnsweredCallBurst(t *testing.T) {
 				require.Len(t, tail.ToolCallUpdates, 1)
 				assert.Equal(t, 9, tail.ToolCallUpdates[0].MessageOrdinal)
 				require.Len(t, tail.ToolCallUpdates[0].ResultEvents, 1)
-				assert.Equal(t, "last result", tail.ToolCallUpdates[0].ResultEvents[0].Content)
+				assert.Equal(t, "Process exited with code 0\nlast result", tail.ToolCallUpdates[0].ResultEvents[0].Content)
 			}
 		})
 	}

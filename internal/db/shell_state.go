@@ -31,6 +31,10 @@ func executionInstant(value string) (time.Time, bool) {
 
 // ShellCallStates derives intervals using only positive terminal evidence.
 func ShellCallStates(calls []ToolCall) []ShellCallState {
+	counts := make(map[string]int)
+	for _, call := range calls {
+		counts[call.ToolUseID]++
+	}
 	var states []ShellCallState
 	for i, call := range calls {
 		mode := parser.ExecutionMode(call.ToolName, call.Category, call.InputJSON)
@@ -40,7 +44,7 @@ func ShellCallStates(calls []ToolCall) []ShellCallState {
 		state := ShellCallState{Call: call, Mode: mode, State: ShellUnusable}
 		start, valid := executionInstant(call.StartedAt)
 		state.Start = start
-		if !valid || call.PairingUnresolved {
+		if !valid || counts[call.ToolUseID] > 1 {
 			states = append(states, state)
 			continue
 		}
@@ -71,7 +75,7 @@ func ShellCallStates(calls []ToolCall) []ShellCallState {
 		if len(terminal) == 0 && process != "" {
 			for _, poll := range calls[i+1:] {
 				ids := parser.ShellPollIDs(poll.ToolName, poll.InputJSON)
-				if len(ids) != 1 || ids[0] != process || poll.PairingUnresolved {
+				if len(ids) != 1 || ids[0] != process || counts[poll.ToolUseID] > 1 {
 					continue
 				}
 				if poll.ToolName == "exec" && len(parser.CodeModeToolCallRE.FindAllString(poll.InputJSON, -1)) != 1 {

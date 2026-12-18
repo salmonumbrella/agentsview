@@ -1,9 +1,11 @@
 package sync
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,7 +15,7 @@ import (
 
 func TestCodexIntervalEverySplit(t *testing.T) {
 	const uuid = "019f0000-0000-7000-8000-000000000088"
-	for _, sequence := range []string{"ccrrcr", "crcrr", "cryr", "cwcr", "cwpt", "cgcr", "ehqs"} {
+	for _, sequence := range []string{"ccrrcr", "crcrr", "cryr", "cwcr", "cwpt", "cgcr", "ehqs", "cr" + strings.Repeat("z", 9) + "rr"} {
 		lines := []string{testjsonl.CodexSessionMetaJSON(uuid, "/workspace/project", "user", "2026-11-01T10:00:00Z")}
 		for i, kind := range sequence {
 			if kind == 'g' {
@@ -23,6 +25,9 @@ func TestCodexIntervalEverySplit(t *testing.T) {
 			payload := map[string]any{"type": "function_call", "name": "exec_command", "call_id": "x", "arguments": "{}"}
 			if kind == 'y' {
 				payload["call_id"] = "y"
+			}
+			if kind == 'z' {
+				payload["call_id"] = strconv.Itoa(i)
 			}
 			if kind == 'r' {
 				payload = map[string]any{"type": "function_call_output", "call_id": "x", "output": "Process exited with code 0\n" + strconv.Itoa(i)}
@@ -48,7 +53,7 @@ func TestCodexIntervalEverySplit(t *testing.T) {
 			if kind == 's' {
 				payload = map[string]any{"type": "function_call_output", "call_id": "poll", "output": "Script completed"}
 			}
-			lines = append(lines, fidelityLine(t, map[string]any{"type": "response_item", "timestamp": "2026-11-01T10:00:0" + strconv.Itoa(i) + ".123Z", "payload": payload}))
+			lines = append(lines, fidelityLine(t, map[string]any{"type": "response_item", "timestamp": fmt.Sprintf("2026-11-01T10:00:%02d.123Z", i), "payload": payload}))
 		}
 		full := syncFidelityRollout(t, uuid, testjsonl.JoinJSONL(lines...))
 		wantSession, err := full.GetSessionFull(t.Context(), "codex:"+uuid)

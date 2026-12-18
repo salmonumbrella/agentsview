@@ -1039,6 +1039,9 @@ func (e *Engine) tryClaudeSplitSuffixUpdate(
 		return nil, nil
 	}
 	if err := e.checkReusedToolCallIDs(ctx, inc.ID, runOrdinal, suffix, links); err != nil {
+		if parser.IsIncrementalFullParseFallback(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return &incrementalUpdate{

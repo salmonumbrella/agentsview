@@ -2097,7 +2097,7 @@ every backend, anchored to the prompt or the message holding the tool call.
 
 `tool_calls.started_at` retains the call's own transcript timestamp for Claude,
 Pi-family and Codex calls other than `apply_patch`; other and legacy calls keep
-NULL. `pairing_unresolved` marks ambiguous reused IDs. Codex running output
+NULL. Pairing is unresolved when a call ID occurs more than once in the session. Codex running output
 leaves a call outstanding, so reuse before terminal output remains ambiguous.
 
 `tool_result_events.terminal` records positive completion evidence and

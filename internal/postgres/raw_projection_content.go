@@ -300,7 +300,7 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 				continue
 			}
 			// Empty interval evidence preserves historical content revisions.
-			if v.Type() == reflect.TypeFor[db.ToolCall]() && (f.Name == "StartedAt" || f.Name == "PairingUnresolved") && v.Field(i).IsZero() {
+			if v.Type() == reflect.TypeFor[db.ToolCall]() && (f.Name == "StartedAt") && v.Field(i).IsZero() {
 				continue
 			}
 			// Unknown model provenance preserves revisions from before the field existed.
@@ -354,9 +354,18 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 }
 
 func rawMessageKey(m db.Message) (string, error) {
-	// Include ordinal and message content, excluding model provenance bookkeeping.
+	// Include ordinal and message content, excluding model provenance and derived execution evidence.
 	// A UUID or ordinal reused for different content leaves an old pin unresolved.
 	m.ModelSource = ""
+	m.ToolCalls = slices.Clone(m.ToolCalls)
+	for i := range m.ToolCalls {
+		m.ToolCalls[i].StartedAt = ""
+		m.ToolCalls[i].ResultEvents = slices.Clone(m.ToolCalls[i].ResultEvents)
+		for j := range m.ToolCalls[i].ResultEvents {
+			m.ToolCalls[i].ResultEvents[j].Terminal = false
+			m.ToolCalls[i].ResultEvents[j].ProcessID = ""
+		}
+	}
 	p := ingest.PreparedSession{Messages: []db.Message{m}}
 	return rawContentRevision(p)
 }

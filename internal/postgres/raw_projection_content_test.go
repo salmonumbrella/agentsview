@@ -356,11 +356,24 @@ func TestRawContentRevisionJSONRepresentation(t *testing.T) {
 	interval, err := rawContentRevision(p)
 	require.NoError(t, err)
 	assert.NotEqual(t, got, interval)
-	call.StartedAt = ""
-	call.PairingUnresolved = true
-	unresolved, err := rawContentRevision(p)
+	intervalKey, err := rawMessageKey(p.Messages[0])
 	require.NoError(t, err)
-	assert.NotEqual(t, got, unresolved)
+	assert.Equal(t, key, intervalKey, "adding start times preserves pins")
+	assert.Equal(t, "2026-01-01T00:00:00.123Z", call.StartedAt, "key hashing preserves caller timing")
+	call.StartedAt = ""
+}
+
+func TestRawMessageKeyTerminalEvidence(t *testing.T) {
+	m := db.Message{ToolCalls: []db.ToolCall{{ToolUseID: "x", ResultEvents: []db.ToolResultEvent{{Source: "function_call_output", Content: "done"}}}}}
+	key, err := rawMessageKey(m)
+	require.NoError(t, err)
+	m.ToolCalls[0].ResultEvents[0].Terminal = true
+	m.ToolCalls[0].ResultEvents[0].ProcessID = "7"
+	derived, err := rawMessageKey(m)
+	require.NoError(t, err)
+	assert.Equal(t, key, derived)
+	assert.True(t, m.ToolCalls[0].ResultEvents[0].Terminal)
+	assert.Equal(t, "7", m.ToolCalls[0].ResultEvents[0].ProcessID)
 }
 
 func TestRawPayloadOmitsStartCwd(t *testing.T) {

@@ -24,13 +24,17 @@ func TestShellCallStates(t *testing.T) {
 		{"zero_fraction", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:01.000Z", true, false, ShellBounded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			states := ShellCallStates([]ToolCall{{ToolName: "Bash", Category: "Bash", StartedAt: tc.start, PairingUnresolved: tc.unresolved, ResultEvents: []ToolResultEvent{{Terminal: tc.terminal, Timestamp: tc.end}}}})
+			calls := []ToolCall{{ToolUseID: "x", ToolName: "Bash", Category: "Bash", StartedAt: tc.start, ResultEvents: []ToolResultEvent{{Terminal: tc.terminal, Timestamp: tc.end}}}}
+			if tc.unresolved {
+				calls = append(calls, ToolCall{ToolUseID: "x"})
+			}
+			states := ShellCallStates(calls)
 			require.Len(t, states, 1)
 			require.Equal(t, tc.state, states[0].State)
 		})
 	}
-	running := ToolCall{ToolName: "exec_command", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z", ResultEvents: []ToolResultEvent{{ProcessID: "7"}}}
-	poll := ToolCall{ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:01.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
+	running := ToolCall{ToolUseID: "running", ToolName: "exec_command", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z", ResultEvents: []ToolResultEvent{{ProcessID: "7"}}}
+	poll := ToolCall{ToolUseID: "poll", ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:01.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
 	require.Equal(t, ShellOpen, ShellCallStates([]ToolCall{running})[0].State)
 	require.Equal(t, ShellBounded, ShellCallStates([]ToolCall{running, poll})[0].State)
 	other := poll
@@ -51,9 +55,9 @@ func TestShellCallStates(t *testing.T) {
 	ownEnd.ResultEvents = []ToolResultEvent{{ProcessID: "7"}, {ProcessID: "8"}, {Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}
 	require.Equal(t, ShellBounded, ShellCallStates([]ToolCall{ownEnd})[0].State)
 	ownEnd.ResultEvents = []ToolResultEvent{{ProcessID: "7"}, {Terminal: true, Timestamp: "2026-01-01T00:00:04.123Z"}}
-	earlierPoll := ToolCall{ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:01.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
+	earlierPoll := ToolCall{ToolUseID: "poll", ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:01.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
 	require.Equal(t, "2026-01-01T00:00:04.123Z", ShellCallStates([]ToolCall{ownEnd, earlierPoll})[0].End.Format(time.RFC3339Nano))
-	invalidPoll := ToolCall{ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:03.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
+	invalidPoll := ToolCall{ToolUseID: "poll", ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:03.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
 	require.Equal(t, ShellOpen, ShellCallStates([]ToolCall{running, invalidPoll})[0].State)
 }
 
@@ -120,7 +124,7 @@ func TestExecutionEvidenceTrusted(t *testing.T) {
 	require.True(t, ExecutionEvidenceTrusted("codex", 237))
 	require.True(t, ExecutionEvidenceTrusted("claude", 237))
 	require.True(t, ExecutionEvidenceTrusted("pi", 237))
-	require.True(t, ExecutionEvidenceTrusted("codex-cloud", 237))
+	require.False(t, ExecutionEvidenceTrusted("codex-cloud", 237))
 	require.False(t, ExecutionEvidenceTrusted("cursor", 237))
 	require.False(t, ExecutionEvidenceTrusted("codebuddy", 999))
 	require.Equal(t, dataVersionScopes[236], dataVersionScopes[237])

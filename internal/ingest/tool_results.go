@@ -38,15 +38,7 @@ func PairAndFilterContext(
 func PairToolResultsContext(
 	ctx context.Context, messages []db.Message, blocked map[string]bool,
 ) error {
-	type occurrence struct {
-		call           *db.ToolCall
-		seen, answered bool
-	}
-	type callGroup struct {
-		latest *db.ToolCall
-		timed  []occurrence
-	}
-	groups := map[string]*callGroup{}
+	groups := map[string]*toolCallGroup{}
 	for i := range messages {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -56,12 +48,12 @@ func PairToolResultsContext(
 			if call.ToolUseID != "" {
 				group := groups[call.ToolUseID]
 				if group == nil {
-					group = &callGroup{}
+					group = &toolCallGroup{}
 					groups[call.ToolUseID] = group
 				}
 				group.latest = call
 				if call.StartedAt != "" {
-					group.timed = append(group.timed, occurrence{call: call})
+					group.timed = append(group.timed, toolCallOccurrence{call: call})
 				}
 			}
 		}
@@ -70,9 +62,13 @@ func PairToolResultsContext(
 		for j := range message.ToolCalls {
 			call := &message.ToolCalls[j]
 			if call.StartedAt != "" && call.ToolUseID != "" {
-				for k := range groups[call.ToolUseID].timed {
-					if groups[call.ToolUseID].timed[k].call == call {
-						groups[call.ToolUseID].timed[k].seen = true
+				group, ok := groups[call.ToolUseID]
+				if !ok {
+					continue
+				}
+				for k := range group.timed {
+					if group.timed[k].call == call {
+						group.timed[k].seen = true
 					}
 				}
 			}
@@ -85,43 +81,7 @@ func PairToolResultsContext(
 			if group == nil {
 				continue
 			}
-			call := group.latest
-			if len(group.timed) > 0 {
-				var seen, waiting int
-				chosen := -1
-				for k, c := range group.timed {
-					if c.seen {
-						seen++
-						chosen = k
-						if !c.answered {
-							waiting++
-						}
-					}
-				}
-				switch {
-				case waiting == 1:
-					for k, c := range group.timed {
-						if c.seen && !c.answered {
-							chosen = k
-							break
-						}
-					}
-				case seen == 1:
-				case seen == 0 && len(group.timed) == 1:
-					chosen = 0
-				default:
-					for k := range group.timed {
-						if seen == 0 || group.timed[k].seen {
-							group.timed[k].call.PairingUnresolved = true
-						}
-					}
-					if seen == 0 {
-						chosen = len(group.timed) - 1
-					}
-				}
-				group.timed[chosen].answered = group.timed[chosen].answered || result.Terminal
-				call = group.timed[chosen].call
-			}
+			call := chooseResultOccurrence(group, result.Terminal)
 			needDecode := result.Source != "" || !blocked[call.Category]
 			var decoded string
 			if needDecode {
@@ -255,4 +215,50 @@ func SummarizeToolResultEventsContext(
 		summary = strings.Join(parts, "\n\n")
 	}
 	return summary, ctx.Err()
+}
+
+type toolCallOccurrence struct {
+	call           *db.ToolCall
+	seen, answered bool
+}
+
+type toolCallGroup struct {
+	latest *db.ToolCall
+	timed  []toolCallOccurrence
+}
+
+func chooseResultOccurrence(group *toolCallGroup, terminal bool) *db.ToolCall {
+	if len(group.timed) == 0 {
+		return group.latest
+	}
+	var seen, waiting int
+	chosen := -1
+	for k, c := range group.timed {
+		if c.seen {
+			seen++
+			chosen = k
+			if !c.answered {
+				waiting++
+			}
+		}
+	}
+	switch {
+	case seen == 1:
+	case seen == 0 && len(group.timed) == 1:
+		chosen = 0
+	default:
+		if seen == 0 {
+			chosen = len(group.timed) - 1
+		}
+		if waiting == 1 {
+			for k, c := range group.timed {
+				if c.seen && !c.answered {
+					chosen = k
+					break
+				}
+			}
+		}
+	}
+	group.timed[chosen].answered = group.timed[chosen].answered || terminal
+	return group.timed[chosen].call
 }

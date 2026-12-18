@@ -126,7 +126,7 @@ func parsePiLikeSessionContext(
 		return visibleAncestorByID[id]
 	}
 
-	var evidence []ExecutionEvidence
+	evidence := make([]ExecutionEvidence, 0)
 	var pending []int
 	var previous time.Time
 	malformed := 0
@@ -364,6 +364,10 @@ func parsePiLikeSessionContext(
 		}
 	}
 
+	// Preserve absent evidence when the transcript contains no gaps.
+	if len(evidence) == 0 {
+		evidence = nil
+	}
 	sess := &ParsedSession{
 		MalformedLines:    malformed + lr.SkippedLines(),
 		ExecutionEvidence: append(evidence, executionGap(lr.SkippedLines(), "skipped_record")...),

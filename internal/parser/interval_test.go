@@ -13,7 +13,7 @@ func TestClaudeIntervalMergedChunks(t *testing.T) {
 	second := first.Add(time.Second)
 	merged, err := mergeClaudeAssistantRunContext(t.Context(), []dagEntry{
 		{timestamp: first, line: `{"message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{}}]}}`},
-		{timestamp: second, line: `{"message":{"content":[{"type":"tool_use","id":"b","name":"Bash","input":{}}]}}`},
+		{timestamp: second, line: `{"message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{}},{"type":"tool_use","id":"b","name":"Bash","input":{}}]}}`},
 	})
 	require.NoError(t, err)
 	require.Equal(t, first, merged.callStarts["a"])
@@ -36,10 +36,9 @@ func TestPiIntervalResultSources(t *testing.T) {
 		name, results string
 		sources       []string
 	}{
-		{"single", `{"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"x","content":[{"type":"text","text":"done"}]},"timestamp":"2026-01-01T00:00:01.234Z"}`, []string{"tool_result"}},
-		{"blank", `{"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"x","content":[{"type":"text","text":" "}]},"timestamp":"2026-01-01T00:00:01.234Z"}`, []string{"tool_result"}},
 		{"repeated", `{"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"x","content":[{"type":"text","text":"done"}]},"timestamp":"2026-01-01T00:00:01.234Z"}
-{"type":"message","id":"r2","message":{"role":"toolResult","toolCallId":"x","content":[]},"timestamp":"2026-01-01T00:00:02.234Z"}`, []string{"tool_result", "tool_result"}},
+{"type":"message","id":"r2","message":{"role":"toolResult","toolCallId":"x","content":[{"type":"text","text":" "}]},"timestamp":"2026-01-01T00:00:02.234Z"}
+{"type":"message","id":"r3","message":{"role":"toolResult","toolCallId":"x","content":[]},"timestamp":"2026-01-01T00:00:03.234Z"}`, []string{"tool_result", "tool_result", "tool_result"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, msgs := runPiParserTest(t, `{"type":"session","id":"interval","cwd":"/workspace"}
@@ -68,14 +67,13 @@ func TestCodexIntervalSequentialReuse(t *testing.T) {
 	for i, m := range msgs {
 		require.Len(t, m.ToolCalls, 1)
 		c := m.ToolCalls[0]
-		require.False(t, c.PairingUnresolved)
 		require.Equal(t, time.Date(2026, 1, 1, 0, 0, 2*i, 123000000, time.UTC), c.StartedAt)
 		require.Equal(t, time.Date(2026, 1, 1, 0, 0, 2*i+1, 123000000, time.UTC), c.ResultEvents[0].Timestamp)
 	}
 	require.Len(t, msgs[1].ToolCalls[0].ResultEvents, 2)
 }
 
-func TestCodexIntervalOverlapRemainsUnresolved(t *testing.T) {
+func TestCodexIntervalOverlapOccurrenceChoice(t *testing.T) {
 	_, msgs := runCodexParserTest(t, "interval.jsonl", `{"type":"session_meta","payload":{"id":"interval","cwd":"/workspace"}}
 {"timestamp":"2026-01-01T00:00:00.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
 {"timestamp":"2026-01-01T00:00:01.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
@@ -83,20 +81,9 @@ func TestCodexIntervalOverlapRemainsUnresolved(t *testing.T) {
 {"timestamp":"2026-01-01T00:00:03.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
 {"timestamp":"2026-01-01T00:00:04.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"second"}}`, false)
 	require.Len(t, msgs, 3)
-	for _, m := range msgs {
-		require.True(t, m.ToolCalls[0].PairingUnresolved)
-	}
-}
-
-func TestCodexIntervalRetainsOutputOccurrence(t *testing.T) {
-	_, msgs := runCodexParserTest(t, "interval.jsonl", `{"type":"session_meta","payload":{"id":"interval","cwd":"/workspace"}}
-{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
-{"type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"first"}}
-{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"y","arguments":"{}"}}
-{"type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"late"}}`, false)
-	require.Len(t, msgs, 2)
-	require.Len(t, msgs[0].ToolCalls[0].ResultEvents, 2)
-	require.Empty(t, msgs[1].ToolCalls[0].ResultEvents)
+	require.Empty(t, msgs[0].ToolCalls[0].ResultEvents)
+	require.Equal(t, "first", msgs[1].ToolCalls[0].ResultEvents[0].Content)
+	require.Equal(t, "second", msgs[2].ToolCalls[0].ResultEvents[0].Content)
 }
 
 func TestCodexIntervalCursorRetainsAnsweredCall(t *testing.T) {
@@ -116,6 +103,6 @@ func TestCodexIntervalRunningReuseUnresolved(t *testing.T) {
 {"timestamp":"2026-01-01T00:00:04.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"second"}}`, false)
 	require.Len(t, msgs, 2)
 	for _, m := range msgs {
-		require.True(t, m.ToolCalls[0].PairingUnresolved)
+		require.Equal(t, "x", m.ToolCalls[0].ToolUseID)
 	}
 }

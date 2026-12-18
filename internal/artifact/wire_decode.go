@@ -198,14 +198,9 @@ func decodePreflightedSegment(preflight segmentPreflight) ([]db.Message, error) 
 					return nil, errors.New("terminal evidence requires segment v9")
 				}
 			}
-			if call.StartedAt != "" {
-				if _, err := time.Parse(time.RFC3339Nano, call.StartedAt); err != nil {
-					return nil, fmt.Errorf("invalid call started_at: %w", err)
-				}
-			}
-			if (call.StartedAt != "" || call.PairingUnresolved) && record.Version < messageSegmentIntervalVersion {
-				return nil, errors.New("interval call requires segment v8")
-			}
+		}
+		if err := validateSegmentToolCallTimes(record); err != nil {
+			return nil, err
 		}
 		if err := validateSegmentModelSource(record); err != nil {
 			return nil, err
@@ -471,9 +466,9 @@ func (m segmentMessage) dbMessage() db.Message {
 		msg.ToolCalls = make([]db.ToolCall, len(m.ToolCalls))
 		for i, call := range m.ToolCalls {
 			msg.ToolCalls[i] = db.ToolCall{
-				CallIndex:         call.CallIndex,
-				RepositoryTouches: call.RepositoryTouches,
-				StartedAt:         call.StartedAt, PairingUnresolved: call.PairingUnresolved,
+				CallIndex:           call.CallIndex,
+				RepositoryTouches:   call.RepositoryTouches,
+				StartedAt:           call.StartedAt,
 				ToolName:            call.ToolName,
 				Category:            call.Category,
 				ToolUseID:           call.ToolUseID,
@@ -517,6 +512,20 @@ func validateSegmentModelSource(record segmentMessage) error {
 	}
 	if record.ModelSource != "" && record.Version < 7 {
 		return errors.New("model_source requires segment v7")
+	}
+	return nil
+}
+
+func validateSegmentToolCallTimes(record segmentMessage) error {
+	for _, call := range record.ToolCalls {
+		if call.StartedAt != "" {
+			if _, err := time.Parse(time.RFC3339Nano, call.StartedAt); err != nil {
+				return fmt.Errorf("invalid call started_at: %w", err)
+			}
+		}
+		if call.StartedAt != "" && record.Version < messageSegmentIntervalVersion {
+			return errors.New("interval call requires segment v8")
+		}
 	}
 	return nil
 }
