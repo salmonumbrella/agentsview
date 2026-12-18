@@ -235,7 +235,7 @@ func rawJSONContentRevision(structure any) (string, error) {
 
 var (
 	rawSessionType         = reflect.TypeFor[db.Session]()
-	rawPostV1SessionFields = map[string]bool{"PRLinks": true, "Labels": true, "ForkedFromSessionID": true}
+	rawPostV1SessionFields = map[string]bool{"ExecutionEvidenceJSON": true, "PRLinks": true, "Labels": true, "ForkedFromSessionID": true}
 )
 
 func rawCanonicalValue(v reflect.Value, field string) (any, error) {
@@ -293,6 +293,10 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 				(v.Type() == reflect.TypeFor[db.Session]() && f.Name == "GroupKey" && v.Field(i).IsZero()) ||
 				(v.Type() == reflect.TypeFor[ingest.PreparedSession]() &&
 					(f.Name == "PlanUsage" || f.Name == "SessionTotal") && v.Field(i).IsZero()) {
+				continue
+			}
+			// Empty terminal evidence preserves historical content revisions.
+			if v.Type() == reflect.TypeFor[db.ToolResultEvent]() && (f.Name == "Terminal" || f.Name == "ProcessID") && v.Field(i).IsZero() {
 				continue
 			}
 			// Empty interval evidence preserves historical content revisions.

@@ -119,7 +119,7 @@ func PairToolResultsContext(
 						chosen = len(group.timed) - 1
 					}
 				}
-				group.timed[chosen].answered = true
+				group.timed[chosen].answered = group.timed[chosen].answered || result.Terminal
 				call = group.timed[chosen].call
 			}
 			needDecode := result.Source != "" || !blocked[call.Category]
@@ -129,7 +129,7 @@ func PairToolResultsContext(
 			}
 			if result.Source != "" {
 				event := db.ToolResultEvent{
-					ToolUseID: result.ToolUseID, Source: result.Source,
+					Terminal: result.Terminal, ProcessID: result.ProcessID, ToolUseID: result.ToolUseID, Source: result.Source,
 					Status: result.Status, Content: decoded,
 					Timestamp: message.Timestamp, EventIndex: len(call.ResultEvents),
 				}

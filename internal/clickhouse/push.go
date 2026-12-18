@@ -1620,7 +1620,7 @@ func (s *Sync) sessionRow(p sessionPayload, publication sessionPublication, vers
 		nullTime(sess.DeletedAt), nullString(sess.DeletionCause), timeValue(sess.CreatedAt),
 		nullString(sess.TerminationStatus),
 		int64(sess.SecretLeakCount), sess.SecretsRulesVersion,
-		db.EncodePRLinks(sess.PRLinks), db.LabelsArg(sess.Labels),
+		sess.ExecutionEvidenceJSON, db.EncodePRLinks(sess.PRLinks), db.LabelsArg(sess.Labels),
 		lastMessageAt(p.messages), p.fingerprint.full, s.archiveID,
 		int64(len(p.messages)),
 	}
@@ -1682,7 +1682,7 @@ func toolResultEventRow(m db.Message, callIndex int, ev db.ToolResultEvent, vers
 	return []any{
 		m.SessionID, int64(m.Ordinal), int64(callIndex), ev.ToolUseID, ev.AgentID,
 		ev.SubagentSessionID, ev.Source, ev.Status, ev.Content, int64(ev.ContentLength),
-		timeValue(ev.Timestamp), int64(ev.EventIndex),
+		timeValue(ev.Timestamp), int64(ev.EventIndex), ev.Terminal, ev.ProcessID,
 		version,
 	}
 }

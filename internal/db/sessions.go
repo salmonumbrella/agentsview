@@ -80,7 +80,7 @@ const sessionBaseCols = `id, project, machine, agent,
 		SELECT 1 FROM session_project_assignments spa
 		WHERE spa.session_id = sessions.id
 	) AS project_assigned,
-	pr_links, ` + sessionLabelsSelectSQL + `,
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL + `,
 	spawn_linked`
 
 // sessionLabelsSelectSQL reads a session's labels as a sorted JSON array.
@@ -124,7 +124,7 @@ const sessionPruneCols = `id, project, machine, agent,
 	parser_malformed_lines, is_truncated,
 	deleted_at, termination_status, transcript_revision,
 	file_path, file_size, created_at,
-	pr_links, ` + sessionLabelsSelectSQL
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL
 
 // sessionFullCols includes all columns for a complete session record.
 const sessionFullCols = sessionFullColsBeforeParent + "parent_session_id" + sessionFullColsAfterParent
@@ -171,7 +171,7 @@ const sessionFullColsAfterRelationship = `,
 		SELECT 1 FROM session_project_assignments spa
 		WHERE spa.session_id = sessions.id
 	) AS project_assigned,
-	pr_links, ` + sessionLabelsSelectSQL + `,
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL + `,
 	parser_relationship_type, relationship_inferred, spawn_linked`
 
 const (
@@ -228,6 +228,7 @@ func scanSessionRowWithSource(rs rowScanner, includeSource bool) (Session, error
 		&s.ParserMalformedLines, &s.IsTruncated,
 		&s.DeletedAt, &s.TerminationStatus,
 		&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
+		&s.ExecutionEvidenceJSON,
 		prLinksColumn{&s.PRLinks},
 		labelsColumn{&s.Labels},
 		&s.spawnLinked,
@@ -340,7 +341,8 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 //
 //nolint:recvcheck // Value encoding and pointer decoding intentionally implement distinct interfaces.
 type Session struct {
-	RecordedProject bool `json:"-"`
+	ExecutionEvidenceJSON string `json:"-"`
+	RecordedProject       bool   `json:"-"`
 	// WebURL is a client-derived browser link, never persisted.
 	WebURL  string `json:"web_url,omitempty"`
 	ID      string `json:"id"`
@@ -1523,7 +1525,7 @@ func scanSessionFullRow(row interface{ Scan(...any) error }, id string) (*Sessio
 		&s.FileInode, &s.FileDevice,
 		&s.FileHash, &s.LocalModifiedAt,
 		&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-		prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+		&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 		&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1575,7 +1577,8 @@ const sessionExcludedQuery = `SELECT EXISTS (
 // permanently deleted by the user.
 func (db *DB) IsSessionExcluded(ctx context.Context, id string) bool {
 	var n int
-	_ = db.getReader().QueryRow(ctx,
+	_ = db.getReader().QueryRow(
+		ctx,
 		sessionExcludedQuery, id,
 	).Scan(&n)
 	return n == 1
@@ -1594,7 +1597,8 @@ const sessionTrashedQuery = `SELECT EXISTS (
 // IsSessionTrashed includes pages covered by a legacy whole-thread trash action.
 func (db *DB) IsSessionTrashed(ctx context.Context, id string) bool {
 	var n int
-	_ = db.getReader().QueryRow(ctx,
+	_ = db.getReader().QueryRow(
+		ctx,
 		sessionTrashedQuery, id,
 	).Scan(&n)
 	return n == 1
@@ -1724,7 +1728,8 @@ func (db *DB) DeleteParserExcludedSessions(ctx context.Context, ids []string) (i
 			return 0, fmt.Errorf("deleting parser-excluded commit links: %w", err)
 		}
 
-		res, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(
+			ctx,
 			"DELETE FROM sessions WHERE id = ?", id,
 		)
 		if err != nil {
@@ -1777,7 +1782,8 @@ func (db *DB) EmptyPlaceholderSessionIDs(ctx context.Context, ids []string) ([]s
 			continue
 		}
 		var matched string
-		err := db.Reader().QueryRow(ctx, `
+		err := db.Reader().QueryRow(
+			ctx, `
 			SELECT id FROM sessions
 			WHERE id = ?
 			  AND `+emptyPlaceholderSessionPredicateSQL+`
@@ -1827,7 +1833,8 @@ func (db *DB) DeleteEmptyPlaceholderSessions(ctx context.Context, ids []string) 
 		if err := db.checkArchiveSessionProvenanceTx(ctx, tx, SessionBatchWrite{Session: Session{ID: id}}); err != nil {
 			return nil, fmt.Errorf("checking empty-placeholder session ownership: %w", err)
 		}
-		res, err := tx.ExecContext(ctx, `
+		res, err := tx.ExecContext(
+			ctx, `
 			DELETE FROM sessions
 			WHERE id = ?
 			  AND `+emptyPlaceholderSessionPredicateSQL,
@@ -1867,8 +1874,8 @@ const insertSessionSQL = `
 			next_ordinal, last_entry_uuid, claude_linear_parse,
 			file_inode, file_device, file_hash,
 			pr_links, structured_pr_links, parser_relationship_type,
-			relationship_inferred
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			relationship_inferred, execution_evidence
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // insertSessionIfAbsentSQL inserts a session only when its id does not already
 // exist, leaving an existing row untouched.
@@ -1941,7 +1948,8 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			file_inode = excluded.file_inode,
 			file_device = excluded.file_device,
 			file_hash = excluded.file_hash,
-			structured_pr_links = excluded.structured_pr_links`
+			structured_pr_links = excluded.structured_pr_links,
+ execution_evidence = CASE WHEN excluded.execution_evidence != '' THEN excluded.execution_evidence ELSE sessions.execution_evidence END`
 
 const upsertSessionSQL = upsertSessionBaseSQL + `,
 			source_missing_at = NULL`
@@ -2040,7 +2048,7 @@ func upsertSessionArgs(s Session) []any {
 		EncodePRLinks(s.PRLinks),
 		EncodePRLinks(s.PRLinks),
 		parserRel,
-		inferred,
+		inferred, s.ExecutionEvidenceJSON,
 	}
 }
 
@@ -2220,7 +2228,8 @@ func upsertSessionExec(
 	// Check exclusion/trash state under the write lock to avoid a race with
 	// concurrent DeleteSession/EmptyTrash/RestoreSession.
 	var excluded int
-	err := queryRow(ctx,
+	err := queryRow(
+		ctx,
 		sessionExcludedQuery, s.ID,
 	).Scan(&excluded)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -2238,7 +2247,8 @@ func upsertSessionExec(
 	var previousSpawnLinked bool
 	var previousDataVersion int
 	var deletedAt, sourceMissingAt sql.NullString
-	err = queryRow(ctx,
+	err = queryRow(
+		ctx,
 		"SELECT project, session_name, deleted_at, source_missing_at, is_automated, parent_session_id, relationship_type, structured_pr_links, spawn_linked, data_version "+
 			"FROM sessions WHERE id = ?", s.ID,
 	).Scan(
@@ -2297,7 +2307,8 @@ func upsertSessionExec(
 	if reviveSourceMissing {
 		query = upsertSessionSQL
 	}
-	_, err = exec(ctx,
+	_, err = exec(
+		ctx,
 		query,
 		upsertSessionArgs(s)...,
 	)
@@ -2846,7 +2857,8 @@ func linkSubagentSessionsForSessionsTx(ctx context.Context, tx *sql.Tx, ids []st
 	err := QueryChunkedSize(ids, maxSQLVars/2, func(chunk []string) error {
 		ph, args := InPlaceholders(chunk)
 		allArgs := append(append([]any{}, args...), args...)
-		rows, err := tx.QueryContext(ctx,
+		rows, err := tx.QueryContext(
+			ctx,
 			linkSubagentSessionsForSessionsQuery(ph)+" RETURNING id", allArgs...,
 		)
 		if err != nil {
@@ -2976,7 +2988,8 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 	defer db.mu.Unlock()
 
 	var pending int
-	err := db.getWriter().QueryRowContext(ctx, `
+	err := db.getWriter().QueryRowContext(
+		ctx, `
 		SELECT EXISTS(SELECT 1 FROM subagent_parent_repair_queue)
 		    OR EXISTS(SELECT 1 FROM subagent_parent_cleanup_queue)
 		    OR EXISTS(SELECT 1 FROM pg_sync_state WHERE key = ?)`,
@@ -3048,7 +3061,8 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 		chunk := ids
 		ph, args := InPlaceholders(chunk)
 		allArgs := append(append([]any{}, args...), args...)
-		res, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(
+			ctx,
 			linkSubagentSessionsForSessionsQuery(ph), allArgs...,
 		)
 		if err != nil {
@@ -3064,7 +3078,8 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 		updated += int(linked)
 		cleanupSeeds := `(SELECT session_id
 			FROM subagent_parent_cleanup_queue WHERE session_id IN ` + ph + `)`
-		res, err = tx.ExecContext(ctx,
+		res, err = tx.ExecContext(
+			ctx,
 			clearDanglingSubagentParentQuery(cleanupSeeds), args...,
 		)
 		if err != nil {
@@ -3079,7 +3094,8 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 			return 0, fmt.Errorf("counting queued dangling-parent repairs: %w", err)
 		}
 		updated += int(cleared)
-		if _, err := tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(
+			ctx,
 			"DELETE FROM subagent_parent_cleanup_queue WHERE session_id IN "+ph,
 			args...,
 		); err != nil {
@@ -3088,7 +3104,8 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 				len(chunk), err,
 			)
 		}
-		if _, err := tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(
+			ctx,
 			"DELETE FROM subagent_parent_repair_queue WHERE session_id IN "+ph,
 			args...,
 		); err != nil {
@@ -3140,7 +3157,8 @@ func migrateLegacySubagentParentRepairQueueTx(
 	ctx context.Context, tx *sql.Tx,
 ) error {
 	var encoded string
-	err := tx.QueryRowContext(ctx,
+	err := tx.QueryRowContext(
+		ctx,
 		"SELECT value FROM pg_sync_state WHERE key = ?",
 		subagentParentRepairQueueStateKey,
 	).Scan(&encoded)
@@ -3184,7 +3202,8 @@ func migrateLegacySubagentParentRepairQueueTx(
 			)
 		}
 	}
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(
+		ctx,
 		"DELETE FROM pg_sync_state WHERE key = ?",
 		subagentParentRepairQueueStateKey,
 	); err != nil {
@@ -3245,7 +3264,8 @@ func (db *DB) GetSessionFileInfo(ctx context.Context,
 	id string,
 ) (size int64, mtime int64, ok bool) {
 	var s, m sql.NullInt64
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_size, file_mtime FROM sessions WHERE id = ?"+
 			" AND source_missing_at IS NULL",
 		id,
@@ -3260,7 +3280,8 @@ func (db *DB) GetSessionFileInfo(ctx context.Context,
 // bool is false when no eligible session exists or the column is NULL.
 func (db *DB) GetSessionFileHash(ctx context.Context, id string) (hash string, ok bool) {
 	var h sql.NullString
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_hash FROM sessions WHERE id = ?"+
 			" AND source_missing_at IS NULL",
 		id,
@@ -3279,7 +3300,8 @@ func (db *DB) GetSessionFileHash(ctx context.Context, id string) (hash string, o
 // unchanged. It returns "" when no eligible row exists or file_path is NULL.
 func (db *DB) GetSessionFilePathNotSourceMissing(ctx context.Context, id string) string {
 	var fp sql.NullString
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_path FROM sessions WHERE id = ?"+
 			" AND source_missing_at IS NULL",
 		id,
@@ -3294,7 +3316,8 @@ func (db *DB) GetSessionFilePathNotSourceMissing(ctx context.Context, id string)
 // or empty string if not found or NULL.
 func (db *DB) GetSessionFilePath(ctx context.Context, id string) string {
 	var fp sql.NullString
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_path FROM sessions WHERE id = ?", id,
 	).Scan(&fp)
 	if err != nil || !fp.Valid {
@@ -3309,7 +3332,8 @@ func (db *DB) GetSessionFilePath(ctx context.Context, id string) string {
 func (db *DB) BumpLocalModifiedAt(ctx context.Context, id string) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	_, err := db.getWriter().Exec(ctx,
+	_, err := db.getWriter().Exec(
+		ctx,
 		`UPDATE sessions SET local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
 		 WHERE id = ? AND deleted_at IS NULL`,
 		id,
@@ -3350,7 +3374,8 @@ func (db *DB) refreshSessionName(ctx context.Context, id string, sessionName *st
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx,
+	_, err = tx.ExecContext(
+		ctx,
 		`UPDATE sessions
 		 SET session_name = ?,
 		     local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -3381,7 +3406,8 @@ func (db *DB) FindSessionIDsByPartial(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		`SELECT id FROM sessions
 		 WHERE instr(id, ?) > 0 AND deleted_at IS NULL
 		 ORDER BY COALESCE(
@@ -3464,7 +3490,8 @@ func (db *DB) FindSessionIDsByRawSuffix(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		rawSuffixLookupSQL, raw, limit, SessionIDTail(raw),
 	)
 	if err != nil {
@@ -3498,7 +3525,8 @@ func (db *DB) CodexRevertPageSessionIDs(
 		return nil, nil
 	}
 	// '`' is the byte after '_', so the range holds exactly the ids with the "_" prefix.
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		`SELECT id FROM sessions
 		 WHERE id > ?1 AND id < ?2 AND deleted_at IS NULL
 		 ORDER BY id`,
@@ -3528,7 +3556,8 @@ func (db *DB) CodexRevertPageSessionIDs(
 // Returns 0 when the session does not exist.
 func (db *DB) GetSessionDataVersion(ctx context.Context, id string) int {
 	var v int
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT data_version FROM sessions WHERE id = ?", id,
 	).Scan(&v)
 	if err != nil {
@@ -3546,7 +3575,8 @@ func (db *DB) GetSessionDataVersion(ctx context.Context, id string) int {
 func (db *DB) SetSessionDataVersion(ctx context.Context, id string, version int) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	_, err := db.getWriter().Exec(ctx,
+	_, err := db.getWriter().Exec(
+		ctx,
 		`UPDATE sessions SET
 			data_version = ?,
 			local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -3642,7 +3672,8 @@ func (db *DB) setSessionDataVersions(
 func (db *DB) GetSessionMessageCount(ctx context.Context,
 	id string,
 ) (count int, ok bool) {
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT message_count FROM sessions WHERE id = ?",
 		id,
 	).Scan(&count)
@@ -3821,7 +3852,8 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 	// Bail out if the file maps to more than one session
 	// (Claude fork/subagent splits).
 	var count int
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		`SELECT COUNT(*) FROM sessions
 		 WHERE file_path = ?
 		   AND agent = ?
@@ -3838,7 +3870,8 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 	var firstMsg, lastEntryUUID sql.NullString
 	var linearParse sql.NullBool
 	var storedDataVersion int
-	err = db.getReader().QueryRow(ctx,
+	err = db.getReader().QueryRow(
+		ctx,
 		// Orphan tool results are flushed after the parser assigns usage, so they are not turn boundaries.
 		`WITH turn_boundary AS MATERIALIZED (
 			SELECT MAX(u.ordinal) AS ordinal FROM messages u
@@ -3943,7 +3976,8 @@ func (db *DB) FileIdentityChanged(ctx context.Context, path string, inode, devic
 	}
 
 	var count int
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		`SELECT COUNT(*)
 		 FROM sessions
 		 WHERE file_path = ?
@@ -3987,7 +4021,8 @@ func updateSessionIncrementalTx(ctx context.Context,
 	if update.LastEntryUUID != "" {
 		lastEntryUUID = update.LastEntryUUID
 	}
-	result, err := tx.ExecContext(ctx, `
+	result, err := tx.ExecContext(
+		ctx, `
 		UPDATE sessions SET
 			ended_at = COALESCE(?, ended_at),
 			message_count = ?,
@@ -4052,7 +4087,8 @@ func messageRangeTotalsTx(ctx context.Context,
 	tx *sql.Tx, sessionID string, fromOrdinal int,
 ) (messageRangeTotals, error) {
 	var t messageRangeTotals
-	err := tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(
+		ctx, `
 		SELECT COUNT(*),
 			COALESCE(SUM(role = 'user' AND is_system = 0
 				AND source_subtype <> 'tool_result'), 0),
@@ -4098,7 +4134,8 @@ func replaceSessionIncrementalTx(ctx context.Context,
 	if update.LastEntryUUID != "" {
 		lastEntryUUID = update.LastEntryUUID
 	}
-	result, err := tx.ExecContext(ctx, `
+	result, err := tx.ExecContext(
+		ctx, `
 		UPDATE sessions SET
 			ended_at = COALESCE(?, ended_at),
 			message_count = message_count - ? + ?,
@@ -4215,7 +4252,8 @@ func (db *DB) GetFileInfoByPath(ctx context.Context,
 	path string,
 ) (size int64, mtime int64, ok bool) {
 	var s, m sql.NullInt64
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_size, file_mtime FROM sessions"+
 			" WHERE file_path = ?"+
 			" AND source_missing_at IS NULL"+
@@ -4257,7 +4295,8 @@ func (db *DB) GetFileIdentityByAgentPath(ctx context.Context,
 	path, agent string,
 ) (size int64, mtime int64, inode, device uint64, ok bool) {
 	var s, m, i, d sql.NullInt64
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_size, file_mtime, file_inode, file_device FROM sessions"+
 			" WHERE file_path = ? AND agent = ?"+
 			" AND source_missing_at IS NULL"+
@@ -4274,7 +4313,8 @@ func (db *DB) GetFileIdentityByAgentPath(ctx context.Context,
 // source-missing row remains eligible because its positive Cwd is the
 // preservation authority when the source is parsed again.
 func (db *DB) GetCwdByAgentPath(ctx context.Context, path, agent string) (cwd string, ok bool) {
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT cwd FROM sessions"+
 			" INDEXED BY idx_sessions_file_path"+
 			" WHERE file_path = ? AND agent = ?"+
@@ -4292,7 +4332,8 @@ func (db *DB) GetCwdByAgentPath(ctx context.Context, path, agent string) (cwd st
 // existing session. It is used when a parsed source is excluded by a cwd
 // filter but its source-owned identity still has to be reconciled.
 func (db *DB) UpdateSessionCwd(ctx context.Context, id, cwd string) error {
-	_, err := db.updateSessionCwd(ctx,
+	_, err := db.updateSessionCwd(
+		ctx,
 		` WHERE id = ?`, []any{id}, cwd,
 	)
 	return err
@@ -4303,7 +4344,8 @@ func (db *DB) UpdateSessionCwd(ctx context.Context, id, cwd string) error {
 func (db *DB) UpdateSessionCwdByIdentity(ctx context.Context,
 	id, path, agent, cwd string,
 ) (bool, error) {
-	return db.updateSessionCwd(ctx,
+	return db.updateSessionCwd(
+		ctx,
 		` WHERE id = ? AND file_path = ? AND agent = ?`,
 		[]any{id, path, agent}, cwd,
 	)
@@ -4319,7 +4361,8 @@ func (db *DB) updateSessionCwd(ctx context.Context,
 	defer db.mu.Unlock()
 	staleVersion := max(CurrentDataVersion()-1, 0)
 	args := append([]any{cwd, staleVersion}, identityArgs...)
-	result, err := db.getWriter().Exec(ctx,
+	result, err := db.getWriter().Exec(
+		ctx,
 		`UPDATE sessions SET
 			cwd = ?,
 			data_version = MIN(data_version, ?),
@@ -4354,7 +4397,8 @@ func (db *DB) UpdateCwdByAgentPathCount(ctx context.Context, path, agent, cwd st
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	staleVersion := max(CurrentDataVersion()-1, 0)
-	result, err := db.getWriter().Exec(ctx,
+	result, err := db.getWriter().Exec(
+		ctx,
 		`UPDATE sessions SET
 			cwd = ?,
 			data_version = MIN(data_version, ?),
@@ -4388,7 +4432,8 @@ func (db *DB) UpdateCwdByAgentPathCount(ctx context.Context, path, agent, cwd st
 func (db *DB) StaleDataVersionAgentPaths(ctx context.Context,
 	version int,
 ) ([]SessionSourcePath, error) {
-	rows, err := db.getReader().Query(ctx,
+	rows, err := db.getReader().Query(
+		ctx,
 		"SELECT DISTINCT agent, file_path FROM sessions"+
 			" WHERE data_version < ?"+
 			" AND file_path IS NOT NULL"+
@@ -4450,7 +4495,8 @@ func (db *DB) RecentSessionSources(ctx context.Context,
 	machineList, machineArgs := InPlaceholders(machines)
 	args := append([]any{agent}, machineArgs...)
 	args = append(args, since.UTC().Format(time.RFC3339Nano), limit)
-	rows, err := db.getReader().Query(ctx,
+	rows, err := db.getReader().Query(
+		ctx,
 		fmt.Sprintf(recentSessionSourcesSQL, machineList), args...,
 	)
 	if err != nil {
@@ -4543,7 +4589,8 @@ func (db *DB) ListVirtualContainerMemberFreshnessPage(
 		lower = afterPath
 		lowerOp = ">"
 	}
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		fmt.Sprintf(virtualContainerMemberFreshnessQuery, lowerOp),
 		lower, containerPath,
 	)
@@ -4649,7 +4696,8 @@ func (db *DB) listExcludedContainerMemberPaths(
 	}
 	last := idPrefix[len(idPrefix)-1]
 	upper := idPrefix[:len(idPrefix)-1] + string(rune(last+1))
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		"SELECT id FROM excluded_sessions WHERE id "+lowerOp+" ? AND id < ?"+
 			" ORDER BY id LIMIT ?",
 		lower, upper, limit,
@@ -4712,7 +4760,8 @@ func mergeContainerMemberPaths(
 // GetProjectByPath returns the stored project for the newest
 // non-deleted session matching file_path.
 func (db *DB) GetProjectByPath(ctx context.Context, path string) (project string, ok bool) {
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT project FROM sessions"+
 			" WHERE file_path = ?"+
 			" AND deleted_at IS NULL"+
@@ -4731,7 +4780,8 @@ func (db *DB) GetProjectByPath(ctx context.Context, path string) (project string
 func (db *DB) GetProjectByAgentPath(ctx context.Context,
 	path, agent string,
 ) (project string, ok bool) {
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT project FROM sessions"+
 			" WHERE file_path = ? AND agent = ?"+
 			" AND deleted_at IS NULL"+
@@ -4758,7 +4808,8 @@ func (db *DB) GetSourceRepairStateByPath(ctx context.Context,
 	fileMtime int64,
 	ok bool,
 ) {
-	err := db.getReader().QueryRow(ctx, `
+	err := db.getReader().QueryRow(
+		ctx, `
 		SELECT project, file_size, file_mtime, (
 			SELECT MIN(data_version)
 			FROM sessions
@@ -4788,7 +4839,8 @@ func (db *DB) GetSourceRepairStateByAgentPath(ctx context.Context,
 	fileMtime int64,
 	ok bool,
 ) {
-	err := db.getReader().QueryRow(ctx, `
+	err := db.getReader().QueryRow(
+		ctx, `
 		SELECT project, file_size, file_mtime, (
 			SELECT MIN(data_version)
 			FROM sessions
@@ -4814,7 +4866,8 @@ func (db *DB) GetSourceRepairStateByAgentPath(ctx context.Context,
 // fingerprint alongside file_mtime.
 func (db *DB) GetFileHashByPath(ctx context.Context, path string) (hash string, ok bool) {
 	var h sql.NullString
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT file_hash FROM sessions"+
 			" WHERE file_path = ?"+
 			" AND source_missing_at IS NULL"+
@@ -4851,7 +4904,8 @@ func (db *DB) GetFileHashByAgentPath(ctx context.Context,
 // and agent. Used by parsers whose canonical session ID can change while the
 // underlying source file remains the same.
 func (db *DB) ListSessionIDsByFilePath(ctx context.Context, path, agent string) ([]string, error) {
-	rows, err := db.getReader().Query(ctx,
+	rows, err := db.getReader().Query(
+		ctx,
 		"SELECT id FROM sessions"+
 			" WHERE file_path = ? AND agent = ? AND deleted_at IS NULL"+
 			" AND source_missing_at IS NULL"+
@@ -4895,7 +4949,8 @@ const sessionPathRecordQuery = "SELECT id, COALESCE(file_path, ''), source_missi
 func (db *DB) ListSessionPathRecords(ctx context.Context, baseID string) ([]SessionPathRecord, error) {
 	const match = "(id = ? OR (id >= ? AND id < ?))"
 	low, high := baseID+"_alt-", baseID+"_alt."
-	return db.querySessionPathRecords(ctx,
+	return db.querySessionPathRecords(
+		ctx,
 		sessionPathRecordQuery+match+
 			" UNION ALL SELECT id, COALESCE(file_path, ''), 0, 1, 0, 0 FROM excluded_sessions WHERE "+match,
 		baseID, low, high, baseID, low, high,
@@ -4912,7 +4967,8 @@ func (db *DB) ListSessionPathRecordsForAgents(ctx context.Context, agents []stri
 	for i, agent := range agents {
 		args[i] = agent
 	}
-	return db.querySessionPathRecords(ctx,
+	return db.querySessionPathRecords(
+		ctx,
 		sessionPathRecordQuery+"agent IN (?"+strings.Repeat(",?", len(agents)-1)+")", args...,
 	)
 }
@@ -4942,7 +4998,8 @@ func (db *DB) querySessionPathRecords(ctx context.Context, query string, args ..
 func (db *DB) ListStaleForkSessionOwnerships(ctx context.Context,
 	agent string,
 ) ([]SessionSourceOwnership, error) {
-	rows, err := db.getReader().Query(ctx,
+	rows, err := db.getReader().Query(
+		ctx,
 		"SELECT id, machine, file_path FROM sessions"+
 			" WHERE agent = ? AND deleted_at IS NULL"+
 			" AND source_missing_at IS NULL"+
@@ -4984,7 +5041,8 @@ func (db *DB) ListStaleForkSessionOwnerships(ctx context.Context,
 func (db *DB) ListStaleForkSessionIDsByFilePath(ctx context.Context,
 	path, agent string,
 ) ([]string, error) {
-	rows, err := db.getReader().Query(ctx,
+	rows, err := db.getReader().Query(
+		ctx,
 		"SELECT id FROM sessions"+
 			" WHERE file_path = ? AND agent = ? AND deleted_at IS NULL"+
 			" AND source_missing_at IS NULL"+
@@ -5427,7 +5485,8 @@ func (db *DB) listActiveSessionSourceOwnershipScopeBatch(
 		rootClauses = append(rootClauses, rootClause)
 	}
 	rootClause := `(` + strings.Join(rootClauses, ` OR `) + `)`
-	args = append(args,
+	args = append(
+		args,
 		after.FilePath, after.FilePath, after.ID,
 		WatchReconcileSourcePageSize,
 	)
@@ -5604,7 +5663,8 @@ func (db *DB) CopySessionSourceOwnershipBaselinesFrom(
 			if ownership.ID == "" || ownership.Agent == "" || ownership.FilePath == "" {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx, `
+			if _, err := tx.ExecContext(
+				ctx, `
 				INSERT INTO main.local_session_source_baselines
 					(session_id, machine, agent, file_path)
 				SELECT b.session_id, b.machine, b.agent, b.file_path
@@ -5796,7 +5856,8 @@ func baselineActiveSessionSourceOwnershipsTx(
 		if ownership.ID == "" || ownership.Agent == "" || ownership.FilePath == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.ExecContext(
+			ctx, `
 			INSERT INTO local_session_source_baselines
 				(session_id, machine, agent, file_path)
 			SELECT id, machine, agent, file_path
@@ -5829,7 +5890,8 @@ func removeSessionSourceOwnershipBaselinesTx(
 		if ownership.ID == "" || ownership.Agent == "" || ownership.FilePath == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.ExecContext(
+			ctx, `
 			DELETE FROM local_session_source_baselines
 			WHERE session_id = ? AND machine = ? AND agent = ? AND file_path = ?`,
 			ownership.ID, ownership.Machine,
@@ -5878,7 +5940,8 @@ func deleteSessionSourceBaselinesTx(
 			continue
 		}
 		execArgs := append([]any{machine}, args...)
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.ExecContext(
+			ctx, `
 			DELETE FROM local_session_source_baselines
 			WHERE machine = ? AND `+filter+condition, execArgs...,
 		); err != nil {
@@ -5902,7 +5965,8 @@ func deleteSessionSourceBaselinesAcrossMachinesTx(
 		if !ok {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.ExecContext(
+			ctx, `
 			DELETE FROM local_session_source_baselines
 			WHERE `+filter, args...,
 		); err != nil {
@@ -6076,7 +6140,8 @@ func (db *DB) MarkSessionSourceMissing(
 ) (bool, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	result, err := db.getWriter().ExecContext(ctx, `
+	result, err := db.getWriter().ExecContext(
+		ctx, `
 		UPDATE sessions
 		SET source_missing_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
 		    local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -6318,7 +6383,8 @@ func sqliteLikeEscape(value string) string {
 // apply the sidebar visibility filter (message_count > 0), so zero-message
 // usage-only sessions are still published.
 func (db *DB) ListOwnedSessionIDsForExport(ctx context.Context) ([]string, error) {
-	rows, err := db.getReader().QueryContext(ctx,
+	rows, err := db.getReader().QueryContext(
+		ctx,
 		`SELECT id FROM sessions
 		 WHERE (
 			machine = 'local' OR machine IN (
@@ -6352,7 +6418,8 @@ func (db *DB) ListOwnedSessionIDsForExport(ctx context.Context) ([]string, error
 // sessions matching a file_path. Returns 0 when no eligible session exists.
 func (db *DB) GetDataVersionByPath(ctx context.Context, path string) int {
 	var v int
-	err := db.getReader().QueryRow(ctx,
+	err := db.getReader().QueryRow(
+		ctx,
 		"SELECT MIN(data_version) FROM sessions"+
 			" WHERE file_path = ?"+
 			" AND source_missing_at IS NULL", path,
@@ -6399,7 +6466,8 @@ func (db *DB) ResetAllMtimes(ctx context.Context) error {
 		return fmt.Errorf("beginning mtime reset tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(
+		ctx,
 		"UPDATE sessions SET file_mtime = 0",
 	); err != nil {
 		return fmt.Errorf("resetting mtimes: %w", err)
@@ -6407,7 +6475,8 @@ func (db *DB) ResetAllMtimes(ctx context.Context) error {
 	// Clear provider_freshness so the stat-digest shortcut cannot
 	// defeat the forced re-sync. A DELETE (not a walk) is safe
 	// because the side-table is rebuilt on the next sync pass.
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(
+		ctx,
 		"DELETE FROM provider_freshness",
 	); err != nil {
 		return fmt.Errorf("clearing provider_freshness: %w", err)
@@ -6464,13 +6533,15 @@ func deleteSessionsTx(ctx context.Context, tx *sql.Tx, where string, args ...any
 		return 0, err
 	}
 	var threadScope bool
-	if err := tx.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(
+		ctx,
 		"SELECT EXISTS (SELECT 1 FROM sessions WHERE ("+where+")"+
 			" AND deleted_at IS NOT NULL AND trash_includes_codex_pages = 1)", args...,
 	).Scan(&threadScope); err != nil {
 		return 0, fmt.Errorf("reading deleted session scope: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(
+		ctx,
 		`INSERT INTO excluded_sessions (id, file_path, include_codex_pages)
 		 SELECT id, file_path, CASE WHEN deleted_at IS NOT NULL THEN trash_includes_codex_pages ELSE 0 END
 		 FROM sessions WHERE `+where+`
@@ -6526,7 +6597,8 @@ func deleteSessionAnnotationsTx(ctx context.Context, tx *sql.Tx, where string, a
 }
 
 func excludeSessionIDTx(ctx context.Context, tx *sql.Tx, id string, filePath sql.NullString) error {
-	_, err := tx.ExecContext(ctx,
+	_, err := tx.ExecContext(
+		ctx,
 		"INSERT OR IGNORE INTO excluded_sessions (id, file_path) VALUES (?, ?)",
 		id, filePath,
 	)
@@ -6534,7 +6606,8 @@ func excludeSessionIDTx(ctx context.Context, tx *sql.Tx, id string, filePath sql
 }
 
 func sessionAliasIDsTx(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]string, error) {
-	rows, err := tx.QueryContext(ctx,
+	rows, err := tx.QueryContext(
+		ctx,
 		"SELECT id, agent, file_path FROM sessions WHERE "+where,
 		args...,
 	)
@@ -6561,7 +6634,8 @@ func sessionAliasIDsTx(ctx context.Context, tx *sql.Tx, where string, args ...an
 }
 
 func sessionIDsTx(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]string, error) {
-	rows, err := tx.QueryContext(ctx,
+	rows, err := tx.QueryContext(
+		ctx,
 		"SELECT id FROM sessions WHERE "+where,
 		args...,
 	)
@@ -6617,7 +6691,8 @@ func (db *DB) DeleteSessionIfTrashed(ctx context.Context, id string) (int64, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx,
+	res, err := tx.ExecContext(
+		ctx,
 		`UPDATE sessions
 		 SET deleted_at = deleted_at
 		 WHERE id = ? AND deleted_at IS NOT NULL`,
@@ -7121,7 +7196,7 @@ func (db *DB) FindPruneCandidates(ctx context.Context,
 			&s.ParserMalformedLines, &s.IsTruncated,
 			&s.DeletedAt, &s.TerminationStatus, &s.TranscriptRevision,
 			&s.FilePath, &s.FileSize, &s.CreatedAt,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 		)
 		if err != nil {
 			return nil, fmt.Errorf("scanning prune candidate: %w", err)
@@ -7136,7 +7211,8 @@ func (db *DB) FindPruneCandidates(ctx context.Context,
 func (db *DB) SoftDeleteSession(ctx context.Context, id string) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	_, err := db.getWriter().Exec(ctx,
+	_, err := db.getWriter().Exec(
+		ctx,
 		`UPDATE sessions
 		 SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
 		     local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -7173,7 +7249,8 @@ func (db *DB) SoftDeleteSessions(ctx context.Context, ids []string) (int, error)
 		}
 		placeholders := strings.Repeat(",?", len(batch))[1:]
 
-		res, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(
+			ctx,
 			`UPDATE sessions
 			 SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
 			     local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -7206,7 +7283,8 @@ func (db *DB) RestoreSession(ctx context.Context, id string) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx,
+	res, err := tx.ExecContext(
+		ctx,
 		`UPDATE sessions
 		 SET deleted_at = NULL,
 		     data_version = ?,
@@ -7236,7 +7314,8 @@ func (db *DB) RestoreSession(ctx context.Context, id string) (int64, error) {
 			)`, id); err != nil {
 			return 0, err
 		}
-		if _, err := tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(
+			ctx,
 			"DELETE FROM local_session_source_baselines WHERE session_id = ?", id,
 		); err != nil {
 			return 0, err
@@ -7245,7 +7324,8 @@ func (db *DB) RestoreSession(ctx context.Context, id string) (int64, error) {
 		// next sync to reparse it instead of trusting a digest persisted while
 		// the member was intentionally skipped. Delete by path because a path can
 		// have provider aliases in the freshness table.
-		if _, err := tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(
+			ctx,
 			`DELETE FROM provider_freshness
 			 WHERE file_path = (
 				SELECT file_path FROM sessions WHERE id = ?
@@ -7282,7 +7362,8 @@ func (db *DB) RenameSession(ctx context.Context, id string, displayName *string)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx,
+	_, err = tx.ExecContext(
+		ctx,
 		`UPDATE sessions
 		 SET display_name = ?,
 		     local_modified_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -7331,7 +7412,8 @@ func (db *DB) EmptyTrash(ctx context.Context) (int, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(
+		ctx,
 		`UPDATE sessions
 		 SET deleted_at = deleted_at
 		 WHERE deleted_at IS NOT NULL`,
@@ -7523,7 +7605,7 @@ func (db *DB) ListSessionsModifiedBetween(
 			&s.FileInode, &s.FileDevice,
 			&s.FileHash, &s.LocalModifiedAt,
 			&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 			&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 		)
 		if err != nil {
@@ -7732,7 +7814,7 @@ func (db *DB) ListSessionsForMirrorWindow(
 			&s.FileInode, &s.FileDevice,
 			&s.FileHash, &s.LocalModifiedAt,
 			&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 			&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 		)
 		if err != nil {

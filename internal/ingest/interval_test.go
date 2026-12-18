@@ -17,6 +17,7 @@ func TestIntervalOccurrencePairing(t *testing.T) {
 		unresolved     []bool
 	}{
 		{"sequential", "crcr", []string{"1", "3"}, []bool{false, false}},
+		{"running reuse", "cwcr", []string{"1", "3"}, []bool{true, true}},
 		{"overlap", "ccr", []string{"", "2"}, []bool{true, true}},
 		{"overlap answered", "ccrr", []string{"3", "2"}, []bool{true, true}},
 		{"lone updates", "crr", []string{"2"}, []bool{false}},
@@ -30,7 +31,7 @@ func TestIntervalOccurrencePairing(t *testing.T) {
 				if kind == 'c' {
 					m.ToolCalls = []db.ToolCall{{ToolUseID: "x", StartedAt: "2026-01-01T00:00:00.123Z"}}
 				} else {
-					m.ToolResults = []db.ToolResult{{ToolUseID: "x", ContentText: string(rune('0' + i))}}
+					m.ToolResults = []db.ToolResult{{ToolUseID: "x", Terminal: kind == 'r', ContentText: string(rune('0' + i))}}
 				}
 				messages = append(messages, m)
 			}
@@ -53,7 +54,7 @@ func TestIntervalPiResultEventsByOccurrence(t *testing.T) {
 			start := time.Date(2026, 1, 1, 0, 0, 0, 123000000, time.UTC)
 			var parsed []parser.ParsedMessage
 			for i, output := range []string{"", "done"} {
-				parsed = append(parsed, parser.ParsedMessage{Role: "assistant", Timestamp: start.Add(time.Duration(2*i) * time.Second), ToolCalls: []parser.ParsedToolCall{{ToolUseID: "x", StartedAt: start.Add(time.Duration(2*i) * time.Second)}}}, parser.ParsedMessage{Role: "user", Timestamp: start.Add(time.Duration(2*i+1) * time.Second), ToolResults: []parser.ParsedToolResult{{ToolUseID: "x", Source: "tool_result", ContentText: output, ContentLength: len(output)}}})
+				parsed = append(parsed, parser.ParsedMessage{Role: "assistant", Timestamp: start.Add(time.Duration(2*i) * time.Second), ToolCalls: []parser.ParsedToolCall{{ToolUseID: "x", StartedAt: start.Add(time.Duration(2*i) * time.Second)}}}, parser.ParsedMessage{Role: "user", Timestamp: start.Add(time.Duration(2*i+1) * time.Second), ToolResults: []parser.ParsedToolResult{{ToolUseID: "x", Source: "tool_result", Terminal: true, ContentText: output, ContentLength: len(output)}}})
 			}
 			msgs, err := ingest.ConvertMessagesContext(t.Context(), "interval", agent, parsed, nil)
 			require.NoError(t, err)

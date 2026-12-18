@@ -313,7 +313,8 @@ func exportToStoreWithLimits(
 		return result, fmt.Errorf("cleaning artifact session map spool: %w", err)
 	}
 	mapSpool = nil
-	if _, err := store.Create(ctx, checkpointRef, checkpointIdentity,
+	if _, err := store.Create(
+		ctx, checkpointRef, checkpointIdentity,
 		canonicalArtifactMediaType(KindCheckpoints), checkpointSpool,
 	); err != nil {
 		return result, fmt.Errorf("creating artifact checkpoint: %w", err)
@@ -588,7 +589,10 @@ func exportLoadedSessionToStore(
 		version = manifestCodexCloudVersion
 	}
 	if wireSession.ForkedFromSessionID != "" {
-		version = manifestFormatVersion
+		version = manifestForkSourceVersion
+	}
+	if wireSession.ExecutionEvidenceJSON != "" {
+		version = manifestExecutionEvidenceVersion
 	}
 	m := manifest{
 		Version: version, Origin: origin, NativeSessionID: sess.ID,
@@ -708,7 +712,8 @@ func exportMessageSegmentsToStore(
 		if len(segmentHashes) >= limits.manifestSegments {
 			return rejectArtifactExportf(
 				"manifest segment reference limit exceeded for %s: limit %d",
-				sessionID, limits.manifestSegments)
+				sessionID, limits.manifestSegments,
+			)
 		}
 		if segmentVersion > messageSegmentPreDialogueVersion {
 			version := []byte(strconv.Itoa(segmentVersion))
@@ -799,7 +804,8 @@ func exportMessageSegmentsToStore(
 		if int64(len(data)) > limits.sessionDecodedBytes-decodedBytes {
 			return nil, rejectArtifactExportf(
 				"session decoded byte limit exceeded for %s: limit %d",
-				sessionID, limits.sessionDecodedBytes)
+				sessionID, limits.sessionDecodedBytes,
+			)
 		}
 		// "v" sorts after every other record key, so canonical JSON ends
 		// each record with the version.
@@ -819,8 +825,11 @@ func exportMessageSegmentsToStore(
 		if messageHasRepositoryTouch(message) {
 			segmentVersion = max(segmentVersion, messageSegmentRepositoryVersion)
 		}
+		if messageHasTerminalEvidence(message) {
+			segmentVersion = max(segmentVersion, messageSegmentTerminalVersion)
+		}
 		if messageHasIntervalCall(message) {
-			segmentVersion = max(segmentVersion, messageSegmentFormatVersion)
+			segmentVersion = max(segmentVersion, messageSegmentIntervalVersion)
 		}
 		if _, err := io.MultiWriter(spool, hasher).Write(data); err != nil {
 			return nil, fmt.Errorf("writing artifact segment spool: %w", err)

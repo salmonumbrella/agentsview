@@ -1137,7 +1137,7 @@ func claudeParseSessionFrom(
 		sawCostState           bool
 	)
 
-	consumed, _, err := readJSONLFromCounting(
+	consumed, err := readExecutionTail(
 		ctx, path, offset, scan.limit, func(line string) {
 			// Its only error is cancellation, which the later
 			// context-aware passes report.
@@ -1885,6 +1885,7 @@ func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
 	sess.SessionKind = m.sessionKind
 	sess.PRLinks = slices.Clone(m.prLinks)
 	sess.MalformedLines = m.malformedLines
+	sess.ExecutionEvidence = append(sess.ExecutionEvidence, executionGap(m.malformedLines, "skipped_record")...)
 	sess.IsTruncated = m.isTruncated
 }
 
@@ -2009,6 +2010,7 @@ func parseDAG(
 	}
 
 	var branches []branch
+	dropped := map[string][]int{}
 
 	// walkBranch follows the DAG from a starting index, collecting
 	// all entries on the chosen path. At fork points, it either
@@ -2047,6 +2049,19 @@ func parseDAG(
 			}
 			firstChildTurns, channelTurns := subtreeTurns[kids[0]], subtreeChannel[kids[0]]
 			if firstChildTurns <= forkThreshold {
+				// Retain executions on retry branches without making them writes.
+				for _, kid := range kids[:len(kids)-1] {
+					stack := []int{kid}
+					for len(stack) > 0 {
+						if err := ctx.Err(); err != nil {
+							return nil, err
+						}
+						idx := stack[len(stack)-1]
+						stack = stack[:len(stack)-1]
+						dropped[ownerID] = append(dropped[ownerID], idx)
+						stack = append(stack, children[entries[idx].uuid]...)
+					}
+				}
 				// Small-gap retry: follow the last child.
 				current = kids[len(kids)-1]
 			} else {
@@ -2167,6 +2182,34 @@ func parseDAG(
 			ClaudeLinearParse: &linear,
 		}
 		meta.applyTo(&sess)
+		if indices := dropped[sid]; len(indices) > 0 {
+			slices.Sort(indices)
+			for _, index := range indices {
+				messages, _, _, err := extractMessagesContext(ctx, []dagEntry{entries[index]})
+				if err != nil {
+					return nil, nil, err
+				}
+				for _, message := range messages {
+					for _, call := range message.ToolCalls {
+						mode := ExecutionMode(call.ToolName, call.Category, call.InputJSON)
+						if mode == "" {
+							continue
+						}
+						if call.StartedAt.IsZero() {
+							sess.ExecutionEvidence = append(sess.ExecutionEvidence, ExecutionEvidence{Kind: "gap", Reason: "dropped_branch"})
+							continue
+						}
+						evidence := ExecutionEvidence{Kind: "call", Start: call.StartedAt, Mode: mode, Model: strings.Clone(message.Model), Reason: "dropped_branch"}
+						for _, event := range call.ResultEvents {
+							if event.Terminal && (evidence.End.IsZero() || event.Timestamp.Before(evidence.End)) {
+								evidence.End = event.Timestamp
+							}
+						}
+						sess.ExecutionEvidence = append(sess.ExecutionEvidence, evidence)
+					}
+				}
+			}
+		}
 		sess.LaunchedRuns = launchedRuns(messages)
 		sess.StartCwd = firstOwnCwd(branchEntries)
 		if err := accumulateMessageTokenUsageContext(

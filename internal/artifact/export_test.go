@@ -525,7 +525,8 @@ func TestExportContinuesPastInvalidManifestValue(t *testing.T) {
 	database := testExportDB(t)
 	store := newTestArtifactStore(t)
 	seedSession(t, database, "invalid", "alpha")
-	require.NoError(t, database.UpdateSessionSignals(t.Context(),
+	require.NoError(t, database.UpdateSessionSignals(
+		t.Context(),
 		"invalid", db.SessionSignalUpdate{
 			ContextPressureMax: new(math.Inf(1)),
 		},
@@ -810,13 +811,15 @@ func TestExportSkipsPushedSessionWithLocalMachine(t *testing.T) {
 func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 	links := []db.PRLink{{URL: "https://github.com/owner/repo/pull/7", Host: "github.com", Repository: "owner/repo", Number: 7}}
 	for _, tt := range []struct {
-		links      []db.PRLink
-		forkedFrom string
-		version    int
-	}{{version: 5}, {links: links, version: 6}, {forkedFrom: "original", version: 9}} {
+		executionEvidence string
+		links             []db.PRLink
+		forkedFrom        string
+		version           int
+	}{{version: 5}, {links: links, version: 6}, {forkedFrom: "original", version: 9}, {executionEvidence: `[{"kind":"gap","reason":"skipped_record"}]`, version: 10}} {
 		database := testExportDB(t)
 		store := newTestArtifactStore(t)
 		seedSession(t, database, "sess-1", "alpha", func(sess *db.Session) {
+			sess.ExecutionEvidenceJSON = tt.executionEvidence
 			sess.PRLinks = tt.links
 			sess.ForkedFromSessionID = tt.forkedFrom
 		})
@@ -830,6 +833,7 @@ func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 		published, err := decodeManifestWithLimits(data, productionArtifactLimits())
 		require.NoError(t, err)
 		assert.Equal(t, tt.version, published.Version)
+		assert.Equal(t, tt.executionEvidence, published.Session.ExecutionEvidenceJSON)
 		assert.Equal(t, tt.forkedFrom, published.Session.ForkedFromSessionID)
 		if len(tt.links) == 0 {
 			assert.NotContains(t, string(data), `"pr_links"`)
@@ -849,7 +853,8 @@ func TestExportKeepsAgentSessionNameSeparateFromUserDisplayName(t *testing.T) {
 		sess.SessionName = &agentName
 	})
 	var storedDisplayName, storedSessionName *string
-	require.NoError(t, database.Reader().QueryRow(t.Context(),
+	require.NoError(t, database.Reader().QueryRow(
+		t.Context(),
 		`SELECT display_name, session_name FROM sessions WHERE id = ?`, "sess-1",
 	).Scan(&storedDisplayName, &storedSessionName))
 	assert.Nil(t, storedDisplayName)
@@ -880,7 +885,8 @@ func TestExportToStorePublishesConfiguredHostnameSession(t *testing.T) {
 	t.Parallel()
 
 	database := testExportDB(t)
-	require.NoError(t, database.SetSyncState(t.Context(),
+	require.NoError(t, database.SetSyncState(
+		t.Context(),
 		"artifact_local_machine_name", "workstation.example",
 	))
 	seedSession(t, database, "sess-hostname", "alpha", func(sess *db.Session) {
@@ -904,7 +910,8 @@ func TestExportPreservesSessionIDsAfterInstallationAdoption(t *testing.T) {
 	database := testExportDB(t)
 	store := newTestArtifactStore(t)
 	sourcePath := filepath.Join(t.TempDir(), "session.jsonl")
-	require.NoError(t, database.SetSyncState(t.Context(),
+	require.NoError(t, database.SetSyncState(
+		t.Context(),
 		"artifact_local_machine_name", "workstation.example",
 	))
 	seedSession(t, database, "hostname-session", "alpha", func(sess *db.Session) {

@@ -231,7 +231,8 @@ func TestScopedDataVersionProviders(t *testing.T) {
 		132: {parser.AgentAugureDesktop},
 	}))
 	assert.Nil(t, ScopedDataVersionProviders(129, 132))
-	assert.ElementsMatch(t,
+	assert.ElementsMatch(
+		t,
 		[]parser.AgentType{parser.AgentHermes, parser.AgentAugureDesktop},
 		ScopedDataVersionProviders(130, 132),
 	)
@@ -532,7 +533,8 @@ func TestScopedUpgradePending(t *testing.T) {
 	assert.False(t, pending)
 
 	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
+		_, err := tx.ExecContext(
+			ctx,
 			"INSERT INTO stats(key, value) VALUES (?, ?)",
 			scopedUpgradePendingKey, dataVersion,
 		)
@@ -734,5 +736,31 @@ func TestRepositoryTouchReadOnlyUpgradeScope(t *testing.T) {
 			assert.Equal(t, 212, d.GetSessionDataVersion(ctx, string(parser.AgentAntigravityCLI)))
 			assert.Equal(t, 213, d.GetSessionDataVersion(ctx, string(parser.AgentCursor)))
 		})
+	}
+}
+
+func TestExecutionEvidenceUpgradePreservesSessions(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	for _, agent := range []string{"claude", "codex", "codex-cloud", "pi", "cursor"} {
+		insertSession(t, d, agent, "example", func(s *Session) { s.Agent = agent })
+		require.NoError(t, d.SetSessionDataVersion(ctx, agent, 236))
+	}
+	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
+		if err := writeUserVersion(ctx, tx, 236); err != nil {
+			return err
+		}
+		return advanceDataVersion(ctx, tx, 237)
+	}))
+	for _, agent := range []string{"claude", "codex", "codex-cloud", "pi", "cursor"} {
+		session, err := d.GetSession(ctx, agent)
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		assert.Equal(t, agent, session.ID)
+		want := 236
+		if agent == "cursor" {
+			want = 237
+		}
+		assert.Equal(t, want, d.GetSessionDataVersion(ctx, agent))
 	}
 }

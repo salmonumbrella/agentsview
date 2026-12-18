@@ -21,7 +21,7 @@ func ConvertSessionContext(
 	}
 	parent := stringPtr(parsed.ParentSessionID)
 	session := db.Session{
-		ID: parsed.ID, Project: parsed.Project, Machine: parsed.Machine,
+		ExecutionEvidenceJSON: db.EncodeExecutionEvidence(parsed.ExecutionEvidence), ID: parsed.ID, Project: parsed.Project, Machine: parsed.Machine,
 		MessageCount: parsed.MessageCount, UserMessageCount: parsed.UserMessageCount,
 		ParentSessionID: parent, ParserParentSessionID: cloneStringPtr(parent),
 		RelationshipType:     string(parsed.RelationshipType),
@@ -276,7 +276,7 @@ func ConvertToolResultEventsContext(
 			return nil, err
 		}
 		events[i] = db.ToolResultEvent{
-			RawContentDigest: event.RawContentDigest, ToolUseID: event.ToolUseID,
+			Terminal: event.Terminal, ProcessID: event.ProcessID, RawContentDigest: event.RawContentDigest, ToolUseID: event.ToolUseID,
 			AgentID: event.AgentID, SubagentSessionID: event.SubagentSessionID,
 			Source: event.Source, Status: event.Status, Content: event.Content,
 			ContentLength: len(event.Content), Timestamp: timeutil.Format(event.Timestamp),
@@ -300,7 +300,7 @@ func ConvertToolResultsContext(
 		}
 		results[i] = db.ToolResult{
 			ToolUseID: result.ToolUseID, ContentLength: result.ContentLength,
-			Source: result.Source, Status: result.Status,
+			Terminal: result.Terminal, ProcessID: result.ProcessID, Source: result.Source, Status: result.Status,
 			ContentRaw: result.ContentRaw, ContentText: result.ContentText,
 		}
 	}

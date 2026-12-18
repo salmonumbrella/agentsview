@@ -808,6 +808,9 @@ func (db *DB) writeOneSessionBatchTx(
 		// no longer incremental-append skew. The append-only branch
 		// (ReplaceMessages=false) deliberately leaves the marker untouched so
 		// earlier incrementally written rows stay flagged for parse-diff.
+		if _, err := queries.Exec("UPDATE sessions SET execution_evidence=? WHERE id=?", write.Session.ExecutionEvidenceJSON, write.Session.ID); err != nil {
+			return 0, err
+		}
 		if err := resetIncrementalMarkerTx(queries, write.Session.ID); err != nil {
 			return 0, err
 		}

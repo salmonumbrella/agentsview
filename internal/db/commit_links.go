@@ -13,7 +13,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -39,9 +38,6 @@ var (
 	commitSHARE               = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 	commitCommandRE           = parser.CodeModeCommandRE
 	commitToolCallRE          = parser.CodeModeToolCallRE
-	commitPollRE              = regexp.MustCompile(`\btools\.write_stdin\s*\(\s*\{[^{}]*["']?session_id["']?\s*:\s*([0-9]+)`)
-	commitRunningRE           = regexp.MustCompile(`(?m)^Process running with session ID ([0-9]+)\r?$`)
-	commitCellRE              = regexp.MustCompile(`(?m)^Script running with cell ID (\S+)\r?$`)
 )
 
 // CommitLinkReader is the optional archive capability used by HTTP and CLI reads.
@@ -136,92 +132,17 @@ type commitCall struct {
 	input, result, toolName string
 }
 
-// commitOutput keeps an explicitly identified result separate from other results.
-type commitOutput struct {
-	text, process string
-}
+type commitOutput struct{ text, process string }
 
-// callOutput decodes shell results and all their running process or cell IDs.
 func callOutput(result string) ([]commitOutput, []string) {
-	var payload struct {
-		Output      *string        `json:"output"`
-		OutputDelta *string        `json:"output_delta"`
-		SessionID   jsontext.Value `json:"session_id"`
+	outputs, ids := parser.ShellOutputs(result)
+	var resultOutputs []commitOutput
+	for _, output := range outputs {
+		resultOutputs = append(resultOutputs, commitOutput{output.Text, output.Process})
 	}
-	if json.Unmarshal([]byte(result), &payload) == nil {
-		output := payload.Output
-		if output == nil {
-			output = payload.OutputDelta
-		}
-		if output != nil {
-			var running []string
-			process := ""
-			if err := json.Unmarshal(payload.SessionID, &process); err != nil {
-				var id int64
-				if json.Unmarshal(payload.SessionID, &id) == nil && id != 0 {
-					process = strconv.FormatInt(id, 10)
-				}
-			}
-			if process != "" {
-				running = append(running, process)
-			}
-			return []commitOutput{{text: *output, process: process}}, running
-		}
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal([]byte(result), &blocks) == nil && len(blocks) > 0 && blocks[0].Type == "input_text" {
-		var outputs []commitOutput
-		var running []string
-		for _, block := range blocks {
-			output, processes := callOutput(block.Text)
-			outputs = append(outputs, output...)
-			running = append(running, processes...)
-		}
-		return outputs, running
-	}
-	var running []string
-	for _, match := range commitRunningRE.FindAllStringSubmatch(result, -1) {
-		running = append(running, match[1])
-	}
-	for _, match := range commitCellRE.FindAllStringSubmatch(result, -1) {
-		running = append(running, "cell:"+match[1])
-	}
-	process := ""
-	if len(running) == 1 {
-		process = running[0]
-	}
-	return []commitOutput{{text: result, process: process}}, running
+	return resultOutputs, ids
 }
-
-func commitPollIDs(input, tool string) []string {
-	var args struct {
-		SessionID int64  `json:"session_id"`
-		CellID    string `json:"cell_id"`
-	}
-	switch tool {
-	case "write_stdin", "wait":
-		if json.Unmarshal([]byte(input), &args) == nil {
-			if tool == "wait" && args.CellID != "" {
-				return []string{"cell:" + args.CellID}
-			}
-			if tool == "write_stdin" && args.SessionID != 0 {
-				return []string{strconv.FormatInt(args.SessionID, 10)}
-			}
-		}
-	case "exec":
-		var ids []string
-		for _, match := range commitPollRE.FindAllStringSubmatch(input, -1) {
-			if !slices.Contains(ids, match[1]) {
-				ids = append(ids, match[1])
-			}
-		}
-		return ids
-	}
-	return nil
-}
+func commitPollIDs(input, tool string) []string { return parser.ShellPollIDs(tool, input) }
 
 type shellOutput struct {
 	call   commitCall

@@ -136,7 +136,7 @@ const pgSessionBaseCols = `id, project, project_assigned, machine, agent,
 	group_key, transcript_fidelity, parser_malformed_lines, is_truncated,
 	secret_leak_count, secrets_rules_version,
 	deleted_at, deletion_cause, termination_status, transcript_revision,
-	trash_includes_codex_pages, pr_links, array_to_json(labels)::text AS labels`
+	trash_includes_codex_pages, execution_evidence, pr_links, array_to_json(labels)::text AS labels`
 
 // pgSessionCols is the column list for full PG session queries.
 // PostgreSQL retains the source file path used by read-side session
@@ -229,7 +229,7 @@ func scanPGSessionWithExtras(
 		&s.GroupKey, &s.TranscriptFidelity, &s.ParserMalformedLines, &s.IsTruncated,
 		&s.SecretLeakCount, &s.SecretsRulesVersion,
 		&deletedAt, &s.DeletionCause, &s.TerminationStatus, &s.TranscriptRevision,
-		&s.TrashIncludesCodexPages, &prLinks, db.LabelsScanner(&s.Labels),
+		&s.TrashIncludesCodexPages, &s.ExecutionEvidenceJSON, &prLinks, db.LabelsScanner(&s.Labels),
 	}
 	if includeSource {
 		targets = append(targets, &s.FilePath)
@@ -267,7 +267,8 @@ func (s *Store) FindSessionIDsByPartial(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := s.pg.QueryContext(ctx,
+	rows, err := s.pg.QueryContext(
+		ctx,
 		`SELECT id FROM sessions
 		 WHERE strpos(id, $1) > 0 AND deleted_at IS NULL
 		 ORDER BY COALESCE(ended_at, started_at, created_at) DESC
@@ -381,7 +382,8 @@ func (s *Store) DecodeCursor(
 		return db.SessionCursor{},
 			fmt.Errorf(
 				"%w: invalid signature encoding: %w",
-				db.ErrInvalidCursor, err)
+				db.ErrInvalidCursor, err,
+			)
 	}
 
 	s.runtimeState().cursorMu.RLock()
@@ -910,7 +912,8 @@ func (s *Store) FindSessionIDsByRawSuffix(
 	if limit <= 0 {
 		limit = 5
 	}
-	rows, err := s.pg.QueryContext(ctx,
+	rows, err := s.pg.QueryContext(
+		ctx,
 		`SELECT id FROM sessions
 		 WHERE `+pgSessionIDTailExpr+` = $3
 		   AND (id = $1
@@ -1335,7 +1338,8 @@ func (s *Store) SearchBranchNames(
 	}
 	if query.Search != "" {
 		q += ` AND git_branch ILIKE ` + pb.add(
-			"%"+db.EscapeLikePattern(query.Search)+"%") + ` ESCAPE '\'`
+			"%"+db.EscapeLikePattern(query.Search)+"%",
+		) + ` ESCAPE '\'`
 	}
 	limitPlaceholder := pb.add(query.Limit + 1)
 	q += ` GROUP BY git_branch

@@ -44,14 +44,17 @@ const (
 	// session_kind provenance field. Manifest v4 adds the optional
 	// provider_id billing field on usage events. Manifest v5 adds session group_key,
 	// v6 adds session pr_links, v7 adds plan_usage and capture_coverage,
-	// v8 adds codex_cloud_account, and v9 adds forked_from_session_id.
+	// v8 adds codex_cloud_account, v9 adds forked_from_session_id,
+	// and v10 adds session execution evidence.
 	// Older manifests decode with missing fields empty. Export writes the
 	// lowest version that holds the session's fields.
-	manifestPRLinksVersion    = 6
-	manifestPlanUsageVersion  = 7
-	manifestCodexCloudVersion = 8
-	manifestFormatVersion     = 9
-	manifestMinDecodeVersion  = 2
+	manifestPRLinksVersion           = 6
+	manifestPlanUsageVersion         = 7
+	manifestCodexCloudVersion        = 8
+	manifestForkSourceVersion        = 9
+	manifestExecutionEvidenceVersion = 10
+	manifestFormatVersion            = manifestExecutionEvidenceVersion
+	manifestMinDecodeVersion         = 2
 	// Segment v2 adds the optional prompt_source provenance field on
 	// message records. Segment v3 adds the optional provider_id billing
 	// field. Segment v4 adds reasoning_effort, and v5 adds dialogue_text
@@ -63,7 +66,9 @@ const (
 	messageSegmentDialogueVersion    = 5
 	messageSegmentRepositoryVersion  = 6
 	messageSegmentModelSourceVersion = 7
-	messageSegmentFormatVersion      = 8
+	messageSegmentIntervalVersion    = 8
+	messageSegmentTerminalVersion    = 9
+	messageSegmentFormatVersion      = 9
 	messageSegmentMinDecodeVersion   = 1
 	metadataEventFormatVersion       = 1
 )
@@ -286,6 +291,8 @@ type segmentToolCall struct {
 }
 
 type segmentResultEvent struct {
+	Terminal          bool   `json:"terminal,omitempty"`
+	ProcessID         string `json:"process_id,omitempty"`
 	ToolUseID         string `json:"tool_use_id,omitempty"`
 	AgentID           string `json:"agent_id,omitempty"`
 	SubagentSessionID string `json:"subagent_session_id,omitempty"`
@@ -349,8 +356,11 @@ func encodeSegment(msgs []db.Message) ([]byte, error) {
 	if slices.ContainsFunc(msgs, messageHasRepositoryTouch) {
 		version = max(version, messageSegmentRepositoryVersion)
 	}
+	if slices.ContainsFunc(msgs, messageHasTerminalEvidence) {
+		version = max(version, messageSegmentTerminalVersion)
+	}
 	if slices.ContainsFunc(msgs, messageHasIntervalCall) {
-		version = max(version, messageSegmentFormatVersion)
+		version = max(version, messageSegmentIntervalVersion)
 	}
 	var buf bytes.Buffer
 	for _, msg := range msgs {
@@ -464,7 +474,7 @@ func segmentMessageFromDB(msg db.Message) segmentMessage {
 				record.ToolCalls[i].ResultEvents = make([]segmentResultEvent, len(call.ResultEvents))
 				for j, ev := range call.ResultEvents {
 					record.ToolCalls[i].ResultEvents[j] = segmentResultEvent{
-						ToolUseID:         ev.ToolUseID,
+						Terminal: ev.Terminal, ProcessID: ev.ProcessID, ToolUseID: ev.ToolUseID,
 						AgentID:           ev.AgentID,
 						SubagentSessionID: ev.SubagentSessionID,
 						Source:            ev.Source,
@@ -479,4 +489,15 @@ func segmentMessageFromDB(msg db.Message) segmentMessage {
 		}
 	}
 	return record
+}
+
+func messageHasTerminalEvidence(msg db.Message) bool {
+	for _, call := range msg.ToolCalls {
+		for _, event := range call.ResultEvents {
+			if event.Terminal || event.ProcessID != "" {
+				return true
+			}
+		}
+	}
+	return false
 }

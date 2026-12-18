@@ -96,7 +96,10 @@ func TestSnapshotFingerprintTracksOptionalSessionFields(t *testing.T) {
 	cleared := base
 	cleared.Labels = []string{}
 
+	evidenced := base
+	evidenced.ExecutionEvidenceJSON = `[{"kind":"gap","reason":"skipped_record"}]`
 	baseFP := fingerprint(base)
+	assert.NotEqual(t, baseFP, fingerprint(evidenced), "execution-evidence-only change")
 	assert.NotEqual(t, baseFP, fingerprint(labeled), "label-only change")
 	assert.NotEqual(t, baseFP, fingerprint(linked), "pr-link-only change")
 	assert.NotEqual(t, baseFP, fingerprint(forked), "fork-source-only change")

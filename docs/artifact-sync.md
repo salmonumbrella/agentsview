@@ -138,3 +138,11 @@ database from backup, keep only one active writer for that restored origin.
   never probes the origin's paths. Older installations defer sessions carrying
   this evidence until they are upgraded. Tool inputs and file paths remain
   part of the existing trusted-folder exchange.
+
+Message segment v9 carries result `terminal` and `process_id` evidence. Segment
+v8 remains readable with interval fields and unknown terminal status. Readers
+that support only v8 refuse v9.
+
+Manifest v10 carries session execution evidence, including sessions without
+message segments. Readers supporting at most manifest v9 refuse these records;
+v9 fork-source manifests remain readable.

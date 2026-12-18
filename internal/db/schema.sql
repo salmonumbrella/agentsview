@@ -1,5 +1,6 @@
 -- Sessions table
 CREATE TABLE IF NOT EXISTS sessions (
+ execution_evidence TEXT NOT NULL DEFAULT '',
     id          TEXT PRIMARY KEY,
     project     TEXT NOT NULL,
     machine     TEXT NOT NULL DEFAULT 'local',
@@ -466,7 +467,9 @@ CREATE TABLE IF NOT EXISTS tool_result_events (
     timestamp                TEXT,
     event_index              INTEGER NOT NULL DEFAULT 0,
     raw_content_digest       BLOB,
-    summary_participates     INTEGER
+    summary_participates     INTEGER,
+ terminal INTEGER NOT NULL DEFAULT 0,
+ process_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_tool_result_events_session

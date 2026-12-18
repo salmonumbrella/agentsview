@@ -132,7 +132,8 @@ func TestCodexStagingBlockedContentNeverEntersScratch(t *testing.T) {
 
 	var content string
 	var length, blanked int
-	require.NoError(t, sink.scratch.QueryRowContext(t.Context(),
+	require.NoError(t, sink.scratch.QueryRowContext(
+		t.Context(),
 		`SELECT content, content_length, blanked FROM stage_events LIMIT 1`,
 	).Scan(&content, &length, &blanked))
 	require.Empty(t, content)
@@ -160,7 +161,8 @@ func TestCodexStagingDropsOrphanResultEvents(t *testing.T) {
 	defer func() { require.NoError(t, sink.Close()) }()
 
 	large := strings.Repeat("orphan output ", 1000)
-	sink.AppendToolResultEvent(t.Context(), "call_never_registered", nil,
+	sink.AppendToolResultEvent(
+		t.Context(), "call_never_registered", nil,
 		parser.ParsedToolResultEvent{
 			ToolUseID: "call_never_registered",
 			Source:    "function_call_output",
@@ -174,7 +176,8 @@ func TestCodexStagingDropsOrphanResultEvents(t *testing.T) {
 			"sink's toolCallUpdates, which no full-parse consumer reads")
 
 	var rowCount int
-	require.NoError(t, sink.scratch.QueryRowContext(t.Context(),
+	require.NoError(t, sink.scratch.QueryRowContext(
+		t.Context(),
 		`SELECT COUNT(*) FROM stage_events`,
 	).Scan(&rowCount))
 	assert.Zero(t, rowCount, "an orphan event must not be staged either")
@@ -835,7 +838,8 @@ func assertCodexStagedParity(t *testing.T, uuid, content string) {
 	}, nil)
 
 	updateL, findingsL := computeSignalsAndSecrets(rowL, legacyDBMsgs)
-	require.NoError(t, dbLegacy.ReplaceSessionContent(t.Context(),
+	require.NoError(t, dbLegacy.ReplaceSessionContent(
+		t.Context(),
 		rowL.ID, legacyDBMsgs, updateL, findingsL,
 	))
 
@@ -1200,4 +1204,33 @@ func newCodexTestProvider(tb testing.TB, cfg parser.ProviderConfig) parser.Provi
 	provider, ok := parser.NewProvider(parser.AgentCodex, cfg)
 	require.True(tb, ok)
 	return provider
+}
+
+func TestCodexStagedTerminalEvidence(t *testing.T) {
+	const uuid = "019eb791-cf7d-75c1-8439-9ed74c122d02"
+	lines := []string{
+		testjsonl.CodexSessionMetaJSON(uuid, "/workspace/project-a", "codex_cli_rs", "2026-07-10T07:00:00Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", "call_a", nil, "2026-07-10T07:00:02.123Z"),
+		testjsonl.CodexFunctionCallOutputJSON("call_a", "Process running with session ID 7", "2026-07-10T07:00:03.123Z"),
+		testjsonl.CodexFunctionCallOutputJSON("call_a", "Process exited with code 0", "2026-07-10T07:00:04.123Z"),
+	}
+	database := openTestDB(t)
+	syncCodexParityEngine(t, database, writeCodexTranscriptRoot(t, uuid, testjsonl.JoinJSONL(lines...)), 1)
+	rows, err := database.Reader().Query(t.Context(), `SELECT terminal,process_id FROM tool_result_events WHERE session_id=? ORDER BY event_index`, "codex:"+uuid)
+	require.NoError(t, err)
+	defer rows.Close()
+	for i := range 2 {
+		require.True(t, rows.Next())
+		var terminal bool
+		var process string
+		require.NoError(t, rows.Scan(&terminal, &process))
+		require.Equal(t, i == 1, terminal)
+		if i == 0 {
+			require.Equal(t, "7", process)
+		} else {
+			require.Empty(t, process)
+		}
+	}
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
 }

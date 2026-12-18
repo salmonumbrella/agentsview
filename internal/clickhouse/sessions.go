@@ -33,7 +33,7 @@ const sessionCols = `id, project, project_assigned, machine, agent,
 	parser_malformed_lines, is_truncated,
 	secret_leak_count, secrets_rules_version,
 	deleted_at, deletion_cause, termination_status, transcript_revision,
-	pr_links, labels`
+	execution_evidence, pr_links, labels`
 
 // sessionFullCols retains the detail route's path-only source projection.
 const sessionFullCols = sessionCols + `, file_path`
@@ -87,7 +87,7 @@ func scanSessionProjection(
 		&s.ParserMalformedLines, &s.IsTruncated,
 		&s.SecretLeakCount, &s.SecretsRulesVersion,
 		&deletedAt, &s.DeletionCause, &s.TerminationStatus, &s.TranscriptRevision,
-		&prLinks, &labels,
+		&s.ExecutionEvidenceJSON, &prLinks, &labels,
 	}
 	if includeSource {
 		targets = append(targets, &s.FilePath)

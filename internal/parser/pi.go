@@ -126,6 +126,11 @@ func parsePiLikeSessionContext(
 		return visibleAncestorByID[id]
 	}
 
+	var evidence []ExecutionEvidence
+	var pending []int
+	var previous time.Time
+	malformed := 0
+
 	for {
 		line, ok := lr.next()
 		if !ok {
@@ -133,7 +138,23 @@ func parsePiLikeSessionContext(
 		}
 
 		if !gjson.Valid(line) {
+			if lr.terminated {
+				malformed++
+				pending = append(pending, len(evidence))
+				evidence = append(evidence, ExecutionEvidence{Kind: "gap", Start: previous, Reason: "malformed_record"})
+			}
 			continue
+		}
+		if stamp := piTimestamp(line); !stamp.IsZero() {
+			for _, index := range pending {
+				if !evidence[index].Start.IsZero() && stamp.Before(evidence[index].Start) {
+					evidence[index].Start = time.Time{}
+				} else {
+					evidence[index].End = stamp
+				}
+			}
+			pending = nil
+			previous = stamp
 		}
 
 		entryType := gjson.Get(line, "type").Str
@@ -344,19 +365,20 @@ func parsePiLikeSessionContext(
 	}
 
 	sess := &ParsedSession{
-		MalformedLines:   lr.SkippedLines(),
-		ID:               idPrefix + sessionID,
-		Project:          project,
-		Machine:          machine,
-		Agent:            agent,
-		ParentSessionID:  parentSessionID,
-		Cwd:              cwd,
-		FirstMessage:     firstMessage,
-		SessionName:      sessionName,
-		StartedAt:        startedAt,
-		EndedAt:          endedAt,
-		MessageCount:     len(messages),
-		UserMessageCount: userCount,
+		MalformedLines:    malformed + lr.SkippedLines(),
+		ExecutionEvidence: append(evidence, executionGap(lr.SkippedLines(), "skipped_record")...),
+		ID:                idPrefix + sessionID,
+		Project:           project,
+		Machine:           machine,
+		Agent:             agent,
+		ParentSessionID:   parentSessionID,
+		Cwd:               cwd,
+		FirstMessage:      firstMessage,
+		SessionName:       sessionName,
+		StartedAt:         startedAt,
+		EndedAt:           endedAt,
+		MessageCount:      len(messages),
+		UserMessageCount:  userCount,
 		File: FileInfo{
 			Path:  path,
 			Size:  info.Size(),

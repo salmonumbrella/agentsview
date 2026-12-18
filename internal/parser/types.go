@@ -1648,14 +1648,15 @@ type CodexMessageOrigin struct {
 
 // ParsedSession holds session metadata extracted from a JSONL file.
 type ParsedSession struct {
-	RecordedProject bool           `json:"-"`
-	CodexFork       *CodexForkInfo `json:"-"`
-	ID              string
-	Project         string
-	Machine         string
-	Agent           AgentType
-	AgentLabel      string
-	Entrypoint      string
+	ExecutionEvidence []ExecutionEvidence
+	RecordedProject   bool           `json:"-"`
+	CodexFork         *CodexForkInfo `json:"-"`
+	ID                string
+	Project           string
+	Machine           string
+	Agent             AgentType
+	AgentLabel        string
+	Entrypoint        string
 	// SessionKind is a provider-owned top-level session classification marker
 	// (for example, Claude Code "bg" or Grok "non-interactive"); empty for
 	// interactive sessions and for agents that do not emit one.
@@ -1843,6 +1844,8 @@ type ParsedMessageTokenUsageUpdate struct {
 // ParsedToolResult holds metadata about a tool result block in a
 // user message (the response to a prior tool_use).
 type ParsedToolResult struct {
+	Terminal      bool
+	ProcessID     string
 	ToolUseID     string
 	Source        string
 	Status        string
@@ -1877,6 +1880,8 @@ func DecodedToolResultContent(text, raw string) string {
 // ParsedToolResultEvent is a canonical chronological update attached
 // to a tool call. Used for Codex subagent terminal status updates.
 type ParsedToolResultEvent struct {
+	Terminal  bool
+	ProcessID string
 	// RawContentDigest is optional import metadata captured before sanitization.
 	// Sync workers compute it before queuing large bodies for archive writes.
 	RawContentDigest  []byte `json:"-"`

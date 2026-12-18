@@ -555,7 +555,7 @@ func (db *DB) ToolResultEventFingerprintsWithTimestampNormalizer(ctx context.Con
 				event_index, COALESCE(tool_use_id, ''),
 				COALESCE(agent_id, ''),
 				COALESCE(subagent_session_id, ''), source, status,
-				content, content_length, COALESCE(timestamp, '')
+				content, content_length, COALESCE(timestamp, ''), terminal, process_id
 			 FROM tool_result_events
 			 WHERE session_id IN (`+ph+`)
 			 ORDER BY session_id, tool_call_message_ordinal ASC,
@@ -574,7 +574,7 @@ func (db *DB) ToolResultEventFingerprintsWithTimestampNormalizer(ctx context.Con
 				&sessionID, &r.messageOrdinal, &r.callIndex, &r.eventIndex,
 				&r.toolUseID, &r.agentID, &r.subagentSessionID,
 				&r.source, &r.status, &r.content, &r.contentLength,
-				&r.timestamp,
+				&r.timestamp, &r.terminal, &r.processID,
 			); err != nil {
 				return err
 			}
@@ -866,6 +866,8 @@ func (ix *toolCallIndexer) next(sessionID string, messageOrdinal int) int {
 }
 
 type toolResultEventFingerprintRow struct {
+	terminal          bool
+	processID         string
 	messageOrdinal    int
 	callIndex         int
 	eventIndex        int
@@ -882,6 +884,9 @@ type toolResultEventFingerprintRow struct {
 func (r toolResultEventFingerprintRow) appendTo(
 	b *strings.Builder, normalizeTimestamp func(string) string,
 ) {
+	if r.terminal || r.processID != "" {
+		fmt.Fprintf(b, "terminal:%t|%d:%s;", r.terminal, len(r.processID), r.processID)
+	}
 	timestamp := r.timestamp
 	if normalizeTimestamp != nil {
 		timestamp = normalizeTimestamp(timestamp)
@@ -951,7 +956,7 @@ func MessageComparisonRow(m Message, normalizeTimestamp func(string) string) Mes
 		for _, ev := range tc.ResultEvents {
 			toolResultEventFingerprintRow{
 				messageOrdinal: m.Ordinal, callIndex: callIndex, eventIndex: ev.EventIndex, toolUseID: ev.ToolUseID, agentID: ev.AgentID,
-				subagentSessionID: ev.SubagentSessionID, source: ev.Source, status: ev.Status, content: ev.Content, contentLength: ev.ContentLength, timestamp: ev.Timestamp,
+				subagentSessionID: ev.SubagentSessionID, source: ev.Source, status: ev.Status, content: ev.Content, contentLength: ev.ContentLength, timestamp: ev.Timestamp, terminal: ev.Terminal, processID: ev.ProcessID,
 			}.appendTo(&toolResults, normalizeTimestamp)
 		}
 	}

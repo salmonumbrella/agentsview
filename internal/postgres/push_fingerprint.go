@@ -842,7 +842,7 @@ func pushToolResultEventFingerprintQuery(
 		SELECT session_id, tool_call_message_ordinal, call_index, event_index,
 			COALESCE(tool_use_id, ''), COALESCE(agent_id, ''),
 			COALESCE(subagent_session_id, ''), source, status,
-			sha256(convert_to(content, 'UTF8')), content_length, timestamp
+			sha256(convert_to(content, 'UTF8')), content_length, timestamp, terminal, process_id
 		 FROM tool_result_events
 		WHERE session_id = ANY($1)
 		ORDER BY session_id, tool_call_message_ordinal ASC, call_index ASC, event_index ASC
@@ -856,11 +856,13 @@ func pushToolResultEventFingerprintQuery(
 				var toolUseID, agentID, subagentSessionID string
 				var source, status string
 				var content pushDigest
+				var terminal bool
+				var processID string
 				var timestamp sql.NullTime
 				if err := rows.Scan(
 					&sessionID, &messageOrdinal, &callIndex, &eventIndex,
 					&toolUseID, &agentID, &subagentSessionID,
-					&source, &status, &content, &contentLength, &timestamp,
+					&source, &status, &content, &contentLength, &timestamp, &terminal, &processID,
 				); err != nil {
 					return err
 				}
@@ -868,6 +870,9 @@ func pushToolResultEventFingerprintQuery(
 				if b == nil {
 					b = &strings.Builder{}
 					builders[sessionID] = b
+				}
+				if terminal || processID != "" {
+					fmt.Fprintf(b, "terminal:%t|%d:%s;", terminal, len(processID), processID)
 				}
 				timestampText := ""
 				if timestamp.Valid {

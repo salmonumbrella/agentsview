@@ -648,22 +648,23 @@ placeholders. Combined summaries project labeled and anonymous sections using
 JSON boundaries, so blank lines inside arrays do not split them. Late result
 writes also project the rebuilt summary when older events predate drop mode.
 Drop mode also replaces pasted prompt images with `[image unavailable]`.
-`db strip --images` replaces stored prompt images and applies the projection to existing rows one session at a
-time. The command updates `tool_calls.result_content` and
-`tool_result_events.content` directly in one transaction per session,
-recalculates their stored lengths, and keeps every event coordinate and metadata
-column unchanged. Afterward it deletes asset files unreferenced anywhere in the archive. Each changed session also gets a full secret scan of its
-projected transcript inside that transaction, preserving findings with their
-current offsets and rule version. A changed session gets the normal transcript
-revision, Recall, signal, artifact export, usage notification, and post-commit
-revocation sequence. An unchanged session gets none of those publications. Full
-resync applies this same projection only to the IDs returned by its trashed and
-orphaned session copies, before the replacement is published. Freshly parsed
-sessions already carry the projection. Large Codex imports project events before
-scratch insertion; staged summaries and signals use that projected content. The
-command counts raw `tool_calls.result_content` and `tool_result_events.content`
-bytes separately from decoded image bytes. `db compact` reports file-size
-reclamation separately.
+`db strip --images` replaces stored prompt images and applies the projection to
+existing rows one session at a time. The command updates
+`tool_calls.result_content` and `tool_result_events.content` directly in one
+transaction per session, recalculates their stored lengths, and keeps every
+event coordinate and metadata column unchanged. Afterward it deletes asset files
+unreferenced anywhere in the archive. Each changed session also gets a full
+secret scan of its projected transcript inside that transaction, preserving
+findings with their current offsets and rule version. A changed session gets the
+normal transcript revision, Recall, signal, artifact export, usage notification,
+and post-commit revocation sequence. An unchanged session gets none of those
+publications. Full resync applies this same projection only to the IDs returned
+by its trashed and orphaned session copies, before the replacement is published.
+Freshly parsed sessions already carry the projection. Large Codex imports
+project events before scratch insertion; staged summaries and signals use that
+projected content. The command counts raw `tool_calls.result_content` and
+`tool_result_events.content` bytes separately from decoded image bytes.
+`db compact` reports file-size reclamation separately.
 
 Transcript-only and usage-only writes keep parser checkpoints only in a form
 that holds no transcript bytes. A SHA-256 state buffers the input after the last
@@ -772,7 +773,12 @@ SVG payloads stay inline. A separate serving host needs the matching
 otherwise follows the same transaction, revision, and publication sequence as
 `db strip --images`. Back up `{dataDir}/assets` together with the archive.
 
-The optional `assets_max_mb` limit counts image bytes and excludes empty eviction markers. When usage exceeds the limit, the daemon checks at most once a minute and deletes images whose newest referencing message is oldest until usage is at most 90% of the limit. A sync or resync can restore an image until the next cleanup deletes it again. An image reused by a newer message is kept as new. The default `0` disables eviction.
+The optional `assets_max_mb` limit counts image bytes and excludes empty
+eviction markers. When usage exceeds the limit, the daemon checks at most once a
+minute and deletes images whose newest referencing message is oldest until usage
+is at most 90% of the limit. A sync or resync can restore an image until the
+next cleanup deletes it again. An image reused by a newer message is kept as
+new. The default `0` disables eviction.
 
 The daemon may retain recently served canonical image bytes in a bounded
 in-process cache for up to seven days from generation. Entries can leave sooner
@@ -1664,13 +1670,13 @@ archives skip derived PR-link backfill.
 Data version 235 records per-message model provenance with a scoped reparse.
 
 Token usage, model source, Claude message/request identities, and source UUID
-participate in transcript revision equality. Finalizing a streamed message can therefore bump
-`transcript_revision` and `local_modified_at`, invalidate secret-scan freshness,
-mark the session updated for read-progress/UI purposes, and enqueue the normal
-artifact, recall, and PostgreSQL refreshes. Full resync reconciliation must
-compare the same fields so incremental and resync paths agree. A no-op message
-replacement preserves existing secret findings; changed transcript content
-clears them for a fresh scan.
+participate in transcript revision equality. Finalizing a streamed message can
+therefore bump `transcript_revision` and `local_modified_at`, invalidate
+secret-scan freshness, mark the session updated for read-progress/UI purposes,
+and enqueue the normal artifact, recall, and PostgreSQL refreshes. Full resync
+reconciliation must compare the same fields so incremental and resync paths
+agree. A no-op message replacement preserves existing secret findings; changed
+transcript content clears them for a fresh scan.
 
 ### PostgreSQL content search
 
@@ -2063,40 +2069,55 @@ TEST_PG_URL="postgres://user:pass@host:5432/dbname?sslmode=disable" \
 ### Image text
 
 When `[image_text]` is enabled, the daemon extracts text from retained inline
-and offloaded tool-result images and prompt screenshots using the configured local GLM-OCR service.
-Data version 234 prevents older builds from modifying archives whose prompt-image text they cannot maintain.
-It caches normalized text by decoded image hash and processor identity, and tracks
-current occurrences in the same transaction as messages and tool results. The first enabled
-pass builds occurrences for existing archives. Extraction passes start requests
-for two minutes; each request stops after Docbank's timeout. Each image is read
-from a copy whose bytes match its hash, and its type is detected from those
-bytes. Failed requests and missing or corrupt copies retry with backoff;
-oversized images, verified bytes that are not PNG, JPEG, or WebP, and invalid
-input are terminal. A full archive rebuild preserves cache entries for retained
-images and rebuilds their occurrences. Removing the last occurrence removes its
-cached text during the next pass. Disabling image text and restarting removes
-cached text and mirror matches; re-enabling extracts it again. Usage-only
-archives do not store image text.
+and offloaded tool-result images and prompt screenshots using the configured
+local GLM-OCR service. Data version 234 prevents older builds from modifying
+archives whose prompt-image text they cannot maintain. It caches normalized text
+by decoded image hash and processor identity, and tracks current occurrences in
+the same transaction as messages and tool results. The first enabled pass builds
+occurrences for existing archives. Extraction passes start requests for two
+minutes; each request stops after Docbank's timeout. Each image is read from a
+copy whose bytes match its hash, and its type is detected from those bytes.
+Failed requests and missing or corrupt copies retry with backoff; oversized
+images, verified bytes that are not PNG, JPEG, or WebP, and invalid input are
+terminal. A full archive rebuild preserves cache entries for retained images and
+rebuilds their occurrences. Removing the last occurrence removes its cached text
+during the next pass. Disabling image text and restarting removes cached text
+and mirror matches; re-enabling extracts it again. Usage-only archives do not
+store image text.
 
 Successful text is published to PostgreSQL and ClickHouse as session-owned
-`image_text` rows keyed by the message, tool call, or result event, image index, and
-processor, with the image hash, provider, model, and revision. A new extraction
-advances the session's `sync_marker`, so the next incremental push sends it
-without changing the transcript revision. Global keyword search and substring
-and regex `messages` and `tool_result` searches match this text in every backend,
-anchored to the prompt or the message holding the tool call.
+`image_text` rows keyed by the message, tool call, or result event, image index,
+and processor, with the image hash, provider, model, and revision. A new
+extraction advances the session's `sync_marker`, so the next incremental push
+sends it without changing the transcript revision. Global keyword search and
+substring and regex `messages` and `tool_result` searches match this text in
+every backend, anchored to the prompt or the message holding the tool call.
 
 ### Tool call intervals
 
 `tool_calls.started_at` retains the call's own transcript timestamp for Claude,
 Pi-family and Codex calls other than `apply_patch`; other and legacy calls keep
-NULL. `pairing_unresolved` marks ambiguous reused IDs and is never cleared by
-result pairing. An interval requires a start and an earliest result event from
-`tool_result`, `function_call_output`, or `custom_tool_call_output`, both with
-fractional seconds, in chronological order, and resolved pairing.
-The stored interval records what the transcript recorded and is not proof the
-command finished: background calls can return early.
-A timestamp with a zero fraction is stored without the fraction.
+NULL. `pairing_unresolved` marks ambiguous reused IDs. Codex running output
+leaves a call outstanding, so reuse before terminal output remains ambiguous.
 
-Parser data version 236 reparses the interval providers in place, preserving
-source and session identities; model provenance remains transcript content.
+`tool_result_events.terminal` records positive completion evidence and
+`process_id` records a single running process or code cell. Unknown and legacy
+results are nonterminal. `ShellCallStates` derives bounded, open and unusable
+execution states. A later unambiguous poll's terminal event can close its
+original call. Detached commands remain open. Bounded intervals require
+fractional timestamps in order and resolved pairing.
+
+Parser data version 237 reparses the interval providers in place. Claude
+background and OMP asynchronous calls remain open: no ending form is inferred
+without a recorded transcript. `sessions.execution_evidence` retains gaps for
+skipped records and execution-only calls from discarded retry branches. Pi
+malformed records use neighboring transcript timestamps; missing or reversed
+bounds remain unknown. Oversized records and other malformed counts produce an
+unbounded gap. Retry calls never become transcript calls or write candidates.
+Joined Claude continuation files retain each member's evidence.
+
+Full parses replace execution evidence. Incremental Claude and Codex readers
+request a full parse when their tail loses a complete record. Pi always parses
+in full. `ExecutionEvidenceTrusted` requires parser version 237 or later and a
+provider in the version-237 reparse scope: promoting an unaffected provider's
+version does not establish execution coverage.

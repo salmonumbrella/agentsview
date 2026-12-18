@@ -8,3 +8,5 @@
 {"type":"user","uuid":"c3","parentUuid":"a2","timestamp":"2026-10-22T19:04:00Z","isMeta":true,"origin":{"kind":"channel"},"message":{"content":"<channel source=\"telegram\">\nquestion 3\n</channel>"}}
 {"type":"assistant","uuid":"a3","parentUuid":"c3","timestamp":"2026-10-22T19:04:05Z","message":{"content":[{"type":"text","text":"answer 3"}]}}
 {"type":"user","uuid":"retry","parentUuid":"root","timestamp":"2026-10-22T19:05:00Z","message":{"content":"try again"}}
+{"type":"assistant","uuid":"retry-old","parentUuid":"retry","timestamp":"2026-10-22T19:05:01.123Z","message":{"id":"retry-old-message","model":"retry-model-b","content":[{"type":"tool_use","id":"retry-shell","name":"Bash","input":{"command":"true"}}]}}
+{"type":"assistant","uuid":"retry-kept","parentUuid":"retry","timestamp":"2026-10-22T19:05:02.123Z","message":{"id":"retry-kept-message","model":"retry-model-a","content":[{"type":"text","text":"retry finished"}]}}

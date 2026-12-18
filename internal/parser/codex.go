@@ -1299,15 +1299,15 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 	if callID == "" {
 		return
 	}
+	output, raw := parseCodexFunctionOutput(payload, b.agent)
 	// Output is an observation, not proof that the process has finished.
 	if pending, ok := b.retainedToolCall(callID); ok {
-		pending.answered = true
+		pending.answered = pending.answered || ResultTerminal(raw)
 		if _, overflow := b.overflowPendingCalls[callID]; overflow {
 			b.overflowPendingCalls[callID] = *pending
 		}
 	}
 
-	output, raw := parseCodexFunctionOutput(payload, b.agent)
 	// A call can report several results; its launch is judged on all of them.
 	if call := b.launchedCalls[callID]; call != nil {
 		call.output += codexOutputText(output, raw) + "\n"
@@ -1367,6 +1367,8 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 				Source:    source,
 				Status:    status,
 				Content:   text,
+				Terminal:  ResultTerminal(text),
+				ProcessID: ResultProcessID(text, ""),
 				Timestamp: ts,
 			})
 		}
@@ -2743,6 +2745,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		SessionName:        sessionName,
 		SessionNamePresent: sessionNamePresent,
 		MalformedLines:     malformedLines + lr.SkippedLines(),
+		ExecutionEvidence:  executionGap(malformedLines+lr.SkippedLines(), "skipped_record"),
 		StartedAt:          b.startedAt,
 		EndedAt:            b.endedAt,
 		MessageCount:       len(msgs),
@@ -3024,7 +3027,8 @@ func (p *codexProvider) seedCodexIncrementalState(ctx context.Context,
 		)
 	}
 	defer f.Close()
-	seed, err := seedCodexIncrementalStateFromReader(ctx, p.spec.agent,
+	seed, err := seedCodexIncrementalStateFromReader(
+		ctx, p.spec.agent,
 		io.LimitReader(f, offset),
 		p.parentTurnResolver(ctx, path),
 	)
@@ -3188,10 +3192,14 @@ func readCodexJSONLReaderContext(
 			}
 			break
 		}
-		if gjson.Valid(line) {
-			fn(line)
-			consumed = lr.bytesRead
+		if !gjson.Valid(line) {
+			return consumed, needsFullParse(errCodexIncrementalNeedsFullParse, "malformed record")
 		}
+		fn(line)
+		consumed = lr.bytesRead
+	}
+	if lr.SkippedLines() > 0 {
+		return consumed, needsFullParse(errCodexIncrementalNeedsFullParse, "skipped record")
 	}
 	return consumed, lr.Err()
 }
@@ -3261,7 +3269,8 @@ func (p *codexProvider) parseSessionFromDetailed(ctx context.Context,
 			"stat codex %s: %w", path, err,
 		)
 	}
-	return p.parseSessionFromSnapshot(ctx,
+	return p.parseSessionFromSnapshot(
+		ctx,
 		path, offset, startOrdinal, includeExec, f, info, info.Size(), true, codexStoredUsageTargets{},
 	)
 }
@@ -3277,7 +3286,8 @@ func (p *codexProvider) parseSessionFromSnapshot(ctx context.Context,
 	prefixReserved bool,
 	targets codexStoredUsageTargets,
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithSources(ctx,
+	return p.parseSessionFromWithSources(
+		ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3290,7 +3300,8 @@ func (p *codexProvider) parseSessionFromSnapshot(ctx context.Context,
 			if !prefixReserved {
 				return codexIncrementalSeed{}, ErrIncrementalPrefixNotReserved
 			}
-			return seedCodexIncrementalStateFromReader(ctx, p.spec.agent,
+			return seedCodexIncrementalStateFromReader(
+				ctx, p.spec.agent,
 				io.NewSectionReader(f, 0, offset),
 				p.parentTurnResolver(ctx, path),
 			)
@@ -3313,7 +3324,8 @@ func (p *codexProvider) parseSessionFromCheckpoint(ctx context.Context,
 	seed codexCursorState,
 	targets codexStoredUsageTargets,
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithSources(ctx,
+	return p.parseSessionFromWithSources(
+		ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3336,7 +3348,8 @@ func (p *codexProvider) parseSessionFromWithReader(ctx context.Context,
 	includeExec bool,
 	readLines func(string, int64, func(string)) (int64, error),
 ) (codexIncrementalParseResult, error) {
-	return p.parseSessionFromWithReaders(ctx,
+	return p.parseSessionFromWithReaders(
+		ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3360,7 +3373,8 @@ func (p *codexProvider) parseSessionFromWithReaders(ctx context.Context,
 			"stat codex %s: %w", path, err,
 		)
 	}
-	return p.parseSessionFromWithSources(ctx,
+	return p.parseSessionFromWithSources(
+		ctx,
 		path,
 		offset,
 		startOrdinal,
@@ -3490,7 +3504,8 @@ func (p *codexProvider) parseSessionFrom(ctx context.Context,
 	startOrdinal int,
 	includeExec bool,
 ) ([]ParsedMessage, time.Time, int64, error) {
-	result, err := p.parseSessionFromWithReader(ctx,
+	result, err := p.parseSessionFromWithReader(
+		ctx,
 		path,
 		offset,
 		startOrdinal,

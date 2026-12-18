@@ -747,7 +747,7 @@ func (s *Store) attachToolResultEventsBatch(
 			COALESCE(agent_id, ''),
 			COALESCE(subagent_session_id, ''),
 			source, status, content, content_length,
-			timestamp, event_index
+			timestamp, event_index, terminal, process_id
 		FROM tool_result_events
 		WHERE session_id = $1
 			AND tool_call_message_ordinal IN (%s)
@@ -773,7 +773,7 @@ func (s *Store) attachToolResultEventsBatch(
 			&ev.SubagentSessionID,
 			&ev.Source, &ev.Status,
 			&ev.Content, &ev.ContentLength,
-			&ts, &ev.EventIndex,
+			&ts, &ev.EventIndex, &ev.Terminal, &ev.ProcessID,
 		); err != nil {
 			return fmt.Errorf("scanning tool_result_event: %w", err)
 		}

@@ -115,7 +115,7 @@ func messageToolsEqual(a, b Message) bool {
 			x.Event.SubagentSessionID != y.Event.SubagentSessionID || x.Event.Source != y.Event.Source ||
 			x.Event.Status != y.Event.Status || x.Event.Content != y.Event.Content ||
 			x.Event.ContentLength != y.Event.ContentLength || x.Event.Timestamp != y.Event.Timestamp ||
-			x.Event.EventIndex != y.Event.EventIndex || !bytes.Equal(x.Event.RawContentDigest, y.Event.RawContentDigest) {
+			x.Event.Terminal != y.Event.Terminal || x.Event.ProcessID != y.Event.ProcessID || x.Event.EventIndex != y.Event.EventIndex || !bytes.Equal(x.Event.RawContentDigest, y.Event.RawContentDigest) {
 			return false
 		}
 		if (x.Event.SummaryParticipates == nil) != (y.Event.SummaryParticipates == nil) ||

@@ -23,7 +23,8 @@ import (
 // typePricingTimes). Version 13 records launcher-link provenance. Version 14
 // adds the fork source of a session. Version 15 adds message model provenance.
 // Version 16 adds transcript call starts and pairing confidence.
-const SchemaVersion = 16
+// Version 17 adds terminal-result and running-process evidence.
+const SchemaVersion = 17
 
 // Metadata keys shared by every archive that pushes into the mirror.
 const (
@@ -289,7 +290,7 @@ var mirrorTables = []tableSpec{
 			col("secrets_rules_version", tString),
 			// pr_links holds db.EncodePRLinks text ('' when none), the same
 			// form SQLite stores, so the shared PR filter reads one shape.
-			col("pr_links", tString),
+			col("execution_evidence", tString), col("pr_links", tString),
 			// labels mirrors the SQLite session_labels rows, sorted.
 			col("labels", tStringArray),
 			col("last_message_at", tNullTime),
@@ -645,6 +646,8 @@ var mirrorTables = []tableSpec{
 			col("content_length", tInt),
 			col("timestamp", tNullTime),
 			col("event_index", tInt),
+			col("terminal", tBool),
+			col("process_id", tString),
 		},
 		orderBy: []string{"session_id", "tool_call_message_ordinal", "call_index", "event_index"},
 	},
@@ -923,7 +926,8 @@ func movePricingMeta(ctx context.Context, conn *sql.DB) error {
 		return fmt.Errorf("copying clickhouse pricing metadata to pricing_meta: %w", err)
 	}
 	for _, table := range []string{"model_pricing_bands", "model_pricing"} {
-		if _, err := conn.ExecContext(ctx,
+		if _, err := conn.ExecContext(
+			ctx,
 			"DELETE FROM "+table+" WHERE startsWith(model_pattern, '_')",
 		); err != nil {
 			return fmt.Errorf("deleting clickhouse pricing metadata from %s: %w", table, err)
@@ -954,7 +958,8 @@ func typePricingTimes(ctx context.Context, conn *sql.DB) error {
 		} else if _, ok := columns["updated_at_text"]; !ok {
 			continue
 		}
-		statements = append(statements,
+		statements = append(
+			statements,
 			"ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS updated_at "+tNullTime,
 			"ALTER TABLE "+table+" UPDATE updated_at = "+
 				"parseDateTime64BestEffortOrNull(updated_at_text, 6, 'UTC') "+
@@ -1182,7 +1187,8 @@ func checkSchemaCompatOptions(ctx context.Context, conn *sql.DB, allowDeferredBa
 			return fmt.Errorf(
 				"clickhouse %s comes from an older agentsview version; "+
 					"run `agentsview replica clickhouse push` to upgrade it",
-				table)
+				table,
+			)
 		}
 	}
 	if len(missing) == 0 {

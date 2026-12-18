@@ -43,6 +43,9 @@ func storedFields(v reflect.Value, root string) any {
 			if !field.IsExported() || field.Name == "FileMtime" || field.Name == "FileInode" || field.Name == "FileDevice" || field.Name == "FileHash" || field.Name == "RecordedProject" || field.Name == "ContentText" || field.Name == "PriorContent" {
 				continue
 			}
+			if (field.Name == "Terminal" || field.Name == "ProcessID" || field.Name == "ExecutionEvidence" || field.Name == "ExecutionEvidenceJSON") && v.Field(i).IsZero() {
+				continue
+			}
 			// Preserve earlier digests for calls with no interval evidence.
 			if v.Type() == reflect.TypeFor[db.ToolCall]() && ((field.Name == "StartedAt" && v.Field(i).IsZero()) || (field.Name == "PairingUnresolved" && !v.Field(i).Bool())) {
 				continue

@@ -1135,6 +1135,9 @@ func equalParityValue(a, b reflect.Value) bool {
 }
 
 func parityFieldName(goName string) string {
+	if goName == "ExecutionEvidenceJSON" {
+		return "execution_evidence"
+	}
 	var b strings.Builder
 	runes := []rune(goName)
 	for i, r := range runes {

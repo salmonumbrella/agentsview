@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     entrypoint         TEXT NOT NULL DEFAULT '',
     session_kind       TEXT NOT NULL DEFAULT '',
     -- JSON array of parser-derived pull request links; '' when none.
+    execution_evidence TEXT NOT NULL DEFAULT '',
     pr_links           TEXT NOT NULL DEFAULT '',
     -- Sorted user labels pushed from the SQLite archive.
     labels             TEXT[] NOT NULL DEFAULT '{}',
@@ -602,6 +603,8 @@ CREATE TABLE IF NOT EXISTS tool_result_events (
     content_length            INT NOT NULL DEFAULT 0,
     timestamp                 TIMESTAMPTZ,
     event_index               INT NOT NULL DEFAULT 0,
+    terminal BOOLEAN NOT NULL DEFAULT FALSE,
+    process_id TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id)
         REFERENCES sessions(id) ON DELETE CASCADE
 );
@@ -2611,7 +2614,7 @@ func CheckSchemaCompat(
 	}
 
 	_, err = db.ExecContext(ctx,
-		`SELECT event_index FROM tool_result_events LIMIT 0`)
+		`SELECT event_index, terminal, process_id FROM tool_result_events LIMIT 0`)
 	if err != nil {
 		return fmt.Errorf(
 			"tool_result_events table missing required columns: %w",

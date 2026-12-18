@@ -118,7 +118,7 @@ func (s Sessions) attachToolResultEvents(
 		var ts any
 		if err := rows.Scan(&ordinal, &callIndex, &ev.ToolUseID,
 			&ev.AgentID, &ev.SubagentSessionID, &ev.Source, &ev.Status,
-			&ev.Content, &ev.ContentLength, &ts, &ev.EventIndex); err != nil {
+			&ev.Content, &ev.ContentLength, &ts, &ev.EventIndex, &ev.Terminal, &ev.ProcessID); err != nil {
 			return s.backend.ReadError(ScanToolResultEvent, err)
 		}
 		ev.Timestamp = s.backend.FormatTime(ts)
