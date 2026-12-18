@@ -345,7 +345,7 @@ func (b *codexSessionBuilder) rememberToolCall(
 	return true
 }
 
-// retainedToolCall returns calls that have not received terminal output.
+// retainedToolCall returns calls that have not received their first output.
 func (b *codexSessionBuilder) retainedToolCall(id string) (*codexPendingToolCall, bool) {
 	for i := range b.pendingCallCount {
 		if b.pendingCalls[i].id == id {
@@ -1280,15 +1280,15 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 		return
 	}
 	output, raw := parseCodexFunctionOutput(payload, b.agent)
-	if pending, ok := b.retainedToolCall(callID); ok && ResultTerminal(raw) {
+	if pending, ok := b.retainedToolCall(callID); ok {
 		if b.answeredCalls == nil {
 			b.answeredCalls = make(map[string]codexPendingToolCall)
 		}
 		b.answeredCalls[callID] = *pending
 	}
-	if ResultTerminal(raw) {
-		defer b.forgetToolCall(callID)
-	}
+	// Keep answered calls in parse memory for later outputs without consuming
+	// the bounded pending slots serialized into resume checkpoints.
+	defer b.forgetToolCall(callID)
 
 	// A call can report several results; its launch is judged on all of them.
 	if call := b.launchedCalls[callID]; call != nil {

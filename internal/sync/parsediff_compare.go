@@ -14,11 +14,11 @@ package sync
 //     compared instead);
 //   - the tool_call result body, possibly redacted to "" by the
 //     blocked-category config and unbounded in size; and
-//   - the tool_result_events rows, which the same blocked-category
-//     config clears wholesale (the events slice is set to nil) and whose
-//     content is likewise unbounded.
+//   - tool_result_events content, which is likewise unbounded. Execution
+//     metadata (terminal and process_id) is compared after the write path
+//     applies the blocked-category configuration.
 //
-// For the latter two, only the config-stable result_content_length --
+// For result bodies, only the config-stable result_content_length --
 // set from the event summary before the redaction check, so it captures
 // the dominant content-size signal -- is compared. Session columns that
 // the incremental-append path leaves frozen are compared but marked
@@ -231,6 +231,11 @@ func compareSessionFields(
 	diffs = appendTextFieldDiff(
 		diffs, FieldEndedAt,
 		stored.EndedAt, prepared.EndedAt,
+	)
+
+	diffs = appendTextFieldDiff(
+		diffs, FieldExecutionEvidence,
+		&stored.ExecutionEvidenceJSON, &prepared.ExecutionEvidenceJSON,
 	)
 
 	if tokenAggregateDiffers(
@@ -653,9 +658,10 @@ func toolCallParseDiffFingerprintTwin(msgs []db.Message) string {
 			skill := db.SanitizeUTF8(tc.SkillName)
 			sub := db.SanitizeUTF8(tc.SubagentSessionID)
 			fp := db.SanitizeUTF8(tc.FilePath)
+			start := db.SanitizeUTF8(tc.StartedAt)
 			sum := sha256.Sum256([]byte(db.SanitizeUTF8(tc.InputJSON)))
 			fmt.Fprintf(&b,
-				"%d|%d:%s|%d:%s|%d:%s|%x|%d:%s|%d:%s|%d|%d:%s;",
+				"%d|%d:%s|%d:%s|%d:%s|%x|%d:%s|%d:%s|%d|%d:%s|%d:%s;",
 				m.Ordinal,
 				len(toolName), toolName,
 				len(category), category,
@@ -665,7 +671,9 @@ func toolCallParseDiffFingerprintTwin(msgs []db.Message) string {
 				len(sub), sub,
 				tc.ResultContentLength,
 				len(fp), fp,
+				len(start), start,
 			)
+			b.WriteString(toolCallResultState(tc))
 		}
 	}
 	return b.String()
@@ -965,6 +973,20 @@ func messageToolCallsDiff(stored, parsed db.Message) string {
 	return ""
 }
 
+// toolCallResultState compares execution metadata without result bodies.
+func toolCallResultState(call db.ToolCall) string {
+	var b strings.Builder
+	for _, event := range call.ResultEvents {
+		terminal := 0
+		if event.Terminal {
+			terminal = 1
+		}
+		processID := db.SanitizeUTF8(event.ProcessID)
+		fmt.Fprintf(&b, "%d:%d:%d:%s;", event.EventIndex, terminal, len(processID), processID)
+	}
+	return b.String()
+}
+
 // toolCallDiff reports the first differing parser-owned column of one
 // tool call. The database-assigned ids and the (possibly blocked)
 // result body are not compared; result content is compared only by
@@ -1005,6 +1027,10 @@ func toolCallDiff(stored, parsed db.ToolCall) string {
 		return fmt.Sprintf(
 			"file_path %q -> %q", stored.FilePath, parsed.FilePath,
 		)
+	case toolCallResultState(stored) != toolCallResultState(parsed):
+		return "result terminal or process_id differs"
+	case db.SanitizeUTF8(stored.StartedAt) != db.SanitizeUTF8(parsed.StartedAt):
+		return fmt.Sprintf("started_at %q -> %q", stored.StartedAt, parsed.StartedAt)
 	default:
 		return ""
 	}
