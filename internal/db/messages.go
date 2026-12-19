@@ -2021,15 +2021,13 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 		}
 	}
 	if len(update.ExecutionEvidence) > 0 {
-		var raw string
-		if err := tx.QueryRowContext(ctx, "SELECT execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&raw); err != nil {
+		var stored Session
+		if err := tx.QueryRowContext(ctx, "SELECT agent, data_version, execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&stored.Agent, &stored.DataVersion, &stored.ExecutionEvidenceJSON); err != nil {
 			return false, err
 		}
-		var evidence []parser.ExecutionEvidence
-		if raw != "" {
-			if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
-				return false, fmt.Errorf("decode stored execution evidence: %w", err)
-			}
+		evidence, trusted := ExecutionEvidence(stored)
+		if !trusted {
+			return false, errors.New("untrusted stored execution evidence")
 		}
 		for _, item := range update.ExecutionEvidence {
 			if !slices.ContainsFunc(evidence, func(existing parser.ExecutionEvidence) bool {
@@ -4110,10 +4108,10 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 	blockedResultCategories map[string]bool,
 	imagePolicy config.ToolResultImages, assetsDir string,
 ) (bool, error) {
-	var toolName, category, currentSubagent, currentResultContent string
+	var toolName, category, input, currentSubagent, currentResultContent string
 	var currentResultContentLen, messageOrdinal, callIndex int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT tc.tool_name, tc.category,
+		`SELECT tc.tool_name, tc.category, COALESCE(tc.input_json, ''),
 		        COALESCE(tc.subagent_session_id, ''),
 		        COALESCE(tc.result_content_length, 0),
 		        COALESCE(tc.result_content, ''),
@@ -4123,7 +4121,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		 WHERE tc.session_id = ? AND tc.tool_use_id = ?`,
 		sessionID, link.ToolUseID,
 	).Scan(
-		&toolName, &category, &currentSubagent,
+		&toolName, &category, &input, &currentSubagent,
 		&currentResultContentLen, &currentResultContent,
 		&messageOrdinal, &callIndex,
 	); err != nil {
@@ -4155,6 +4153,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 	if len(link.ResultEvents) > 0 {
 		events := slices.Clone(link.ResultEvents)
 		for i := range events {
+			events[i].Terminal = events[i].Terminal && parser.ForegroundExecution(toolName, input)
 			if events[i].SubagentSessionID == "" {
 				events[i].SubagentSessionID = currentSubagent
 			}

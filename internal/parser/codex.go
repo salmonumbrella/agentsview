@@ -1355,13 +1355,14 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 					status = "completed"
 				}
 			}
+			processID, terminal := shellResultEvidence(text)
 			b.appendToolResultEvent(ctx, callID, ParsedToolResultEvent{
 				ToolUseID: callID,
 				Source:    source,
 				Status:    status,
 				Content:   text,
-				Terminal:  !b.detachedCalls[callID] && b.toolCallNameForOutput(callID) != "execute_code" && ResultTerminal(text),
-				ProcessID: ResultProcessID(text, ""),
+				Terminal:  terminal && !b.detachedCalls[callID] && b.toolCallNameForOutput(callID) != "execute_code",
+				ProcessID: processID,
 				Timestamp: ts,
 			})
 		}
@@ -2613,7 +2614,9 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 			// unterminated tail only when the caller owns a stable snapshot.
 			if lr.terminated || p.Config.StableSourceSnapshots {
 				malformedLines++
-				gaps.lost()
+				if lr.terminated {
+					gaps.lost()
+				}
 			}
 			continue
 		}

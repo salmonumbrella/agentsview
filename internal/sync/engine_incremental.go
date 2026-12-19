@@ -244,6 +244,11 @@ func (e *Engine) tryProviderIncrementalAppend(
 		}
 
 		evidence = outcome.ExecutionEvidence
+		// A result may be folded into an earlier message, so the stored
+		// message timestamp cannot bound a gap across the append boundary.
+		if stored.needsGapReparse(outcome) {
+			return nil, nil, nil, nil, time.Time{}, 0, nil, nil, parser.IncrementalFullParse("execution gap at append boundary")
+		}
 		switch status {
 		case parser.IncrementalNeedsFullParse:
 			if outcome.ForceReplace {
@@ -330,10 +335,46 @@ func (e *Engine) sourceOnlyTouched(
 
 // claudeAppendState is the stored Claude session state an append parse needs.
 type claudeAppendState struct {
-	lastMessageID *string
-	tailTimestamp time.Time
-	sessionName   *string
-	prLinks       map[string]struct{}
+	lastMessageID      *string
+	tailTimestamp      time.Time
+	openGap            bool
+	tailDiffersFromEnd bool
+	sessionName        *string
+	prLinks            map[string]struct{}
+}
+
+func (s claudeAppendState) needsGapReparse(outcome parser.IncrementalOutcome) bool {
+	if s.openGap && outcome.ConsumedBytes > 0 {
+		return true
+	}
+	gaps := outcome.ExecutionEvidence
+	return s.tailDiffersFromEnd && len(gaps) > 0 && gaps[0].Start.Equal(s.tailTimestamp)
+}
+
+func (e *Engine) readClaudeAppendTail(ctx context.Context, inc *db.IncrementalInfo, state *claudeAppendState) error {
+	var tailTimestamp, endedAt string
+	var stored db.Session
+	terr := e.db.Reader().QueryRow(ctx, `
+		SELECT agent, data_version, execution_evidence, COALESCE(ended_at, ''),
+		       COALESCE(CASE WHEN ? THEN NULLIF(ended_at, '') END,
+		           (SELECT timestamp FROM messages WHERE session_id = sessions.id AND ordinal < ? ORDER BY ordinal DESC LIMIT 1), '')
+		FROM sessions WHERE id = ?`,
+		e.db.ArchiveContent().UsageOnly(), inc.NextOrdinal, inc.ID).Scan(
+		&stored.Agent, &stored.DataVersion, &stored.ExecutionEvidenceJSON, &endedAt, &tailTimestamp)
+	if terr != nil && !errors.Is(terr, sql.ErrNoRows) {
+		return parser.IncrementalFullParse("cannot read stored tail timestamp")
+	}
+	state.tailTimestamp, _ = db.ParseStoredTimestamp(tailTimestamp)
+	end, _ := db.ParseStoredTimestamp(endedAt)
+	state.tailDiffersFromEnd = !end.Equal(state.tailTimestamp)
+	evidence, _ := db.ExecutionEvidence(stored)
+	for _, item := range evidence {
+		if item.Kind == "gap" && item.Reason == "skipped_record" && item.End.IsZero() {
+			state.openGap = true
+			break
+		}
+	}
+	return nil
 }
 
 // claudeStoredAppendState reads the stored tail message ID for split
@@ -344,15 +385,9 @@ func (e *Engine) claudeStoredAppendState(
 ) (claudeAppendState, error) {
 	id := e.db.LastClaudeMessageID(ctx, inc.ID)
 	state := claudeAppendState{lastMessageID: &id}
-	var tailTimestamp string
-	terr := e.db.Reader().QueryRow(ctx, `
-		SELECT COALESCE((SELECT NULLIF(ended_at, '') FROM sessions WHERE id = ? AND ?),
-		 (SELECT timestamp FROM messages WHERE session_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT 1), '')`,
-		inc.ID, e.db.ArchiveContent().UsageOnly(), inc.ID, inc.NextOrdinal).Scan(&tailTimestamp)
-	if terr != nil && !errors.Is(terr, sql.ErrNoRows) {
-		return state, parser.IncrementalFullParse("cannot read stored tail timestamp")
+	if err := e.readClaudeAppendTail(ctx, inc, &state); err != nil {
+		return state, err
 	}
-	state.tailTimestamp, _ = db.ParseStoredTimestamp(tailTimestamp)
 	links, lerr := e.db.GetSessionPRLinkURLs(ctx, inc.ID)
 	if lerr != nil {
 		return state, fmt.Errorf("read stored Claude pr links: %w", lerr)

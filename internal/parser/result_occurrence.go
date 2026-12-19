@@ -1,13 +1,13 @@
 package parser
 
 // ResultOccurrence tracks one call during transcript-order result pairing.
-type ResultOccurrence[T any] struct {
+type ResultOccurrence[T comparable] struct {
 	Call           T
 	Seen, Answered bool
 }
 
 // ResultOccurrenceGroup shares the archive occurrence selector with parser evidence.
-type ResultOccurrenceGroup[T any] struct {
+type ResultOccurrenceGroup[T comparable] struct {
 	Latest    T
 	Timed     []ResultOccurrence[T]
 	ambiguous bool
@@ -50,4 +50,40 @@ func (group *ResultOccurrenceGroup[T]) Choose(terminal bool) (T, bool) {
 	resolved := seen == 1 || (seen == 0 && len(group.Timed) == 1) || waiting == 1
 	group.ambiguous = group.ambiguous || !resolved
 	return group.Timed[chosen].Call, !group.ambiguous
+}
+
+func (group *ResultOccurrenceGroup[T]) Add(call T, timed bool) {
+	group.Latest = call
+	if timed {
+		group.Timed = append(group.Timed, ResultOccurrence[T]{Call: call})
+	}
+}
+
+func (group *ResultOccurrenceGroup[T]) See(call T) {
+	for i := range group.Timed {
+		if group.Timed[i].Call == call {
+			group.Timed[i].Seen = true
+		}
+	}
+}
+
+// ResultOccurrenceGroups owns occurrence registration by producer call ID.
+type ResultOccurrenceGroups[T comparable] map[string]*ResultOccurrenceGroup[T]
+
+func (groups ResultOccurrenceGroups[T]) Add(id string, call T, timed bool) {
+	if id == "" {
+		return
+	}
+	group := groups[id]
+	if group == nil {
+		group = &ResultOccurrenceGroup[T]{}
+		groups[id] = group
+	}
+	group.Add(call, timed)
+}
+
+func (groups ResultOccurrenceGroups[T]) See(id string, call T) {
+	if group := groups[id]; group != nil {
+		group.See(call)
+	}
 }

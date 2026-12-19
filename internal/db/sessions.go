@@ -1943,10 +1943,17 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			file_inode = excluded.file_inode,
 			file_device = excluded.file_device,
 			file_hash = excluded.file_hash,
-			structured_pr_links = excluded.structured_pr_links,
- execution_evidence = CASE WHEN excluded.execution_evidence != '' THEN excluded.execution_evidence ELSE sessions.execution_evidence END`
+			structured_pr_links = excluded.structured_pr_links`
 
+// A pending content write has a complete parse, even when it found no gaps.
+const upsertPendingContentSQL = upsertSessionBaseSQL + `,
+			execution_evidence = excluded.execution_evidence`
+
+// A bare metadata upsert can omit evidence. Batch replacements clear it
+// alongside the message replacement in the same transaction.
 const upsertSessionSQL = upsertSessionBaseSQL + `,
+			execution_evidence = CASE WHEN excluded.execution_evidence != ''
+				THEN excluded.execution_evidence ELSE sessions.execution_evidence END,
 			source_missing_at = NULL`
 
 // GrokLegacyTurns is SQLite-only import state. Keep it out of the
@@ -2296,7 +2303,7 @@ func upsertSessionExec(
 	// up-to-date and starve the rewrite on the next sync.
 	// New rows are seeded with 0 (the default) and bumped to
 	// the current version once their messages land.
-	query := upsertSessionBaseSQL
+	query := upsertPendingContentSQL
 	if reviveSourceMissing {
 		query = upsertSessionSQL
 	}
@@ -8099,4 +8106,29 @@ func (db *DB) SubagentRepairPending(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("checking subagent parent repair queue: %w", err)
 	}
 	return pending != 0, nil
+}
+
+// SubagentRepairPendingFor checks only the requested Claude family and its
+// launch targets. A failed continuation parse leaves the prior joined
+// transcript in place, so its revision alone cannot prove freshness.
+func (db *DB) SubagentRepairPendingFor(ctx context.Context, ids []string) (bool, error) {
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return false, err
+	}
+	var pending bool
+	err = db.getReader().QueryRowContext(ctx, `
+ WITH family AS (SELECT value AS id FROM json_each(?))
+ SELECT EXISTS (
+ SELECT 1 FROM family
+ WHERE id IN (SELECT session_id FROM subagent_parent_repair_queue)
+ OR id IN (SELECT session_id FROM subagent_parent_cleanup_queue)
+ OR id IN (SELECT value FROM json_each((SELECT value FROM pg_sync_state WHERE key = ?)))
+ OR EXISTS (
+ SELECT 1 FROM claude_subagent_sources AS source
+ JOIN source_failures AS failure ON failure.cache_key = source.file_path || ?
+ WHERE source.session_id = family.id
+ )
+ )`, string(encoded), subagentParentRepairQueueStateKey, ProviderAgentSkipMarker+string(parser.AgentClaude)).Scan(&pending)
+	return pending, err
 }

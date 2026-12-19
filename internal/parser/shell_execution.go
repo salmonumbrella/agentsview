@@ -3,12 +3,15 @@ package parser
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/spf13/pflag"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -40,28 +43,18 @@ func ExecutionMode(toolName, category, input string) string {
 	return ""
 }
 
-// ResultProcessID returns a single recorded running process, never a guess.
-func ResultProcessID(content, structuralID string) string {
-	_, ids := ShellOutputs(content)
-	if structuralID != "" {
-		ids = append(ids, structuralID)
+// A result can report running processes without identifying a unique one.
+func shellResultEvidence(content string) (processID string, terminal bool) {
+	outputs, ids := ShellOutputs(content)
+	if len(slices.Compact(ids)) == 1 {
+		processID = ids[0]
 	}
-	ids = slices.Compact(ids)
-	if len(ids) == 1 {
-		return ids[0]
-	}
-	return ""
-}
-
-// ResultTerminal treats a result as complete unless its protocol says it is running.
-func ResultTerminal(content string) bool {
-	outputs, _ := ShellOutputs(content)
 	for _, output := range outputs {
-		if !output.terminal && output.running {
-			return false
+		if output.running {
+			return processID, false
 		}
 	}
-	return true
+	return processID, true
 }
 
 // ShellOutput keeps an explicitly identified result separate from other results.
@@ -170,7 +163,7 @@ func ShellPollIDs(tool, input string) []string {
 	return nil
 }
 
-// DetachedCommand reports explicit shell background execution.
+// DetachedCommand reports detached execution or shell syntax whose completion is unknown.
 func DetachedCommand(input string) bool {
 	var args struct {
 		RunInBackground bool `json:"run_in_background"`
@@ -181,30 +174,121 @@ func DetachedCommand(input string) bool {
 	}
 	commands, _ := ShellInputCommands(input)
 	for _, command := range commands {
-		file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
-		if err != nil {
-			continue
-		}
-		detached := false
-		syntax.Walk(file, func(node syntax.Node) bool {
-			switch n := node.(type) {
-			case *syntax.Stmt:
-				detached = detached || n.Background
-			case *syntax.CallExpr:
-				if len(n.Args) > 0 {
-					switch n.Args[0].Lit() {
-					case "nohup", "setsid", "disown":
-						detached = true
-					}
-				}
-			}
-			return !detached
-		})
-		if detached {
+		if detachedShell(command, 0) {
 			return true
 		}
 	}
 	return false
+}
+
+// Unknown syntax and wrapper options cannot establish command completion.
+func detachedShell(command string, depth int) bool {
+	if depth > 32 {
+		return true
+	}
+	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return true
+	}
+	detached := false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.Stmt:
+			detached = detached || n.Background
+		case *syntax.CallExpr:
+			detached = detached || detachedShellArgs(n.Args, depth)
+		}
+		return !detached
+	})
+	return detached
+}
+
+func detachedShellArgs(words []*syntax.Word, depth int) bool {
+	if len(words) == 0 {
+		return false
+	}
+	name, ok := shellLiteral(words[0].Parts)
+	if !ok || name == "" || depth > 32 {
+		return true
+	}
+	name = path.Base(name)
+	switch name {
+	case "nohup", "setsid", "disown":
+		return true
+	case "bash", "sh", "zsh":
+		if command, ok := shellCommand(words); ok {
+			return detachedShell(command, depth+1)
+		}
+		// An explicit script runs in the foreground. Dynamic -c text is unknown.
+		for _, arg := range words[1:] {
+			value, ok := shellLiteral(arg.Parts)
+			if !ok || value == "" || value == "-" {
+				return true
+			}
+			if !strings.HasPrefix(value, "-") {
+				return false
+			}
+			if strings.Contains(value, "c") {
+				return true
+			}
+		}
+		return true
+	case "env", "timeout", "sudo", "nice", "time", "exec", "command":
+		args := wrappedExecutionArgs(name, words[1:])
+		return len(args) == 0 || detachedShellArgs(args, depth+1)
+	default:
+		return false
+	}
+}
+
+// Stop option parsing at the wrapped program so its flags stay untouched.
+func wrappedExecutionArgs(name string, args []*syntax.Word) []*syntax.Word {
+	words, literal := shellWords(args)
+	flags := pflag.NewFlagSet(name, pflag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.SetInterspersed(false)
+	switch name {
+	case "env":
+		flags.BoolP("ignore-environment", "i", false, "")
+		flags.StringP("unset", "u", "", "")
+		flags.StringP("chdir", "C", "", "")
+	case "timeout":
+		flags.StringP("kill-after", "k", "", "")
+		flags.StringP("signal", "s", "", "")
+		flags.Bool("foreground", false, "")
+		flags.Bool("preserve-status", false, "")
+		flags.BoolP("verbose", "v", false, "")
+	case "sudo":
+		flags.BoolP("non-interactive", "n", false, "")
+		flags.BoolP("preserve-env", "E", false, "")
+		flags.BoolP("set-home", "H", false, "")
+		flags.StringP("user", "u", "", "")
+		flags.StringP("group", "g", "", "")
+	case "nice":
+		flags.StringP("adjustment", "n", "", "")
+	case "exec":
+		flags.StringP("argv0", "a", "", "")
+		flags.BoolP("clear", "c", false, "")
+		flags.BoolP("login", "l", false, "")
+	case "time", "command":
+		flags.BoolP("portable", "p", false, "")
+	}
+	if flags.Parse(words) != nil {
+		return nil
+	}
+	i := len(words) - flags.NArg()
+	if name == "timeout" {
+		if i >= len(words) || !literal[i] || words[i] == "" {
+			return nil
+		}
+		i++
+	}
+	if name == "env" || name == "sudo" {
+		for i < len(words) && literal[i] && strings.Contains(words[i], "=") {
+			i++
+		}
+	}
+	return args[i:]
 }
 
 // ExecutionEvidence retains lost transcript ranges and execution-only retry calls.
@@ -215,13 +299,6 @@ type ExecutionEvidence struct {
 	Mode   string    `json:"mode,omitempty"`
 	Model  string    `json:"model,omitempty"`
 	Reason string    `json:"reason,omitempty"`
-}
-
-func executionGap(count int, reason string) []ExecutionEvidence {
-	if count == 0 {
-		return nil
-	}
-	return []ExecutionEvidence{{Kind: "gap", Reason: reason}}
 }
 
 // executionGaps bounds lost records by their neighboring parsed timestamps.
@@ -254,6 +331,11 @@ func (g *executionGaps) timestamp(ts time.Time) {
 	g.previous = ts
 }
 
+// ForegroundExecution checks the original call even when its result arrives in a later append.
+func ForegroundExecution(toolName, input string) bool {
+	return toolName != "execute_code" && !DetachedCommand(input)
+}
+
 // markExecutionResults applies the result protocol before ingestion pairs occurrences.
 func markExecutionResults(messages []ParsedMessage, terminalByDefault bool) {
 	calls := make(map[string]ParsedToolCall)
@@ -265,7 +347,7 @@ func markExecutionResults(messages []ParsedMessage, terminalByDefault bool) {
 			result := &messages[i].ToolResults[j]
 			call := calls[result.ToolUseID]
 			// Claude and Pi-family content is command stdout, not the Codex runner protocol.
-			result.Terminal = (terminalByDefault || result.Terminal) && !DetachedCommand(call.InputJSON) && call.ToolName != "execute_code"
+			result.Terminal = (terminalByDefault || result.Terminal) && ForegroundExecution(call.ToolName, call.InputJSON)
 		}
 	}
 }

@@ -30,9 +30,17 @@ func TestClaudeIncrementalEvidenceOnlyTail(t *testing.T) {
 				stored, err := env.db.GetSessionFull(t.Context(), "evidence-only")
 				require.NoError(t, err)
 				require.NotNil(t, stored)
-				require.True(t, stored.LastWriteIncremental)
+				if tail == "not json\n" {
+					require.True(t, stored.LastWriteIncremental)
+				}
 				require.Equal(t, before.FileSize, stored.FileSize)
-				require.Len(t, db.ExecutionEvidence(*stored), 1)
+				evidence, trusted := db.ExecutionEvidence(*stored)
+				require.True(t, trusted)
+				if tail == "not json\n" {
+					require.Len(t, evidence, 1)
+				} else {
+					require.Empty(t, evidence)
+				}
 			}
 		})
 	}
