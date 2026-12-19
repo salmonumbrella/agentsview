@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 
 	"go.kenn.io/agentsview/internal/apiclient"
 	"go.kenn.io/agentsview/internal/dream"
 	"go.kenn.io/agentsview/internal/service"
 )
+
+var errDreamUnsupported = fmt.Errorf("%w: this daemon does not serve dream digests", errHTTPNotFound)
 
 func (b *httpBackend) SupportsDream() bool { return b.dream }
 
@@ -27,11 +30,7 @@ func (b *httpBackend) DreamDigest(ctx context.Context, machine, date string) (dr
 	if res == nil {
 		return dream.Digest{}, err
 	}
-	value, err := dreamResponse(res.HTTPResponse, res.Body, res.JSON200, err)
-	if errors.Is(err, errHTTPNotFound) {
-		return dream.Digest{}, dreamNotFound(res.Body)
-	}
-	return value, err
+	return dreamReadResponse(res.HTTPResponse, res.Body, res.JSON200, err)
 }
 
 func (b *httpBackend) DreamFindings(ctx context.Context, machine, date string) (service.DreamFindings, error) {
@@ -47,11 +46,7 @@ func (b *httpBackend) DreamFindings(ctx context.Context, machine, date string) (
 	if res == nil {
 		return service.DreamFindings{}, err
 	}
-	value, err := dreamResponse(res.HTTPResponse, res.Body, res.JSON200, err)
-	if errors.Is(err, errHTTPNotFound) {
-		return service.DreamFindings{}, dreamNotFound(res.Body)
-	}
-	return value, err
+	return dreamReadResponse(res.HTTPResponse, res.Body, res.JSON200, err)
 }
 
 // RunDream sends a write to the selected daemon and never falls back to a
@@ -75,11 +70,21 @@ func RunDream(ctx context.Context, baseURL, token, machine, date string) (dream.
 	return dreamResponse(res.HTTPResponse, res.Body, res.JSON200, err)
 }
 
-func dreamNotFound(body []byte) error {
-	if notImplementedMessage(body) == service.ErrDreamDigestNotFound.Error() {
-		return service.ErrDreamDigestNotFound
+func dreamReadResponse[T any](response *http.Response, body []byte, result *T, err error) (T, error) {
+	var zero T
+	// Older daemons can serve their frontend for an unknown GET route.
+	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if response.StatusCode == http.StatusOK && contentType == "text/html" {
+		return zero, errDreamUnsupported
 	}
-	return fmt.Errorf("%w: this daemon does not serve dream digests", errHTTPNotFound)
+	value, err := dreamResponse(response, body, result, err)
+	if errors.Is(err, errHTTPNotFound) {
+		if notImplementedMessage(body) == service.ErrDreamDigestNotFound.Error() {
+			return zero, service.ErrDreamDigestNotFound
+		}
+		return zero, errDreamUnsupported
+	}
+	return value, err
 }
 
 func dreamResponse[T any](response *http.Response, body []byte, result *T, err error) (T, error) {

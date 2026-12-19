@@ -16,6 +16,14 @@ const JobName = "friction-review"
 // (engine.RunExclusive) or with manual runs on pg serve; nil runs the work
 // directly. The after-catch-up work runs outside exclusive.
 func Job(r *Runner, exclusive func(func() error) error) poller.Job {
+	return JobWithSuccessfulCatchUp(r, exclusive, nil)
+}
+
+// JobWithSuccessfulCatchUp runs dependent work outside the archive barrier
+// once the friction catch-up completes successfully.
+func JobWithSuccessfulCatchUp(
+	r *Runner, exclusive func(func() error) error, afterSuccess func(context.Context),
+) poller.Job {
 	return poller.Job{
 		Name:       JobName,
 		Interval:   time.Hour,
@@ -23,7 +31,12 @@ func Job(r *Runner, exclusive func(func() error) error) poller.Job {
 		Cooldown:   10 * time.Minute,
 		RunAtStart: true,
 		Run: func(ctx context.Context) error {
-			return errors.Join(r.catchUp(ctx, exclusive, nil, nil), r.runAfterCatchUp(ctx))
+			catchUpErr := r.catchUp(ctx, exclusive, nil, nil)
+			afterErr := r.runAfterCatchUp(ctx)
+			if catchUpErr == nil && afterSuccess != nil && ctx.Err() == nil {
+				afterSuccess(ctx)
+			}
+			return errors.Join(catchUpErr, afterErr)
 		},
 	}
 }

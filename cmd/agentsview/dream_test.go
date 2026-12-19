@@ -98,11 +98,24 @@ func TestDreamCLIReadsExplicitServer(t *testing.T) {
 
 func TestDreamCLIDistinguishesMissingRemoteRoute(t *testing.T) {
 	isolatedDreamCLI(t)
-	ts := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(ts.Close)
-	for _, subcommand := range []string{"digest", "findings"} {
-		_, _, err := runInsightCommand(t, "dream", subcommand, "--server", ts.URL, "--machine", "machine-a")
-		require.ErrorContains(t, err, "this daemon does not serve dream digests")
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+	}{
+		{name: "missing_route", handler: http.NotFoundHandler()},
+		{name: "spa_fallback", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<!doctype html><html><head><title>AgentsView</title></head><body></body></html>`))
+		})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(tc.handler)
+			t.Cleanup(ts.Close)
+			for _, subcommand := range []string{"digest", "findings"} {
+				_, _, err := runInsightCommand(t, "dream", subcommand, "--server", ts.URL, "--machine", "machine-a")
+				require.ErrorContains(t, err, "this daemon does not serve dream digests")
+			}
+		})
 	}
 }
 

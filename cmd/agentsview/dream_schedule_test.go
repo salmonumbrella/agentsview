@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
 	"time"
 
@@ -65,18 +64,4 @@ func requireDreamAttempt(t *testing.T, attempts <-chan error) {
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "timed out waiting for the review scheduler")
 	}
-}
-
-func TestDreamJobFollowsFrictionAttempt(t *testing.T) {
-	var passes []string
-	frictionErr := errors.New("friction review failed")
-	run := runDreamAfterFriction(func(ctx context.Context) error {
-		passes = append(passes, "friction")
-		return frictionErr
-	}, func(ctx context.Context) error {
-		passes = append(passes, "dream")
-		return errors.New("dream request failed")
-	})
-	require.Equal(t, frictionErr, run(t.Context()), "dream errors do not affect the friction schedule")
-	require.Equal(t, []string{"friction", "dream"}, passes)
 }

@@ -84,3 +84,31 @@ func TestJobRunsAfterCatchUpWork(t *testing.T) {
 	assert.True(t, sawDigest, "the work runs after the day's digest is stored")
 	assert.False(t, sawExclusive, "the work runs outside the exclusive section")
 }
+
+func TestDreamJobWaitsForSuccessfulFrictionCatchUp(t *testing.T) {
+	d := dbtest.OpenTestDB(t)
+	seed(t, d, subject{id: "s", ended: "2026-09-21T10:00:00Z"})
+	r := newRunner(d)
+	r.BackfillDays = 1
+	barrierErr := errors.New("archive temporarily unavailable")
+	autoFileErr := errors.New("kata unavailable")
+	r.SetAfterCatchUp(func(context.Context) error { return autoFileErr })
+
+	failed := true
+	calls := 0
+	job := review.JobWithSuccessfulCatchUp(r, func(work func() error) error {
+		if failed {
+			return barrierErr
+		}
+		return work()
+	}, func(context.Context) {
+		calls++
+		require.NotNil(t, stored(t, d, "2026-09-21"))
+	})
+
+	require.ErrorIs(t, job.Run(t.Context()), barrierErr)
+	require.Zero(t, calls)
+	failed = false
+	require.ErrorIs(t, job.Run(t.Context()), autoFileErr)
+	require.Equal(t, 1, calls)
+}

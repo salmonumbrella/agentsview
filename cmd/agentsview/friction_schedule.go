@@ -117,27 +117,13 @@ func startLocalReviewJobs(
 		}
 		return startReviewPoller(ctx, *dreamReview, srv.DreamArchivePending)
 	}
-	frictionJob := review.Job(runner, exclusive)
-	if dreamReview != nil {
-		frictionJob.Run = runDreamAfterFriction(frictionJob.Run, dreamReview.Run)
-		return startReviewPoller(ctx, frictionJob, srv.DreamArchivePending)
+	if dreamReview == nil {
+		return poller.Start(ctx, review.Job(runner, exclusive)).Wait
 	}
-	return poller.Start(ctx, frictionJob).Wait
-}
-
-func runDreamAfterFriction(
-	frictionRun, dreamRun func(context.Context) error,
-) func(context.Context) error {
-	return func(ctx context.Context) error {
-		frictionErr := frictionRun(ctx)
-		if ctx.Err() != nil {
-			return frictionErr
-		}
-		// Friction may have no digest for an empty day or deferred sessions.
-		// Dream still uses the other scoped evidence after a completed attempt.
-		if err := dreamRun(ctx); err != nil && ctx.Err() == nil {
+	frictionJob := review.JobWithSuccessfulCatchUp(runner, exclusive, func(ctx context.Context) {
+		if err := dreamReview.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("dream: %v", err)
 		}
-		return frictionErr
-	}
+	})
+	return startReviewPoller(ctx, frictionJob, srv.DreamArchivePending)
 }
