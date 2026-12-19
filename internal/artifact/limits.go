@@ -132,7 +132,6 @@ type nestedCollectionCounts struct {
 }
 
 type segmentPreflight struct {
-	version int
 	records [][]byte
 	nested  nestedCollectionCounts
 }

@@ -2812,7 +2812,8 @@ func sessionPushFingerprint(
 		sess.AgentLabel,
 		sess.Entrypoint,
 		sess.SessionKind,
-		sess.ExecutionEvidenceJSON, db.EncodePRLinks(sess.PRLinks),
+		sess.ExecutionEvidenceJSON,
+		db.EncodePRLinks(sess.PRLinks),
 		strconv.Itoa(len(sess.Labels)),
 		stringValue(sess.FirstMessage),
 		stringValue(sess.DisplayName),
@@ -3150,7 +3151,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			entrypoint = EXCLUDED.entrypoint,
 			session_kind = EXCLUDED.session_kind,
 			execution_evidence = EXCLUDED.execution_evidence,
- pr_links = EXCLUDED.pr_links,
+			pr_links = EXCLUDED.pr_links,
 			labels = EXCLUDED.labels,
 			source_archive_id = EXCLUDED.source_archive_id,
 			source_database_generation = EXCLUDED.source_database_generation,
@@ -3274,7 +3275,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			OR sessions.entrypoint IS DISTINCT FROM EXCLUDED.entrypoint
 			OR sessions.session_kind IS DISTINCT FROM EXCLUDED.session_kind
 			OR sessions.execution_evidence IS DISTINCT FROM EXCLUDED.execution_evidence
- OR sessions.pr_links IS DISTINCT FROM EXCLUDED.pr_links
+			OR sessions.pr_links IS DISTINCT FROM EXCLUDED.pr_links
 			OR sessions.labels IS DISTINCT FROM EXCLUDED.labels
 			OR sessions.source_archive_id IS DISTINCT FROM EXCLUDED.source_archive_id
 			OR sessions.source_database_generation IS DISTINCT FROM
@@ -4600,7 +4601,9 @@ func bulkInsertToolResultEvents(
 				sanitizePG(r.ev.Content),
 				r.ev.ContentLength,
 				ts,
-				r.ev.EventIndex, r.ev.Terminal, r.ev.ProcessID,
+				r.ev.EventIndex,
+				r.ev.Terminal,
+				r.ev.ProcessID,
 			)
 		}
 		if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {

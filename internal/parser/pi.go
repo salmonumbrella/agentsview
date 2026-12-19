@@ -138,8 +138,8 @@ func parsePiLikeSessionContext(
 		if !gjson.Valid(line) {
 			if lr.terminated {
 				malformed++
+				gaps.lost()
 			}
-			gaps.lost()
 			continue
 		}
 		gaps.timestamp(piTimestamp(line))

@@ -118,14 +118,19 @@ func TestExecutionEvidencePersistence(t *testing.T) {
 	require.False(t, trusted)
 }
 
+func trustedEvidence(agent string, version int, stored string) bool {
+	_, ok := ExecutionEvidenceTrusted(agent, version, stored)
+	return ok
+}
+
 func TestExecutionEvidenceTrusted(t *testing.T) {
-	require.False(t, ExecutionEvidenceTrusted("codex", 236, ""))
-	require.True(t, ExecutionEvidenceTrusted("codex", 237, ""))
-	require.True(t, ExecutionEvidenceTrusted("claude", 237, ""))
-	require.True(t, ExecutionEvidenceTrusted("pi", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("codex-cloud", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("cursor", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("codebuddy", 999, ""))
+	require.False(t, trustedEvidence("codex", 236, ""))
+	require.True(t, trustedEvidence("codex", 237, ""))
+	require.True(t, trustedEvidence("claude", 237, ""))
+	require.True(t, trustedEvidence("pi", 237, ""))
+	require.False(t, trustedEvidence("codex-cloud", 237, ""))
+	require.False(t, trustedEvidence("cursor", 237, ""))
+	require.False(t, trustedEvidence("codebuddy", 999, ""))
 	require.Equal(t, dataVersionScopes[236], dataVersionScopes[237])
 }
 
@@ -150,9 +155,9 @@ func TestExecutionEvidenceExportQueue(t *testing.T) {
 }
 
 func TestExecutionTrust(t *testing.T) {
-	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion()+1, ""))
-	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), "{bad"))
-	require.True(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
+	require.False(t, trustedEvidence("codex", CurrentDataVersion()+1, ""))
+	require.False(t, trustedEvidence("codex", CurrentDataVersion(), "{bad"))
+	require.True(t, trustedEvidence("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
 }
 
 func TestEmptyCallID(t *testing.T) {
@@ -215,4 +220,16 @@ func TestExecutionEvidenceIncrementalRejectsUntrusted(t *testing.T) {
 		_, err := d.WriteSessionIncremental(t.Context(), "untrusted", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{{Kind: "gap"}}})
 		require.ErrorContains(t, err, "untrusted stored execution evidence")
 	}
+}
+
+func TestPendingContentClearsExecutionEvidence(t *testing.T) {
+	d := testDB(t)
+	session := Session{ID: "reparsed", Agent: "claude", ExecutionEvidenceJSON: `[{"kind":"gap"}]`}
+	require.NoError(t, d.UpsertSession(t.Context(), session))
+	session.ExecutionEvidenceJSON = ""
+	_, err := d.UpsertSessionPendingContent(t.Context(), session)
+	require.NoError(t, err)
+	stored, err := d.GetSessionFull(t.Context(), session.ID)
+	require.NoError(t, err)
+	require.Empty(t, stored.ExecutionEvidenceJSON)
 }

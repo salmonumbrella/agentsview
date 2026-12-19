@@ -467,8 +467,8 @@ CREATE TABLE IF NOT EXISTS tool_result_events (
     event_index              INTEGER NOT NULL DEFAULT 0,
     raw_content_digest       BLOB,
     summary_participates     INTEGER,
- terminal INTEGER NOT NULL DEFAULT 0,
- process_id TEXT NOT NULL DEFAULT ''
+    terminal                 INTEGER NOT NULL DEFAULT 0,
+    process_id               TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_tool_result_events_session

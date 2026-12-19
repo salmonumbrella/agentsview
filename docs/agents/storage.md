@@ -2117,16 +2117,17 @@ Codex also bound oversized records this way; absent or reversed bounds remain
 unknown. Retry calls never become transcript calls or write candidates.
 Joined Claude continuation files retain each member's evidence.
 
-Full parses replace execution evidence. Claude incremental reads skip malformed
-records and retain gap evidence; unfinished tails are retried without recording a gap. Evidence-only
-updates keep the safe transcript offset and deduplicate repeated gaps. Codex
-requests a full parse when a tail loses a complete record. Pi always parses in full. `ExecutionEvidenceTrusted` requires a
-known parser version from 237 through the current version and a
-provider in the version-237 reparse scope: promoting an unaffected provider's
-version does not establish execution coverage.
+Full parses replace execution evidence, including clearing old gaps. Claude,
+Pi and Codex treat an unfinished final record as a possible write in progress
+and record no gap for it. Claude incremental reads retain gaps for terminated
+malformed records. An append after an open skipped-record gap triggers a
+replacing parse to recover the neighboring timestamps. Codex requests a full
+parse when a tail loses a complete record. Pi always parses in full.
 
-Stored execution evidence must decode successfully to be trusted; its semantics
-are versioned by the parser data version.
+Execution evidence must decode successfully and come from a known parser
+version starting at 237 and a provider in the version-237 reparse scope.
+An imported session keeps the exported parser version. Manifest v10 and
+segment v9 are required only when their respective evidence fields are present.
 
 A session with a detached Codex call is reparsed in full on append because the
 cursor retains no command input from which to recover detachment.

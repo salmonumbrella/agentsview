@@ -124,26 +124,17 @@ func EncodeExecutionEvidence(evidence []parser.ExecutionEvidence) string {
 
 // ExecutionEvidence returns evidence only when its version and encoding are trusted.
 func ExecutionEvidence(session Session) ([]parser.ExecutionEvidence, bool) {
-	if !ExecutionEvidenceTrusted(session.Agent, session.DataVersion, session.ExecutionEvidenceJSON) {
+	return ExecutionEvidenceTrusted(session.Agent, session.DataVersion, session.ExecutionEvidenceJSON)
+}
+
+// ExecutionEvidenceTrusted decodes evidence from versions that reparsed this provider.
+func ExecutionEvidenceTrusted(agent string, version int, stored string) ([]parser.ExecutionEvidence, bool) {
+	if version < 237 || version > dataVersion || !slices.Contains(dataVersionScopes[237], parser.AgentType(agent)) {
 		return nil, false
 	}
 	var evidence []parser.ExecutionEvidence
-	if session.ExecutionEvidenceJSON != "" {
-		if err := json.Unmarshal([]byte(session.ExecutionEvidenceJSON), &evidence); err != nil {
-			return nil, false
-		}
+	if stored != "" && json.Unmarshal([]byte(stored), &evidence) != nil {
+		return nil, false
 	}
 	return evidence, true
-}
-
-// ExecutionEvidenceTrusted excludes scoped-upgrade promotions without a reparse.
-func ExecutionEvidenceTrusted(agent string, version int, stored string) bool {
-	if version < 237 || version > dataVersion || !slices.Contains(dataVersionScopes[237], parser.AgentType(agent)) {
-		return false
-	}
-	if stored == "" {
-		return true
-	}
-	var evidence []parser.ExecutionEvidence
-	return json.Unmarshal([]byte(stored), &evidence) == nil
 }

@@ -76,8 +76,6 @@ func loadImportedSession(
 			ctx, store, manifestRef, "invalid import manifest",
 		)
 	}
-
-	m.DataVersion = executionImportDataVersion(m.DataVersion, m.Version, 9)
 	messages := make([]db.Message, 0, min(limits.sessionMessages, 64))
 	var decodedBytes int64
 	nested := nestedCollectionCounts{}
@@ -140,7 +138,6 @@ func loadImportedSession(
 				ctx, store, manifestRef, "import session aggregate exceeds limits",
 			)
 		}
-		m.DataVersion = executionImportDataVersion(m.DataVersion, m.Version, preflight.version)
 		segmentMessages, err := decodePreflightedSegment(preflight)
 		if err != nil {
 			return quarantineImportDependency(
@@ -347,8 +344,10 @@ func rewriteManifestForImport(
 		PlanUsage:         importedPlanUsage(m),
 		CodexCloudAccount: m.CodexCloudAccount,
 		Signals:           signals,
-		DataVersion:       m.DataVersion,
-		ReplaceMessages:   true,
+		// The exporter always records the parser version. Wire versions
+		// only gate optional fields and are checked during decoding.
+		DataVersion:     m.DataVersion,
+		ReplaceMessages: true,
 	}
 }
 
@@ -426,12 +425,4 @@ func signalsFromImportedSession(session db.Session) db.SessionSignalUpdate {
 		signals.QualitySignals = *quality
 	}
 	return signals
-}
-
-// Older wire formats cannot establish execution coverage even with a current parser stamp.
-func executionImportDataVersion(dataVersion, manifestVersion, segmentVersion int) int {
-	if manifestVersion < 10 || segmentVersion < 9 {
-		return min(dataVersion, 236)
-	}
-	return dataVersion
 }

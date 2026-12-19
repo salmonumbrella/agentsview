@@ -77,8 +77,11 @@ func PairToolResultsContext(
 			}
 			if result.Source != "" {
 				event := db.ToolResultEvent{
-					Terminal: result.Terminal && resolved, ProcessID: result.ProcessID, ToolUseID: result.ToolUseID, Source: result.Source,
-					Status: result.Status, Content: decoded,
+					Terminal:  result.Terminal && resolved,
+					ProcessID: result.ProcessID,
+					ToolUseID: result.ToolUseID,
+					Source:    result.Source,
+					Status:    result.Status, Content: decoded,
 					Timestamp: message.Timestamp, EventIndex: len(call.ResultEvents),
 				}
 				// Pi carriers replace the previous output even when blank.
