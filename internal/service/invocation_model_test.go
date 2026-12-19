@@ -290,7 +290,7 @@ func TestInvocationVerifiedGrandchild(t *testing.T) {
 	grandchild := child
 	grandchild.ID = "grandchild"
 	launch := func(id string) db.Message {
-		return db.Message{Timestamp: "2026-01-01T10:00:00.100Z", ToolCalls: []db.ToolCall{{ToolName: "Task", Category: "Task", SubagentSessionID: id}}}
+		return db.Message{Timestamp: "2026-01-01T10:00:00.100Z", ToolCalls: []db.ToolCall{{ToolUseID: "launch", ToolName: "Task", Category: "Task", SubagentSessionID: id}}}
 	}
 	high := db.Message{Timestamp: "2026-01-01T10:00:09.100Z"}
 	shell := db.Message{Timestamp: "2026-01-01T10:00:01.100Z", Model: "child-model", ModelSource: "entry", ToolCalls: []db.ToolCall{{ToolUseID: "call", ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"kata list"}`, StartedAt: "2026-01-01T10:00:01.100Z", ResultEvents: []db.ToolResultEvent{{Timestamp: "2026-01-01T10:00:01.900Z", Terminal: true}}}}}
@@ -305,6 +305,31 @@ func TestInvocationVerifiedGrandchild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "child-model", got.Model)
 	assert.Equal(t, 3, store.loads)
+	t.Run("reused launch ID", func(t *testing.T) {
+		first, second := launch("child"), launch("child")
+		first.ToolCalls[0].ResultEvents = []db.ToolResultEvent{{SubagentSessionID: "child"}}
+		second.ToolCalls[0].ResultEvents = []db.ToolResultEvent{{SubagentSessionID: "missing"}}
+		original := store.transcripts["root"]
+		defer func() { store.transcripts["root"] = original }()
+		store.transcripts["root"] = []db.Message{first, second, shell, high}
+		got, err := backend.InvocationModel(t.Context(), req)
+		require.NoError(t, err)
+		assert.Equal(t, "not_ingested", got.Reason)
+	})
+	t.Run("missing start on merged message", func(t *testing.T) {
+		other := shell
+		other.Model = "other-model"
+		other.Timestamp = high.Timestamp
+		other.ToolCalls = []db.ToolCall{shell.ToolCalls[0]}
+		other.ToolCalls[0].ToolUseID = "other"
+		other.ToolCalls[0].StartedAt = ""
+		original := store.transcripts["grandchild"]
+		defer func() { store.transcripts["grandchild"] = original }()
+		store.transcripts["grandchild"] = []db.Message{shell, other}
+		got, err := backend.InvocationModel(t.Context(), req)
+		require.NoError(t, err)
+		assert.Equal(t, "ambiguous", got.Reason)
+	})
 	moving := invocationJoiningStore{invocationRepairStore{store}}
 	got, err = NewReadOnlyBackend(moving).InvocationModel(t.Context(), req)
 	require.NoError(t, err)

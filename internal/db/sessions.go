@@ -2985,11 +2985,17 @@ func (db *DB) RepairQueuedSubagentParentsContext(
 	db.mu.Lock()
 	defer db.mu.Unlock()
 
-	pending, err := db.SubagentRepairPending(ctx)
+	var pending int
+	err := db.getWriter().QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM subagent_parent_repair_queue)
+		    OR EXISTS(SELECT 1 FROM subagent_parent_cleanup_queue)
+		    OR EXISTS(SELECT 1 FROM pg_sync_state WHERE key = ?)`,
+		subagentParentRepairQueueStateKey,
+	).Scan(&pending)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("checking subagent parent repair queue: %w", err)
 	}
-	if !pending {
+	if pending == 0 {
 		return 0, nil
 	}
 	tx, err := db.getWriter().BeginTx(ctx, nil)
@@ -8091,21 +8097,6 @@ func (db *DB) GetSessionTreeMarker(ctx context.Context, id string) (SessionTreeS
 		return SessionTreeSnapshot{}, errors.New("session not found")
 	}
 	return NewSessionTreeSnapshot(entries)
-}
-
-// SubagentRepairPending reports queued child-link repair work.
-func (db *DB) SubagentRepairPending(ctx context.Context) (bool, error) {
-	var pending int
-	err := db.getReader().QueryRowContext(ctx, `
-		SELECT EXISTS(SELECT 1 FROM subagent_parent_repair_queue)
-		    OR EXISTS(SELECT 1 FROM subagent_parent_cleanup_queue)
-		    OR EXISTS(SELECT 1 FROM pg_sync_state WHERE key = ?)`,
-		subagentParentRepairQueueStateKey,
-	).Scan(&pending)
-	if err != nil {
-		return false, fmt.Errorf("checking subagent parent repair queue: %w", err)
-	}
-	return pending != 0, nil
 }
 
 // SubagentRepairPendingFor checks only the requested Claude family and its
