@@ -31,3 +31,28 @@ func TestSubagentRepairPendingForFamily(t *testing.T) {
 		require.Equal(t, id != "unrelated", pending, id)
 	}
 }
+
+func TestSubagentRepairPendingForFailedContinuation(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	write := SessionBatchWrite{
+		Session:               Session{ID: "agent-worker", Project: "project", Agent: "claude", Machine: "local"},
+		Messages:              []Message{{SessionID: "agent-worker", Ordinal: 0, Role: "user", Content: "previous transcript"}},
+		ClaudeSubagentSources: []string{"/sources/first.jsonl", "/sources/next.jsonl"},
+		ReplaceMessages:       true,
+	}
+	result, err := d.WriteSessionBatchContext(ctx, []SessionBatchWrite{write})
+	require.NoError(t, err)
+	require.Equal(t, 1, result.WrittenSessions)
+	require.NoError(t, d.ReplaceSourceFailures(ctx, map[string]SourceFailure{"/sources/next.jsonl?agent=claude": {Missing: true}}))
+	pending, err := d.SubagentRepairPendingFor(ctx, []string{"root", "agent-worker"})
+	require.NoError(t, err)
+	require.True(t, pending)
+	pending, err = d.SubagentRepairPendingFor(ctx, []string{"other"})
+	require.NoError(t, err)
+	require.False(t, pending)
+	require.NoError(t, d.ReplaceSourceFailures(ctx, nil))
+	pending, err = d.SubagentRepairPendingFor(ctx, []string{"root", "agent-worker"})
+	require.NoError(t, err)
+	require.False(t, pending)
+}

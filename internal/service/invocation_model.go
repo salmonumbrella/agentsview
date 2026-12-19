@@ -134,7 +134,7 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 
 func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDef, raw string, at time.Time, prior []invocationMember) (invocationFamily, string, error) {
 	view := invocationFamily{}
-	ids, err := b.rawSuffixIDs(ctx, raw, 8)
+	ids, err := b.rawSuffixIDs(ctx, raw, db.MaxSessionLimit)
 	if errors.Is(err, db.ErrSessionTrashed) {
 		return view, invocationReasonSessionNotFound, nil
 	}
@@ -144,10 +144,11 @@ func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDe
 		}
 		return view, "", err
 	}
-	if len(ids) >= 8 {
-		return view, invocationReasonSessionAmbiguous, nil
-	}
 	for _, id := range ids {
+		base, _, _ := strings.Cut(id, "~")
+		if parser.ProviderRawSessionIDFromFull(def, id) != raw && parser.ProviderRawSessionIDFromFull(def, base) != raw {
+			continue
+		}
 		s, err := b.db.GetSession(ctx, id)
 		if err != nil {
 			if _, ok := errors.AsType[*db.SessionIdentityError](err); ok {
@@ -158,17 +159,17 @@ func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDe
 		if s == nil || s.Agent != string(def.Type) {
 			continue
 		}
-		base, _, _ := strings.Cut(id, "~")
-		if parser.ProviderRawSessionIDFromFull(def, id) == raw || parser.ProviderRawSessionIDFromFull(def, base) == raw {
-			view.Candidates = append(view.Candidates, id)
+		if len(view.Candidates) != 0 {
+			return view, invocationReasonSessionAmbiguous, nil
 		}
+		view.Candidates = append(view.Candidates, id)
 	}
-	sort.Strings(view.Candidates)
+	// A truncated suffix search cannot prove uniqueness or absence.
+	if len(ids) == db.MaxSessionLimit {
+		return view, invocationReasonNotIngested, nil
+	}
 	if len(view.Candidates) == 0 {
 		return view, invocationReasonSessionNotFound, nil
-	}
-	if len(view.Candidates) > 1 {
-		return view, invocationReasonSessionAmbiguous, nil
 	}
 	queue := append([]string(nil), view.Candidates...)
 	seen := map[string]bool{}
@@ -226,15 +227,26 @@ func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDe
 		if err != nil {
 			return view, "", err
 		}
-		if s == nil {
+		if s == nil || member.Agent != string(def.Type) {
 			return view, invocationReasonNotIngested, nil
 		}
 		view.Members = append(view.Members, member)
 		queue = append(queue, member.Children...)
 	}
-	if repair, ok := b.db.(interface {
-		SubagentRepairPendingFor(context.Context, []string) (bool, error)
-	}); ok && def.Type == parser.AgentClaude {
+	// Claude Parse joins continuation files before returning a result.
+	// WriteSessionBatchContext publishes their messages and source paths
+	// together, so a new join invalidates the checked transcript revision.
+	// Parent links, in contrast, can be repaired after publication.
+	if def.Type == parser.AgentClaude {
+		repair, ok := b.db.(interface {
+			SubagentRepairPendingFor(context.Context, []string) (bool, error)
+		})
+		if !ok {
+			if len(view.Members[0].Launches) != 0 {
+				return view, invocationReasonNotIngested, nil
+			}
+			return view, "", nil
+		}
 		var targets []string
 		for _, m := range view.Members {
 			targets = append(targets, m.ID)
@@ -311,7 +323,8 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 				set = append(set, invocationCall{Model: e.Model, Start: e.Start, End: e.End})
 			}
 		}
-		ended := m.Termination == string(parser.TerminationAwaitingUser) && !invocationTime(m.End).IsZero() && !invocationTime(m.End).After(high)
+		end := invocationTime(m.End)
+		ended := m.Termination == string(parser.TerminationAwaitingUser) && !end.IsZero() && end.Before(low)
 		if !m.High.After(high) && (i == 0 || !ended) {
 			waiting = true
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -169,7 +170,7 @@ func (s *invocationTestStore) GetSessionFull(context.Context, string) (*db.Sessi
 	return &v, nil
 }
 
-func (s *invocationTestStore) FindSessionIDsByRawSuffix(_ context.Context, raw string, _ int) ([]string, error) {
+func (s *invocationTestStore) FindSessionIDsByRawSuffix(_ context.Context, raw string, limit int) ([]string, error) {
 	if s.lookupError != nil {
 		return nil, s.lookupError
 	}
@@ -179,7 +180,7 @@ func (s *invocationTestStore) FindSessionIDsByRawSuffix(_ context.Context, raw s
 		return []string{s.session.ID, s.session.ID}, nil
 	}
 	if s.ids != nil {
-		return s.ids, nil
+		return s.ids[:min(len(s.ids), limit)], nil
 	}
 	return []string{s.session.ID}, nil
 }
@@ -255,7 +256,10 @@ func TestInvocationEvidenceAndChildCompletion(t *testing.T) {
 		{name: "gap outside", evidence: []parser.ExecutionEvidence{{Kind: "gap", Start: at.Add(-time.Hour), End: at.Add(-time.Minute)}}},
 		{name: "discarded other model", reason: "ambiguous", evidence: []parser.ExecutionEvidence{{Kind: "call", Start: at.Add(-time.Second), End: at.Add(time.Second), Mode: "shell", Model: "model-b"}}},
 		{name: "discarded same model", reason: "inherited", evidence: []parser.ExecutionEvidence{{Kind: "call", Start: at.Add(-time.Second), Mode: "shell", Model: "model-a"}}},
-		{name: "ended child inside window", child: true, end: at.Format(time.RFC3339Nano)},
+		{name: "ended child before window", child: true, end: "2026-01-01T10:00:01.399999999Z"},
+		{name: "ended child at lower bound", child: true, end: "2026-01-01T10:00:01.400Z", reason: "not_ingested"},
+		{name: "ended child inside window", child: true, end: at.Format(time.RFC3339Nano), reason: "not_ingested"},
+		{name: "ended child at upper bound", child: true, end: "2026-01-01T10:00:01.600Z", reason: "not_ingested"},
 		{name: "unfinished child", child: true, reason: "not_ingested"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,28 +298,50 @@ func TestInvocationVerifiedGrandchild(t *testing.T) {
 	req := InvocationModelRequest{Agent: "claude", SessionID: "root", At: "2026-01-01T10:00:01.500Z"}
 	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
 	require.NoError(t, err)
+	assert.Equal(t, "not_ingested", got.Reason, "mirror cannot rule out pending link repairs")
+	store.loads = 0
+	backend := NewReadOnlyBackend(invocationRepairStore{store})
+	got, err = backend.InvocationModel(t.Context(), req)
+	require.NoError(t, err)
 	assert.Equal(t, "child-model", got.Model)
 	assert.Equal(t, 3, store.loads)
+	moving := invocationJoiningStore{invocationRepairStore{store}}
+	got, err = NewReadOnlyBackend(moving).InvocationModel(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "not_ingested", got.Reason, "continuation changed between family reads")
 	later := launch("grandchild")
 	later.ToolCalls[0].StartedAt = "2026-01-01T10:00:01.600000001Z"
 	store.transcripts["child"] = []db.Message{later, high}
-	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	got, err = backend.InvocationModel(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, "not_found", got.Reason)
 	later.ToolCalls[0].StartedAt = "2026-01-01T10:00:01.600Z"
-	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	got, err = backend.InvocationModel(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, "child-model", got.Model)
 	store.transcripts["child"][0].Timestamp = ""
 	later.ToolCalls[0].StartedAt = ""
-	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	got, err = backend.InvocationModel(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, "child-model", got.Model)
 	store.transcripts["child"] = []db.Message{launch("grandchild"), high}
 	delete(store.children, "child")
-	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	got, err = backend.InvocationModel(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, "not_ingested", got.Reason)
+}
+
+// A continuation replaces the child's transcript between family observations,
+// while each individual checked read sees a stable revision.
+type invocationJoiningStore struct{ invocationRepairStore }
+
+func (s invocationJoiningStore) GetSession(ctx context.Context, id string) (*db.Session, error) {
+	session, err := s.invocationTestStore.GetSession(ctx, id)
+	if err == nil && id == "grandchild" {
+		revision := strconv.Itoa(s.lookups)
+		session.TranscriptRevision = &revision
+	}
+	return session, err
 }
 
 type invocationRedactedStore struct{ db.Store }
@@ -341,7 +367,6 @@ func TestInvocationCandidateRules(t *testing.T) {
 		{name: "missing", reason: "session_not_found", ids: []string{}},
 		{name: "wrong native suffix", reason: "session_not_found", ids: []string{"codex:another-example"}},
 		{name: "two copies", reason: "session_ambiguous", ids: []string{"codex:example", "host~codex:example"}},
-		{name: "candidate cap", reason: "session_ambiguous", ids: make([]string, 8)},
 		{name: "trashed", reason: "session_not_found", err: db.ErrSessionTrashed},
 		{name: "copy arrives", reason: "not_ingested", arrive: true},
 	} {
@@ -430,4 +455,29 @@ func TestInvocationChangingSourceFailsClosed(t *testing.T) {
 	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), InvocationModelRequest{Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z"})
 	require.NoError(t, err)
 	assert.Equal(t, "not_ingested", got.Reason)
+}
+
+func TestInvocationFiltersHarnessBeforeAmbiguity(t *testing.T) {
+	revision := "1"
+	root := db.Session{ID: "codex:example", Agent: "codex", DataVersion: 237, TranscriptRevision: &revision}
+	store := &invocationTestStore{session: root, sessions: map[string]db.Session{root.ID: root}, messages: []db.Message{{Timestamp: "2026-01-01T10:00:09.100Z"}}}
+	for _, agent := range []string{"pi", "omp", "gemini", "cursor", "opencode", "amp", "copilot", "cline"} {
+		id := agent + ":example"
+		store.ids = append(store.ids, id)
+		store.sessions[id] = db.Session{ID: id, Agent: agent}
+	}
+	req := InvocationModelRequest{Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z"}
+	check := func(want string) {
+		t.Helper()
+		got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+		require.NoError(t, err)
+		assert.Equal(t, want, got.Reason)
+	}
+	check("session_not_found")
+	store.ids = append(store.ids, root.ID)
+	check("not_found")
+	root.ID = "host~codex:example"
+	store.sessions[root.ID] = root
+	store.ids = append(store.ids, root.ID)
+	check("session_ambiguous")
 }

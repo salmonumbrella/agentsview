@@ -1972,7 +1972,10 @@ left running in the background on another model make window matches ambiguous
 until terminal evidence arrives. The lookup accepts `call_id` for compatibility
 and always uses `matched_by: "window"`. No supported harness has verified
 that the ID in the shell environment matches the stored call ID.
-An orphaned
-call without a result, or a launch without its ingested child, keeps the lookup
-`not_ingested`. Mirrors cannot inspect local child-repair queues and rely on
-verified links, child end evidence and transcript progress.
+A wrapper or shell script cannot establish a direct invocation. A missing
+result or an unlinked Claude launch returns `not_ingested`. Each child must
+have ended before the window or show transcript progress past it. Claude
+joins continuation files before publishing the transcript. A known failure
+to parse a contributing file or a pending link repair blocks attribution.
+Mirrors that cannot check these conditions return `not_ingested` for Claude
+launches through the end of the window.

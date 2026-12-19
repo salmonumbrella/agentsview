@@ -6,18 +6,14 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// DirectInvocation recognizes a single foreground executable, including the
-// fixed-role wrappers already understood by command-link extraction.
+// DirectInvocation recognizes a single foreground executable. A foreground
+// wrapper can have a terminal result without directly invoking name.
 func DirectInvocation(input, name string) bool {
 	commands, ok := ShellInputCommands(input)
 	if !ok || len(commands) != 1 || DetachedCommand(input) {
 		return false
 	}
-	return directInvocationCommand(commands[0], name, true)
-}
-
-func directInvocationCommand(command, name string, shell bool) bool {
-	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	file, err := syntax.NewParser().Parse(strings.NewReader(commands[0]), "")
 	if err != nil || len(file.Stmts) != 1 {
 		return false
 	}
@@ -41,12 +37,6 @@ func directInvocationCommand(command, name string, shell bool) bool {
 	if !safe {
 		return false
 	}
-	args := unwrapPRCommand(call.Args, nil)
-	if shell {
-		if inner, ok := shellCommand(args); ok {
-			return directInvocationCommand(inner, name, false)
-		}
-	}
-	words, literal := shellWords(args)
+	words, literal := shellWords(call.Args)
 	return len(words) > 0 && literal[0] && words[0] == name
 }
