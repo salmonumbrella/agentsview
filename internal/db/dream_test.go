@@ -160,10 +160,24 @@ func TestDreamMachineAdoption(t *testing.T) {
 		assert.Equal(t, identity, got.Machine)
 		assert.Equal(t, before.Findings, got.Findings)
 	}
-	before.Machine = "second"
-	require.NoError(t, d.SaveDreamDigest(ctx, before))
-	require.ErrorContains(t, d.AdoptMachineIdentity(ctx, identity, []string{"second"}), "dream digests")
-	other, err := d.DreamDigest(ctx, "second", before.Date)
+	// Multiple owners overlap on one day. The combined identity must not
+	// inherit any one of their incomplete results.
+	for _, machine := range []string{"second", "third", "unrelated"} {
+		before.Machine = machine
+		require.NoError(t, d.SaveDreamDigest(ctx, before))
+	}
+	older := before
+	older.Machine = "second"
+	older.Date = "2026-03-06"
+	require.NoError(t, d.SaveDreamDigest(ctx, older))
+	require.NoError(t, d.AdoptMachineIdentity(ctx, identity, []string{"second", "third"}))
+	_, err := d.DreamDigest(ctx, identity, before.Date)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	got, err := d.DreamDigest(ctx, "second", "")
+	require.NoError(t, err)
+	assert.Equal(t, identity, got.Machine)
+	assert.Equal(t, older.Date, got.Date)
+	other, err := d.DreamDigest(ctx, "unrelated", before.Date)
 	require.NoError(t, err)
 	assert.Equal(t, before, other)
 }
