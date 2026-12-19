@@ -214,3 +214,7 @@ func (h *HostedStore) WriteSessionBatchAtomic(ctx context.Context,
 	return h.physical.WriteSessionBatchAtomic(ctx, writes, beforeCommit...)
 }
 func (h *HostedStore) ReadOnly() bool { return h.physical.ReadOnly() }
+
+func (h *HostedStore) GetArchiveID(ctx context.Context) (string, error) {
+	return h.physical.GetArchiveID(ctx)
+}

@@ -30,6 +30,29 @@ agentsview session list --server http://127.0.0.1:8080 --json
 agentsview session search "regression" --pg --json
 ```
 
+## Invocation identity
+
+`GET /api/v1/invocations/identity` takes no session or call identifiers and returns
+only the archive and authenticated caller:
+
+```json
+{ "archive_id": "stable-archive-id", "principal": "opaque-caller-identity" }
+```
+
+The response uses `Cache-Control: no-store` and follows archive freshness waits.
+The same credentials and archive produce the same pair across daemon restarts.
+Bearer authentication identifies the accepted token. On the signed reader
+listener, the principal also identifies the admitted signing key and its secret;
+rotating either credential changes the principal. With authentication off, the
+principal is `anonymous`, even if the request supplies a bearer token.
+
+SQLite preserves its archive ID across archive rebuilds. PostgreSQL mirrors and
+hosted tenants each keep an ID in their schema's `sync_metadata`; schema setup
+or owner provisioning creates it once. ClickHouse uses its database UUID.
+An Ordinary-engine ClickHouse database has no usable UUID. A missing archive ID
+or a timeout returns HTTP 503. Other identity read failures return HTTP 500.
+Neither errors nor access logs include credentials or their fingerprints.
+
 ## Stability
 
 - **Additive-only.** New fields may appear at any time, and existing fields are
@@ -1961,7 +1984,26 @@ or `{"state":"unavailable","reason":"not_ingested"}`. The body limit is
 4 KiB. The response is never cacheable. Existing bearer authentication applies;
 a restricted listener also requires the signed reader grant.
 
-Retry only `not_ingested` and `session_not_found`. Other reasons are `redacted`,
+On API version 81 or later, read [invocation identity](#invocation-identity)
+before queuing a lookup. Save both values with the write and send them unchanged
+as `archive_id` and `principal` in the POST body. Older clients can omit both.
+Supplying only one field, repeating a field, changing its case, or sending
+anything other than a nonempty string returns HTTP 400.
+
+Go callers can save the result of `SessionService.InvocationIdentity` and pass
+it as `InvocationModelRequest.ExpectedIdentity`. The direct service checks the
+archive ID and caller before reading sessions. The HTTP adapter sends the two
+top-level fields and refuses bound lookups on servers older than API 81.
+Leave `ExpectedIdentity` nil for an unbound lookup on API 80 or later.
+
+The server checks the pair before logging the lookup, waiting for freshness,
+or reading sessions. If verification fails, retry HTTP 503 with the original
+pair. A confirmed difference returns HTTP 200 with
+`{"state":"unavailable","reason":"archive_mismatch"}`. This result is final.
+Never retry the write against a new identity.
+
+Of the unavailable reasons, retry only `not_ingested` and `session_not_found`.
+Other reasons are `redacted`,
 `session_ambiguous`, `incomplete`, `ambiguous`, `not_found`, `no_model`,
 `synthetic`, `inherited`, and `clock`. The lookup uses an inclusive 100 ms
 window on either side of `at`; times over five seconds in the future return

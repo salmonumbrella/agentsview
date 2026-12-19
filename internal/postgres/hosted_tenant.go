@@ -94,6 +94,9 @@ func EnsureHostedTenant(ctx context.Context, database *sql.DB, schema, tenant st
 		if err = backfillHostedAutomationPG(ctx, tx); err != nil {
 			return err
 		}
+		if _, err = tx.ExecContext(ctx, archiveIdentityInsert); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if _, err = tx.ExecContext(ctx, dropUsageChangeJournalSQL); err != nil {
@@ -112,6 +115,9 @@ func EnsureHostedTenant(ctx context.Context, database *sql.DB, schema, tenant st
 		if _, err = tx.ExecContext(ctx, ddl); err != nil {
 			return fmt.Errorf("creating hosted application schema: %w", err)
 		}
+	}
+	if _, err = tx.ExecContext(ctx, archiveIdentityInsert); err != nil {
+		return err
 	}
 	if err = ensureRawProjectionJobColumns(ctx, tx); err != nil {
 		return err

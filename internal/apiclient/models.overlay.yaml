@@ -348,3 +348,9 @@ actions:
   - target: $.components.schemas.FrictionIssuePreview.properties.metadata
     update:
       x-go-type: map[string]any
+  - target: $.components.schemas.ServiceInvocationIdentity
+    update:
+      x-go-type: service.InvocationIdentity
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/service
+        name: service

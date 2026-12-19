@@ -132,6 +132,10 @@ CREATE INDEX IF NOT EXISTS idx_cursor_usage_conversations_occurred
     ON cursor_usage_conversations (occurred_at);
 `
 
+// archiveIdentityInsert is shared by mirror setup and both hosted provisioning paths.
+const archiveIdentityInsert = `INSERT INTO sync_metadata (key, value)
+ VALUES ('archive_id', gen_random_uuid()::text) ON CONFLICT (key) DO NOTHING`
+
 // coreDDL creates the tables and indexes. It uses unqualified
 // names because Open() sets search_path to the target schema.
 //
@@ -1213,6 +1217,9 @@ func ensureSchemaPG(
 	step = time.Now()
 	if _, err := db.ExecContext(ctx, coreDDL); err != nil {
 		return false, fmt.Errorf("creating pg tables: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, archiveIdentityInsert); err != nil {
+		return false, fmt.Errorf("creating pg archive identity: %w", err)
 	}
 	optional = ensureFrustrationCountsPG(ctx, db) && optional
 	if _, err := db.ExecContext(ctx, frictionDDL); err != nil {

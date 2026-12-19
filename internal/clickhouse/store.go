@@ -326,3 +326,17 @@ func formatDBTime(v any) string {
 		return fmt.Sprint(t)
 	}
 }
+
+// GetArchiveID uses the Atomic database UUID so concurrent pushers share one ID.
+// Ordinary databases have no durable UUID and cannot supply an archive identity.
+func (s *Store) GetArchiveID(ctx context.Context) (string, error) {
+	var id string
+	err := s.queryRowContext(ctx, `SELECT toString(uuid) FROM system.databases WHERE name = currentDatabase()`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (id == "" || id == "00000000-0000-0000-0000-000000000000") {
+		return "", db.ErrArchiveIDMissing
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}

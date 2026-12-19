@@ -286,6 +286,9 @@ func EnsureServeBaseSchema(
 	if _, err := pg.ExecContext(ctx, serveCoreBaseDDL); err != nil {
 		return result, fmt.Errorf("creating pg tables: %w", err)
 	}
+	if _, err := pg.ExecContext(ctx, archiveIdentityInsert); err != nil {
+		return result, fmt.Errorf("creating pg archive identity: %w", err)
+	}
 	_ = ensureFrustrationCountsPG(ctx, pg)
 	if _, err := pg.ExecContext(ctx, serveFrictionBaseDDL); err != nil {
 		return result, fmt.Errorf("creating pg friction tables: %w", err)

@@ -27,7 +27,20 @@ func TestVerifierTamperingRequiredAndReplay(t *testing.T) {
 		// Stand in for the loopback TLS terminator that strips the prefix.
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/native")
 		r.RequestURI = r.URL.RequestURI()
-		verifier.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++; w.WriteHeader(http.StatusNoContent) }), nil, nil).ServeHTTP(w, r)
+		verifier.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached++
+			id, fp := KeyFromContext(r.Context())
+			assert.Equal(t, key.ID, id)
+			assert.Len(t, fp, 32)
+			w.WriteHeader(http.StatusNoContent)
+		}), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id, fp := KeyFromContext(r.Context())
+				assert.Empty(t, id)
+				assert.Empty(t, fp)
+				next.ServeHTTP(w, r)
+			})
+		}, nil).ServeHTTP(w, r)
 	}))
 	defer ts.Close()
 	verifier, err = NewVerifier(VerifyConfig{ExternalURL: ts.URL + "/native", Replay: replay, Keys: func() (map[string]Key, error) { return map[string]Key{key.ID: key}, nil }})

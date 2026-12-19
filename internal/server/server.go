@@ -81,7 +81,7 @@ const ctxKeyArchiveStale contextKey = 110
 // Bump it when a client-visible contract cannot be decoded safely by an older
 // CLI or daemon.
 const (
-	APIVersion = 80
+	APIVersion = 81
 	// SyncPendingAPIVersion reports catch-up in sync status.
 	SyncPendingAPIVersion = 15
 	// UsageWaitAPIVersion supports bounded usage waits and safe refresh retries.
@@ -1032,16 +1032,16 @@ func (s *Server) Handler() http.Handler {
 	h := cspMiddleware(
 		s.cfg.Host, s.cfg.Port, s.basePath,
 		s.cfg.PublicURL, s.cfg.PublicOrigins,
-		s.authMiddleware(
+		invocationCachePolicy(s.authMiddleware(
 			hostCheckMiddleware(
 				allowedHosts, bindAll, s.cfg.Port, bindAllIPs,
 				s.protectedPath,
 				corsMiddleware(
 					allowedOrigins, bindAll, s.cfg.Port, bindAllIPs,
-					gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux))),
+					gzipMiddleware(s.invocationPairMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux)))),
 				),
 			),
-		),
+		)),
 	)
 	if s.basePath != "" {
 		inner := h
@@ -1096,7 +1096,7 @@ func archiveSessionRead(r *http.Request) bool {
 	if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/commits/sessions" || r.URL.Path == invocationModelPath) {
 		return true
 	}
-	return r.Method == http.MethodGet && (r.URL.Path == "/api/v1/recent-edits" || r.URL.Path == "/api/v1/session-ids/resolve" || r.URL.Path == "/api/v1/session-stats" || r.URL.Path == "/api/v1/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/") || r.URL.Path == "/api/v1/search" || strings.HasPrefix(r.URL.Path, "/api/v1/search/"))
+	return r.Method == http.MethodGet && (r.URL.Path == "/api/v1/invocations/identity" || r.URL.Path == "/api/v1/recent-edits" || r.URL.Path == "/api/v1/session-ids/resolve" || r.URL.Path == "/api/v1/session-stats" || r.URL.Path == "/api/v1/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/") || r.URL.Path == "/api/v1/search" || strings.HasPrefix(r.URL.Path, "/api/v1/search/"))
 }
 
 // CollectionOff reports whether a writable local archive has no collector.
@@ -1110,9 +1110,6 @@ func (s *Server) collectionOff() bool {
 
 func (s *Server) archiveStaleMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == invocationModelPath {
-			w.Header().Set("Cache-Control", "no-store")
-		}
 		// A session push reads no local sources and returns no archive rows;
 		// its handler reports pending rebuilds in its own error contract.
 		if r.URL.Path == sessionPushPath {

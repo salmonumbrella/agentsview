@@ -17,6 +17,7 @@ func TestEnsureServeBaseSchemaSkipsHeavyIndexesAndBackfills(t *testing.T) {
 		"sessions":          {"id", "project", "data_version"},
 		"messages":          {"id", "session_id", "content"},
 		"tool_calls":        {"id", "session_id"},
+		"sync_metadata":     {"key", "value"},
 		"excluded_sessions": {"id", "include_codex_pages"},
 	})
 
@@ -33,6 +34,7 @@ func TestEnsureServeBaseSchemaSkipsHeavyIndexesAndBackfills(t *testing.T) {
 
 	// Minimal schema/column DDL and curation baseline backfill must run before listen.
 	assert.Contains(t, joined, "create schema if not exists")
+	assert.Contains(t, strings.Join(strings.Fields(joined), " "), "insert into sync_metadata (key, value) values ('archive_id', gen_random_uuid()::text) on conflict (key) do nothing")
 	assert.Contains(t, joined, "add column if not exists")
 	assert.Contains(t, joined, "create unique index if not exists idx_tool_calls_dedup")
 	assert.Contains(t, joined, "source_display_name = display_name", "source curation baseline backfill must run synchronously before listen")

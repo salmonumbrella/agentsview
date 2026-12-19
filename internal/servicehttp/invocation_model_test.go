@@ -26,7 +26,7 @@ func TestInvocationModelTransport(t *testing.T) {
 				assert.NoError(t, err)
 				assert.JSONEq(t, `{"agent":"codex","session_id":"example","at":"2026-01-01T10:00:01.500Z","call_id":"call"}`, string(body))
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"state":"recorded","agent":"codex","model":"example-model","matched_by":"call_id"}`)
+				_, _ = io.WriteString(w, `{"state":"recorded","agent":"codex","model":"example-model","matched_by":"window"}`)
 			}))
 			t.Cleanup(srv.Close)
 			backend := NewHTTPBackendForServer(srv.URL, "", HTTPServerCapabilities{APIVersion: version})
@@ -39,7 +39,14 @@ func TestInvocationModelTransport(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, int32(1), requests.Load())
 			assert.Equal(t, "example-model", result.Model)
-			assert.Equal(t, "call_id", result.MatchedBy)
+			assert.Equal(t, "window", result.MatchedBy)
+			// API 80 supports legacy lookups but cannot enforce a binding.
+			_, err = backend.InvocationModel(t.Context(), service.InvocationModelRequest{
+				Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z",
+				ExpectedIdentity: &service.InvocationIdentity{ArchiveID: "archive-one", Principal: "anonymous"},
+			})
+			require.Error(t, err)
+			assert.Equal(t, int32(1), requests.Load())
 		})
 	}
 }
