@@ -138,3 +138,10 @@ func ExecutionEvidenceTrusted(agent string, version int, stored string) ([]parse
 	}
 	return evidence, true
 }
+
+func hasOpenExecutionGap(agent string, version int, stored string) bool {
+	evidence, _ := ExecutionEvidenceTrusted(agent, version, stored)
+	return slices.ContainsFunc(evidence, func(item parser.ExecutionEvidence) bool {
+		return item.Kind == "gap" && item.Reason == "skipped_record" && item.End.IsZero()
+	})
+}

@@ -60,13 +60,14 @@ type InvocationModelResult struct {
 
 type invocationCall struct {
 	State, Model, Source      string
-	Start, End, MessageTime   time.Time
+	Start, End                time.Time
 	Direct, Empty, HasResults bool
 }
 type invocationTranscript struct {
-	High     time.Time
-	Calls    []invocationCall
-	Launches []string
+	High         time.Time
+	Calls        []invocationCall
+	Launches     []string
+	ReusedLaunch bool
 }
 type invocationMember struct {
 	ID, Agent, Revision, Binding, End, Termination, Evidence string
@@ -108,19 +109,15 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 	if !ok {
 		return invocationUnavailable(invocationReasonSessionNotFound), nil
 	}
-	raw := parser.ProviderNormalizeRawSessionID(def, req.SessionID)
-	if raw == "" {
-		return invocationUnavailable(invocationReasonSessionNotFound), nil
-	}
 	for range 2 {
-		a, reason, err := b.invocationFamily(ctx, def, raw, at, nil)
+		a, reason, err := b.invocationFamily(ctx, def, req.SessionID, at, nil)
 		if err != nil {
 			return nil, err
 		}
 		if reason != "" {
 			return invocationUnavailable(reason), nil
 		}
-		z, reason, err := b.invocationFamily(ctx, def, raw, at, a.Members)
+		z, reason, err := b.invocationFamily(ctx, def, req.SessionID, at, a.Members)
 		if err != nil {
 			return nil, err
 		}
@@ -134,9 +131,23 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 	return invocationUnavailable(invocationReasonNotIngested), nil
 }
 
-func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDef, raw string, at time.Time, prior []invocationMember) (invocationFamily, string, error) {
+func (b *directBackend) invocationBase(ctx context.Context, id string) (string, error) {
+	if aliases, ok := b.db.(interface {
+		InvocationSessionBase(context.Context, string) (string, error)
+	}); ok && strings.Contains(id, "~") {
+		return aliases.InvocationSessionBase(ctx, id)
+	}
+	return id, nil
+}
+
+func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDef, id string, at time.Time, prior []invocationMember) (invocationFamily, string, error) {
 	view := invocationFamily{}
-	ids, err := b.rawSuffixIDs(ctx, raw, db.MaxSessionLimit)
+	base, err := b.invocationBase(ctx, id)
+	raw := parser.ProviderNormalizeRawSessionID(def, base)
+	var ids []string
+	if err == nil && raw != "" {
+		ids, err = b.rawSuffixIDs(ctx, raw, db.MaxSessionLimit)
+	}
 	if errors.Is(err, db.ErrSessionTrashed) {
 		return view, invocationReasonSessionNotFound, nil
 	}
@@ -147,8 +158,17 @@ func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDe
 		return view, "", err
 	}
 	for _, id := range ids {
-		base, _, _ := strings.Cut(id, "~")
-		if parser.ProviderRawSessionIDFromFull(def, id) != raw && parser.ProviderRawSessionIDFromFull(def, base) != raw {
+		base, err := b.invocationBase(ctx, id)
+		if err != nil {
+			if _, ok := errors.AsType[*db.SessionIdentityError](err); ok {
+				return view, invocationReasonSessionAmbiguous, nil
+			}
+			return view, "", err
+		}
+		if base == "" {
+			return view, invocationReasonNotIngested, nil
+		}
+		if parser.ProviderRawSessionIDFromFull(def, base) != raw {
 			continue
 		}
 		s, err := b.db.GetSession(ctx, id)
@@ -262,6 +282,8 @@ func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDe
 func invocationCalls(msgs []db.Message, agent string, at time.Time) invocationTranscript {
 	var member invocationTranscript
 	var calls []db.ToolCall
+	launchIDs := make(map[string]bool)
+	low, high := at.Add(-invocationWindow), at.Add(invocationWindow)
 
 	for mi, m := range msgs {
 		mt := invocationTime(m.Timestamp)
@@ -277,12 +299,17 @@ func invocationCalls(msgs []db.Message, agent string, at time.Time) invocationTr
 					member.High = t
 				}
 			}
-			start := invocationTime(c.StartedAt)
-			if start.IsZero() {
-				start = mt
-			}
-			if agent == string(parser.AgentClaude) && c.Category == "Task" && !start.After(at.Add(invocationWindow)) {
-				member.Launches = append(member.Launches, c.SubagentSessionID)
+			if agent == string(parser.AgentClaude) && c.Category == "Task" {
+				// Claude attaches the first child for a tool-use ID to every
+				// occurrence. A later reuse can also invalidate an earlier link.
+				relevant := !invocationTime(c.StartedAt).After(high)
+				if earlier, seen := launchIDs[c.ToolUseID]; seen && (earlier || relevant) {
+					member.ReusedLaunch = true
+				}
+				launchIDs[c.ToolUseID] = relevant
+				if relevant {
+					member.Launches = append(member.Launches, c.SubagentSessionID)
+				}
 			}
 		}
 	}
@@ -291,9 +318,11 @@ func invocationCalls(msgs []db.Message, agent string, at time.Time) invocationTr
 		m := msgs[c.MessageID]
 		member.Calls = append(member.Calls, invocationCall{
 			State: state.State, Start: state.Start, End: state.End,
-			MessageTime: invocationTime(m.Timestamp), Model: m.Model, Source: m.ModelSource,
-			Direct: state.Mode == parser.ExecutionShell && parser.DirectInvocation(c.InputJSON, "kata"),
-			Empty:  c.InputJSON == "", HasResults: len(c.ResultEvents) > 0,
+			Model: m.Model, Source: m.ModelSource,
+			Direct: state.State == db.ShellBounded && state.Mode == parser.ExecutionShell &&
+				!state.Start.After(high) && !state.End.Before(low) &&
+				parser.DirectInvocation(c.InputJSON, "kata"),
+			Empty: c.InputJSON == "", HasResults: len(c.ResultEvents) > 0,
 		})
 	}
 
@@ -330,23 +359,24 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 		if !m.High.After(high) && (i == 0 || !ended) {
 			waiting = true
 		}
+		if m.ReusedLaunch {
+			waiting = true
+		}
 		for _, launch := range m.Launches {
 			if _, found := slices.BinarySearch(m.Children, launch); !found {
 				waiting = true
 			}
 		}
 		for _, c := range m.Calls {
-			start := c.Start
-			if start.IsZero() {
-				start = c.MessageTime
+			// A merged Claude message can be later than the actual call.
+			if c.Start.After(high) {
+				continue
 			}
-			if !start.After(high) && !c.HasResults {
+			if !c.HasResults {
 				waiting = true
 			}
 			if c.State == db.ShellUnusable {
-				if start.IsZero() || !start.After(high) {
-					unusable = true
-				}
+				unusable = true
 				continue
 			}
 			if overlap(c.Start, c.End) {

@@ -60,6 +60,20 @@ func (h *HostedStore) resolve(ctx context.Context, alias string) (hostedIdentity
 	return hostedIdentity{RawIdentity: raw}, nil
 }
 
+// InvocationSessionBase recovers the provider ID behind a public variant.
+// Legacy aliases are opaque and raw branch suffixes are not machine prefixes.
+func (h *HostedStore) InvocationSessionBase(ctx context.Context, alias string) (string, error) {
+	return hostedRead(ctx, h, func(h *HostedStore, _ hostedRevision) (string, error) {
+		target, err := h.resolve(ctx, alias)
+		if err != nil || target.Legacy || target.State != RawIdentityUnique {
+			return target.SessionID, err
+		}
+		var base string
+		err = h.physical.pg.QueryRowContext(ctx, `SELECT base_alias FROM raw_session_groups WHERE group_id=$1`, target.GroupID).Scan(&base)
+		return base, err
+	})
+}
+
 // hostedRefs collects only declared relational fields. Pointers always belong to
 // a result-owned copy; raw JSON, provider IDs and source text never enter here.
 type hostedLink struct {

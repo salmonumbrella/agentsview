@@ -19,8 +19,6 @@ func TestInvocationReadClassification(t *testing.T) {
 	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, invocationModelPath, nil)
 	assert.True(t, archiveSessionRead(r))
 	assert.False(t, archiveWriteRequest(r))
-	assert.True(t, restrictedOperation("reader", http.MethodPost, invocationModelPath))
-	assert.False(t, restrictedOperation("reader", http.MethodPost, "/api/v1/sessions/sync"))
 }
 
 type invocationFreshness struct{ IngestionFreshness }

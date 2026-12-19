@@ -246,7 +246,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 		evidence = outcome.ExecutionEvidence
 		// A result may be folded into an earlier message, so the stored
 		// message timestamp cannot bound a gap across the append boundary.
-		if stored.needsGapReparse(outcome) {
+		if stored.needsGapReparse(inc, outcome) {
 			return nil, nil, nil, nil, time.Time{}, 0, nil, nil, parser.IncrementalFullParse("execution gap at append boundary")
 		}
 		switch status {
@@ -337,14 +337,13 @@ func (e *Engine) sourceOnlyTouched(
 type claudeAppendState struct {
 	lastMessageID      *string
 	tailTimestamp      time.Time
-	openGap            bool
 	tailDiffersFromEnd bool
 	sessionName        *string
 	prLinks            map[string]struct{}
 }
 
-func (s claudeAppendState) needsGapReparse(outcome parser.IncrementalOutcome) bool {
-	if s.openGap && outcome.ConsumedBytes > 0 {
+func (s claudeAppendState) needsGapReparse(inc *db.IncrementalInfo, outcome parser.IncrementalOutcome) bool {
+	if inc.OpenExecutionGap && outcome.ConsumedBytes > 0 {
 		return true
 	}
 	gaps := outcome.ExecutionEvidence
@@ -353,27 +352,19 @@ func (s claudeAppendState) needsGapReparse(outcome parser.IncrementalOutcome) bo
 
 func (e *Engine) readClaudeAppendTail(ctx context.Context, inc *db.IncrementalInfo, state *claudeAppendState) error {
 	var tailTimestamp, endedAt string
-	var stored db.Session
 	terr := e.db.Reader().QueryRow(ctx, `
-		SELECT agent, data_version, execution_evidence, COALESCE(ended_at, ''),
+		SELECT COALESCE(ended_at, ''),
 		       COALESCE(CASE WHEN ? THEN NULLIF(ended_at, '') END,
 		           (SELECT timestamp FROM messages WHERE session_id = sessions.id AND ordinal < ? ORDER BY ordinal DESC LIMIT 1), '')
 		FROM sessions WHERE id = ?`,
 		e.db.ArchiveContent().UsageOnly(), inc.NextOrdinal, inc.ID).Scan(
-		&stored.Agent, &stored.DataVersion, &stored.ExecutionEvidenceJSON, &endedAt, &tailTimestamp)
+		&endedAt, &tailTimestamp)
 	if terr != nil && !errors.Is(terr, sql.ErrNoRows) {
 		return parser.IncrementalFullParse("cannot read stored tail timestamp")
 	}
 	state.tailTimestamp, _ = db.ParseStoredTimestamp(tailTimestamp)
 	end, _ := db.ParseStoredTimestamp(endedAt)
 	state.tailDiffersFromEnd = !end.Equal(state.tailTimestamp)
-	evidence, _ := db.ExecutionEvidence(stored)
-	for _, item := range evidence {
-		if item.Kind == "gap" && item.Reason == "skipped_record" && item.End.IsZero() {
-			state.openGap = true
-			break
-		}
-	}
 	return nil
 }
 

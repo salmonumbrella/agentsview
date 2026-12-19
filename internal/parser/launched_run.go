@@ -273,19 +273,26 @@ func LiteralCommands(input string) []string {
 // ShellInputCommands decodes shell text, code-mode scripts, and argv-list
 // tool inputs.
 func ShellInputCommands(input string) ([]string, bool) {
+	return new(shellInput).commands(input)
+}
+
+type shellInput struct {
+	Command         jsontext.Value `json:"command"`
+	CommandLine     string         `json:"CommandLine"`
+	Cmd             string         `json:"cmd"`
+	Commands        []string       `json:"commands"`
+	RunInBackground bool           `json:"run_in_background"`
+	Async           bool           `json:"async"`
+}
+
+func (payload *shellInput) commands(input string) ([]string, bool) {
 	if !jsontext.Value(input).IsValid() {
 		if CodeModeToolCallRE.MatchString(input) {
 			return LiteralCommands(input), true
 		}
 		return []string{input}, strings.TrimSpace(input) != ""
 	}
-	var payload struct {
-		Command     jsontext.Value `json:"command"`
-		CommandLine string         `json:"CommandLine"`
-		Cmd         string         `json:"cmd"`
-		Commands    []string       `json:"commands"`
-	}
-	if jsonv2.Unmarshal([]byte(input), &payload) != nil {
+	if jsonv2.Unmarshal([]byte(input), payload) != nil {
 		return nil, false
 	}
 	if len(payload.Command) > 0 && string(payload.Command) != "null" {

@@ -9,8 +9,9 @@ import (
 // DirectInvocation recognizes a single foreground executable. A foreground
 // wrapper can have a terminal result without directly invoking name.
 func DirectInvocation(input, name string) bool {
-	commands, ok := ShellInputCommands(input)
-	if !ok || len(commands) != 1 || DetachedCommand(input) {
+	var args shellInput
+	commands, ok := args.commands(input)
+	if !ok || len(commands) != 1 || args.RunInBackground || args.Async {
 		return false
 	}
 	file, err := syntax.NewParser().Parse(strings.NewReader(commands[0]), "")
@@ -22,7 +23,11 @@ func DirectInvocation(input, name string) bool {
 		return false
 	}
 	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok {
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+	executable, literal := shellLiteral(call.Args[0].Parts)
+	if !literal || executable != name {
 		return false
 	}
 	safe := true
@@ -34,9 +39,5 @@ func DirectInvocation(input, name string) bool {
 		}
 		return true
 	})
-	if !safe {
-		return false
-	}
-	words, literal := shellWords(call.Args)
-	return len(words) > 0 && literal[0] && words[0] == name
+	return safe
 }

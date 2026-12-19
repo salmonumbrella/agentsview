@@ -12,6 +12,9 @@ func TestDirectInvocation(t *testing.T) {
 		want    bool
 	}{
 		{`kata list`, true},
+		{`kata show $issue`, true},
+		{`kata show $(echo issue)`, false},
+		{`kata show <(echo issue)`, false},
 		{`timeout 5 kata list`, false},
 		{`bash -lc 'kata list'`, false},
 		{`env A=b command kata list`, false},
@@ -28,7 +31,7 @@ func TestDirectInvocation(t *testing.T) {
 			assert.Equal(t, tt.want, DirectInvocation(`{"command":`+"\""+tt.command+"\""+`}`, "kata"))
 		})
 	}
-	assert.False(t, DetachedCommand(`{"command":"bash -lc 'kata list'"}`))
+	assert.False(t, DirectInvocation(`{"command":"kata list","async":true}`, "kata"))
 	assert.False(t, DirectInvocation(`{"command":["bash","-lc","kata list"]}`, "kata"))
 	assert.False(t, DirectInvocation(`{"command":"kata list","run_in_background":true}`, "kata"))
 }

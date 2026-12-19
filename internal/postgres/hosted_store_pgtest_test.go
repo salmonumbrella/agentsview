@@ -10,6 +10,7 @@ import (
 	"go.kenn.io/agentsview/internal/activity"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/rawderive"
+	"go.kenn.io/agentsview/internal/service"
 	"testing"
 	"time"
 )
@@ -410,7 +411,18 @@ func TestHostedReadKeepsOneIdentitySnapshot(t *testing.T) {
 	page, err := h.ListSessions(t.Context(), db.SessionFilter{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, page.Sessions, 2)
+	backend := service.NewReadOnlyBackend(h)
+	checkInvocation := func(id string) {
+		t.Helper()
+		got, err := backend.InvocationModel(t.Context(), service.InvocationModelRequest{Agent: "codex", SessionID: id, At: "2026-01-01T10:00:01.500Z"})
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, "session_ambiguous", got.Reason, id)
+	}
+	checkInvocation("portable")
+	checkInvocation("codex:portable")
 	for _, s := range page.Sessions {
+		checkInvocation(s.ID)
 		assert.NotEqual(t, "codex:portable", s.ID)
 		full, e := h.GetSessionFull(t.Context(), s.ID)
 		require.NoError(t, e)
