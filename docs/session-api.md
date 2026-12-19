@@ -50,7 +50,7 @@ SQLite preserves its archive ID across archive rebuilds. PostgreSQL mirrors and
 hosted tenants each keep an ID in their schema's `sync_metadata`; schema setup
 or owner provisioning creates it once. ClickHouse uses its database UUID.
 An Ordinary-engine ClickHouse database has no usable UUID. A missing archive ID
-returns HTTP 503; other identity read failures return a fixed HTTP 500 error.
+or a timeout returns HTTP 503. Other identity read failures return HTTP 500.
 Neither errors nor access logs include credentials or their fingerprints.
 
 ## Stability
@@ -1986,13 +1986,18 @@ a restricted listener also requires the signed reader grant.
 
 On API version 81 or later, read [invocation identity](#invocation-identity)
 before queuing a lookup. Save both values with the write and send them unchanged
-as `archive_id` and `principal` in the POST body. Each field is optional. The
-server checks every supplied value before waiting for freshness or reading
-sessions. If a value differs or the server cannot read the expected identity,
-it returns HTTP 200 with `{"state":"unavailable","reason":"archive_mismatch"}`.
-This result is final. Never retry the write against a new identity.
+as `archive_id` and `principal` in the POST body. Older clients can omit both.
+Supplying only one field, repeating a field, changing its case, or sending
+anything other than a nonempty string returns HTTP 400.
 
-Retry only `not_ingested` and `session_not_found`. Other reasons are `redacted`,
+The server checks the pair before logging the lookup, waiting for freshness,
+or reading sessions. If verification fails, retry HTTP 503 with the original
+pair. A confirmed difference returns HTTP 200 with
+`{"state":"unavailable","reason":"archive_mismatch"}`. This result is final.
+Never retry the write against a new identity.
+
+Of the unavailable reasons, retry only `not_ingested` and `session_not_found`.
+Other reasons are `redacted`,
 `session_ambiguous`, `incomplete`, `ambiguous`, `not_found`, `no_model`,
 `synthetic`, `inherited`, and `clock`. The lookup uses an inclusive 100 ms
 window on either side of `at`; times over five seconds in the future return

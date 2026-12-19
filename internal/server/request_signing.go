@@ -106,11 +106,11 @@ func (s *Server) RestrictedHandler(ctx context.Context, policyFile string) (http
 		if r.URL.Path == "/api/v1/version" && service.SupportsRecallQueries(s.sessions) {
 			w.Header().Set("X-Agentsview-Recall-Queries", "non-recording")
 		}
-		gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux))).ServeHTTP(w, r)
+		gzipMiddleware(s.archiveStaleMiddleware(logMiddleware(s.mux))).ServeHTTP(w, r)
 	})
 	// Requests are logged only after signature verification, so unsigned
 	// traffic from the public terminator cannot write log lines.
-	return s.idle.Wrap(verifier.Wrap(dispatch, authenticate, authorize), s.basePath), replay.Close, nil
+	return s.idle.Wrap(invocationCachePolicy(verifier.Wrap(dispatch, authenticate, authorize)), s.basePath), replay.Close, nil
 }
 
 func externalSigningPrefix(base string) string {

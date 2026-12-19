@@ -1032,16 +1032,16 @@ func (s *Server) Handler() http.Handler {
 	h := cspMiddleware(
 		s.cfg.Host, s.cfg.Port, s.basePath,
 		s.cfg.PublicURL, s.cfg.PublicOrigins,
-		s.authMiddleware(
+		invocationCachePolicy(s.authMiddleware(
 			hostCheckMiddleware(
 				allowedHosts, bindAll, s.cfg.Port, bindAllIPs,
 				s.protectedPath,
 				corsMiddleware(
 					allowedOrigins, bindAll, s.cfg.Port, bindAllIPs,
-					gzipMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux))),
+					gzipMiddleware(s.archiveStaleMiddleware(logMiddleware(s.mux))),
 				),
 			),
-		),
+		)),
 	)
 	if s.basePath != "" {
 		inner := h
@@ -1110,9 +1110,6 @@ func (s *Server) collectionOff() bool {
 
 func (s *Server) archiveStaleMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/invocations/identity" || r.URL.Path == invocationModelPath {
-			w.Header().Set("Cache-Control", "no-store")
-		}
 		if r.Method == http.MethodPost && r.URL.Path == invocationModelPath && !s.checkInvocationPair(w, r) {
 			return
 		}

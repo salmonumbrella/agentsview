@@ -48,10 +48,10 @@ func TestInvocationStaleContextAndPrivateFailure(t *testing.T) {
 		assert.Equal(t, true, r.Context().Value(ctxKeyArchiveStale))
 		w.WriteHeader(http.StatusOK)
 	})).ServeHTTP(w, req)
-	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	f.srv.sessions = invocationServiceFailure{}
 	w = serveJSON(t, f.handler, http.MethodPost, invocationModelPath, map[string]string{"agent": "codex", "session_id": "private-session", "at": "2026-01-01T10:00:01.500Z"})
 	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	for _, secret := range []string{"private-session", "private-call", "private-command", "private-prompt", "private-result"} {
 		assert.NotContains(t, w.Body.String(), secret)
 		assert.NotContains(t, logs.String(), secret)

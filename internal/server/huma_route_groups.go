@@ -21,7 +21,6 @@ func (s *Server) registerTypedAPIRoutes() {
 	s.registerInsightsRoutes()
 	s.registerFrictionRoutes()
 	s.registerKataRoutes()
-	s.registerInvocationIdentityRoutes()
 	s.registerSearchRoutes()
 	s.registerRecallRoutes()
 	s.describeTransferRoutes()

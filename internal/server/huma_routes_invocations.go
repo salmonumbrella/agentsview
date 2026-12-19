@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -31,6 +32,8 @@ type invocationModelInput struct {
 func (s *Server) registerInvocationRoutes() {
 	group := huma.NewGroup(s.api, "/api/v1")
 	configureRouteGroup(group, "Invocations")
+	registerRoute(group, http.MethodGet, "/invocations/identity", "Get invocation archive and caller identity", s.humaInvocationIdentity,
+		s.humaTimeout(), fixedInvocationErrors("invocation identity request failed"))
 	registerRoute(group, http.MethodPost, "/invocations/model", "Look up recorded invocation model", s.humaInvocationModel, s.humaTimeout(), maxBodyBytes(invocationModelBodyLimit), fixedInvocationErrors("invalid invocation model request"))
 }
 
@@ -65,29 +68,69 @@ func fixedInvocationErrors(message string) func(*huma.Operation) {
 	}
 }
 
-// checkInvocationPair runs before freshness work. Leave validation to Huma,
-// including the extra byte it needs to distinguish oversized requests.
+// Set the cache policy before either listener can reject credentials.
+func invocationCachePolicy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/invocations/identity" || r.URL.Path == invocationModelPath {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Decode object members before Huma can fold names or conflate null with
+// omission. JSON v2 rejects duplicate names, including escaped equivalents.
+func invocationBinding(body []byte) (*service.InvocationIdentity, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return nil, service.ErrInvalidInvocationModelRequest
+	}
+	for key := range fields {
+		if (strings.EqualFold(key, "archive_id") && key != "archive_id") || (strings.EqualFold(key, "principal") && key != "principal") {
+			return nil, service.ErrInvalidInvocationModelRequest
+		}
+	}
+	archive, hasArchive := fields["archive_id"]
+	principal, hasPrincipal := fields["principal"]
+	if !hasArchive && !hasPrincipal {
+		return nil, nil
+	}
+	id, _ := archive.(string)
+	caller, _ := principal.(string)
+	if id == "" || caller == "" {
+		return nil, service.ErrInvalidInvocationModelRequest
+	}
+	return &service.InvocationIdentity{ArchiveID: id, Principal: caller}, nil
+}
+
+// Check the pair before access logging, freshness waits and session reads.
 func (s *Server) checkInvocationPair(w http.ResponseWriter, r *http.Request) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, invocationModelBodyLimit+1))
-	if err != nil && len(body) <= invocationModelBodyLimit {
+	body, err := io.ReadAll(io.LimitReader(r.Body, invocationModelBodyLimit+1))
+	if len(body) > invocationModelBodyLimit {
+		writeError(w, http.StatusRequestEntityTooLarge, "invalid invocation model request")
+		return false
+	}
+	expected, decodeErr := invocationBinding(body)
+	if err != nil || decodeErr != nil {
 		writeError(w, http.StatusBadRequest, "invalid invocation model request")
 		return false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	if len(body) > invocationModelBodyLimit {
+	if expected == nil {
 		return true
 	}
-	// Pointers distinguish omitted fields from explicitly supplied empty strings.
-	var expected struct {
-		ArchiveID *string `json:"archive_id"`
-		Principal *string `json:"principal"`
+	ctx := r.Context()
+	if s.cfg.WriteTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.cfg.WriteTimeout)
+		defer cancel()
 	}
-	if json.Unmarshal(body, &expected) != nil || (expected.ArchiveID == nil && expected.Principal == nil) {
-		return true
+	actual, err := s.InvocationIdentity(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "archive identity unavailable")
+		return false
 	}
-	actual, err := s.InvocationIdentity(r.Context())
-	if err != nil || (expected.ArchiveID != nil && *expected.ArchiveID != actual.ArchiveID) ||
-		(expected.Principal != nil && *expected.Principal != actual.Principal) {
+	if *expected != *actual {
 		writeJSON(w, http.StatusOK, service.InvocationModelResult{State: "unavailable", Reason: service.InvocationReasonArchiveMismatch})
 		return false
 	}

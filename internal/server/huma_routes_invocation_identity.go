@@ -5,21 +5,13 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/service"
 )
 
-func (s *Server) registerInvocationIdentityRoutes() {
-	group := huma.NewGroup(s.api, "/api/v1")
-	configureRouteGroup(group, "Invocations")
-	registerRoute(group, http.MethodGet, "/invocations/identity", "Get invocation archive and caller identity", s.humaInvocationIdentity,
-		fixedInvocationErrors("invocation identity request failed"))
-}
-
 func (s *Server) humaInvocationIdentity(ctx context.Context, _ *emptyInput) (*jsonOutput[service.InvocationIdentity], error) {
 	identity, err := s.InvocationIdentity(ctx)
-	if errors.Is(err, db.ErrArchiveIDMissing) {
+	if errors.Is(err, db.ErrArchiveIDMissing) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, apiError(http.StatusServiceUnavailable, "archive identity unavailable")
 	}
 	if err != nil {

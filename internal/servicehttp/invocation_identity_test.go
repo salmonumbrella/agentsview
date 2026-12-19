@@ -21,6 +21,7 @@ func TestInvocationIdentityHTTP(t *testing.T) {
 		{"current", service.InvocationIdentityAPIVersion, 200},
 		{"older", service.InvocationIdentityAPIVersion - 1, 200},
 		{"missing", service.InvocationIdentityAPIVersion, 503},
+		{"probe", service.InvocationIdentityAPIVersion, 500},
 		{"failure", service.InvocationIdentityAPIVersion, 500},
 		{"malformed", service.InvocationIdentityAPIVersion, 200},
 		{"empty", service.InvocationIdentityAPIVersion, 200},
@@ -31,6 +32,10 @@ func TestInvocationIdentityHTTP(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/api/v1/version":
+					if tc.name == "probe" {
+						http.Error(w, "fixture-token fixture-key fixture-fingerprint", 500)
+						return
+					}
 					fmt.Fprintf(w, `{"api_version":%d}`, tc.version)
 				case "/api/v1/invocations/identity":
 					reads++

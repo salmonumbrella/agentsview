@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-
-	"go.kenn.io/agentsview/internal/db"
 )
 
 // InvocationIdentityAPIVersion is reserved for identity after the model lookup.
@@ -34,9 +32,6 @@ func (b *directBackend) InvocationIdentity(ctx context.Context) (*InvocationIden
 	id, err := b.db.GetArchiveID(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if id == "" {
-		return nil, db.ErrArchiveIDMissing
 	}
 	return &InvocationIdentity{ArchiveID: id, Principal: principalFromContext(ctx)}, nil
 }
