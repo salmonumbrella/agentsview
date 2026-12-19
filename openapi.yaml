@@ -5405,6 +5405,125 @@ components:
         - source
         - message
       type: object
+    DreamCandidate:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        ordinals:
+          items:
+            format: int64
+            type: integer
+          type: array
+        project:
+          type: string
+        session_id:
+          type: string
+        text:
+          type: string
+      required:
+        - id
+        - kind
+        - session_id
+        - text
+      type: object
+    DreamDigest:
+      additionalProperties: false
+      properties:
+        built_at:
+          format: date-time
+          type: string
+        date:
+          type: string
+        findings:
+          items:
+            $ref: "#/components/schemas/DreamFinding"
+          type: array
+        machine:
+          type: string
+        model:
+          type: string
+        thresholds:
+          $ref: "#/components/schemas/DreamThresholds"
+        timezone:
+          type: string
+        truncated:
+          type: boolean
+      required:
+        - machine
+        - date
+        - timezone
+        - built_at
+        - model
+        - thresholds
+        - findings
+      type: object
+    DreamFinding:
+      additionalProperties: false
+      properties:
+        candidate:
+          $ref: "#/components/schemas/DreamCandidate"
+        compared_id:
+          type: string
+        contradiction:
+          format: double
+          type: number
+        decision:
+          type: string
+        durable:
+          format: double
+          type:
+            - number
+            - "null"
+        reason:
+          type: string
+        type:
+          type: string
+        type_probabilities:
+          additionalProperties:
+            format: double
+            type: number
+          type: object
+        type_probability:
+          format: double
+          type: number
+      required:
+        - candidate
+        - durable
+        - decision
+        - reason
+      type: object
+    DreamRunRequest:
+      additionalProperties: false
+      properties:
+        date:
+          description: Complete local date (YYYY-MM-DD). Omit for yesterday.
+          type: string
+        machine:
+          description: Exact machine identity
+          type: string
+      required:
+        - machine
+      type: object
+    DreamThresholds:
+      additionalProperties: false
+      properties:
+        contradiction:
+          format: double
+          type: number
+        durable:
+          format: double
+          type: number
+        type:
+          format: double
+          type: number
+      required:
+        - durable
+        - type
+        - contradiction
+      type: object
     EmbeddingsBuildRequest:
       additionalProperties: false
       properties:
@@ -7788,6 +7907,25 @@ components:
         - revision_bound
         - coverage
       type: object
+    ServiceDreamFindings:
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+        findings:
+          items:
+            $ref: "#/components/schemas/DreamFinding"
+          type: array
+        machine:
+          type: string
+        truncated:
+          type: boolean
+      required:
+        - machine
+        - date
+        - truncated
+        - findings
+      type: object
     ServiceFileReferenceOccurrence:
       additionalProperties: false
       properties:
@@ -10043,6 +10181,8 @@ components:
           format: int64
           type: integer
         docbank_enabled:
+          type: boolean
+        dream_readable:
           type: boolean
         friction_auto_file:
           type: boolean
@@ -15551,6 +15691,281 @@ paths:
       summary: Append a diagnostic
       tags:
         - Friction
+  /api/v1/dream/digest:
+    get:
+      operationId: get-api-v1-dream-digest
+      parameters:
+        - description: Exact machine identity
+          explode: false
+          in: query
+          name: machine
+          required: true
+          schema:
+            description: Exact machine identity
+            type: string
+        - description: Digest date (YYYY-MM-DD). Omit for the latest stored digest for this machine.
+          explode: false
+          in: query
+          name: date
+          schema:
+            description: Digest date (YYYY-MM-DD). Omit for the latest stored digest for this machine.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DreamDigest"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Service Unavailable
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Gateway Timeout
+      summary: Get a machine's dream digest
+      tags:
+        - Dream
+  /api/v1/dream/findings:
+    get:
+      operationId: get-api-v1-dream-findings
+      parameters:
+        - description: Exact machine identity
+          explode: false
+          in: query
+          name: machine
+          required: true
+          schema:
+            description: Exact machine identity
+            type: string
+        - description: Digest date (YYYY-MM-DD). Omit for the latest stored digest for this machine.
+          explode: false
+          in: query
+          name: date
+          schema:
+            description: Digest date (YYYY-MM-DD). Omit for the latest stored digest for this machine.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceDreamFindings"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Service Unavailable
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Gateway Timeout
+      summary: List findings from a machine's dream digest
+      tags:
+        - Dream
+  /api/v1/dream/run:
+    post:
+      operationId: post-api-v1-dream-run
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DreamRunRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DreamDigest"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Service Unavailable
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Gateway Timeout
+      summary: Build a machine's dream digest
+      tags:
+        - Dream
   /api/v1/embeddings/build:
     post:
       operationId: post-api-v1-embeddings-build

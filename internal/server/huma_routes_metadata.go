@@ -312,9 +312,11 @@ func (s *Server) humaGetVersion(
 	version.InsightGenerationAvailable = supportsInsightGeneration(s.db)
 	_, version.SessionStatsAvailable = s.db.(*db.DB)
 	version.FrictionAvailable = s.frictionRunner != nil
-	version.FrictionCanEnable = !version.FrictionAvailable && s.frictionCanEnable() && s.frictionRunAllowed(ctx)
+	version.FrictionCanEnable = !version.FrictionAvailable && s.frictionCanEnable() && s.archiveReviewRunAllowed(ctx)
 	_, version.FrictionReadable = s.db.(db.FrictionReader)
-	version.FrictionBuildAllowed = version.FrictionAvailable && s.frictionRunAllowed(ctx)
+	_, version.DreamReadable = s.db.(service.DreamReader)
+	version.FrictionBuildAllowed = version.FrictionAvailable && s.archiveReviewRunAllowed(ctx)
+	version.DreamReadable = version.DreamReadable && s.rawSyncTenant == ""
 	if restrictedIngress(ctx) {
 		// The restricted allowlist has no friction routes.
 		version.ReadOnly = true
@@ -323,6 +325,7 @@ func (s *Server) humaGetVersion(
 		version.FrictionAvailable = false
 		version.FrictionCanEnable = false
 		version.FrictionReadable = false
+		version.DreamReadable = false
 		version.FrictionBuildAllowed = false
 	} else {
 		version.KataAvailable = s.kataConn().LastReady()

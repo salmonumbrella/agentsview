@@ -440,7 +440,7 @@ func (r *Runner) backfillDays() int {
 // other dates. Each build rechecks subjects under the caller's sync barrier.
 func (r *Runner) CatchUp(ctx context.Context) ([]Report, error) {
 	var reports []Report
-	err := r.catchUp(ctx, nil, nil, func(rep Report) { reports = append(reports, rep) })
+	err := r.catchUp(ctx, nil, nil, func(rep Report) { reports = append(reports, rep) }, nil)
 	return reports, err
 }
 
@@ -492,10 +492,10 @@ func (r *Runner) reviewDate(
 //
 // With reviewSession, each day is reviewed before it is built, and a day that
 // still has stale sessions is reported after the later days are built. Without
-// it, such a day is deferred to a later pass.
+// it, such a day is deferred to a later pass and reported to onDeferred.
 func (r *Runner) catchUp(
 	ctx context.Context, exclusive func(func() error) error,
-	reviewSession func(context.Context, string) error, onBuilt func(Report),
+	reviewSession func(context.Context, string) error, onBuilt func(Report), onDeferred func(),
 ) error {
 	loc := r.loc()
 	today := localDate(r.now(), loc)
@@ -570,6 +570,9 @@ func (r *Runner) catchUp(
 				if reviewSession != nil {
 					unbuilt = append(unbuilt, err)
 					return nil
+				}
+				if onDeferred != nil {
+					onDeferred()
 				}
 				log.Printf("friction review: deferring %s: %v", date, err)
 				return nil

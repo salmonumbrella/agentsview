@@ -218,7 +218,7 @@ func TestLocalFrictionReviewNoSyncSharesResyncBarrier(t *testing.T) {
 	selected, resume := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(resume) })
 	ctx, cancel := context.WithCancel(t.Context())
-	wait := startLocalFrictionReview(ctx, cfg, pausedFrictionStore{d, selected, resume}, srv, nil)
+	wait := startLocalReviewJobs(ctx, cfg, pausedFrictionStore{d, selected, resume}, srv, nil, nil)
 	t.Cleanup(func() {
 		release()
 		cancel()

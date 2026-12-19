@@ -817,6 +817,7 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 	if !hosted && !database.ReadOnly() && cfg.AssetsMaxMB > 0 {
 		jobs = append(jobs, assetsCapJob(cfg.DataDir, cfg.AssetsMaxMB, database, srv))
 	}
+
 	scheduler := poller.Start(ctx, jobs...)
 	codexCloudTrigger.scheduler.Store(scheduler)
 	defer func() {
@@ -827,13 +828,19 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		codexCloudMonitor.CloseAll()
 	}()
 
-	waitFriction := func() {}
+	waitReviews := func() {}
 	if !hosted {
-		waitFriction = startLocalFrictionReview(ctx, cfg, database, srv, idleTracker)
+		var dreamReview *poller.Job
+		if !database.ReadOnly() && !database.ArchiveContent().UsageOnly() && cfg.Dream.Enabled {
+			store := srv.LocalDreamStore()
+			job := dreamJob(store, cfg.DreamOptions(), idleTracker, srv.DreamArchivePending)
+			dreamReview = &job
+		}
+		waitReviews = startLocalReviewJobs(ctx, cfg, database, srv, idleTracker, dreamReview)
 	}
 	defer func() {
 		requestRestart(nil)
-		waitFriction()
+		waitReviews()
 	}()
 
 	stopAudit := func() {}

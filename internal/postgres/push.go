@@ -860,6 +860,9 @@ func (s *Sync) pushWithOptions(
 		if err := s.syncWorktreeMappings(ctx, full); err != nil {
 			return result, err
 		}
+		if err := s.syncDreamDigests(ctx); err != nil {
+			return result, fmt.Errorf("publishing dream digests: %w", err)
+		}
 		if err := s.finalizeSourceArchiveRepair(
 			ctx, state, repairedPreviousArchiveID,
 		); err != nil {
@@ -1040,6 +1043,9 @@ func (s *Sync) pushWithOptions(
 		}
 		if err := s.syncWorktreeMappings(ctx, full); err != nil {
 			return result, err
+		}
+		if err := s.syncDreamDigests(ctx); err != nil {
+			return result, fmt.Errorf("publishing dream digests: %w", err)
 		}
 		if err := s.finalizeSourceArchiveRepair(
 			ctx, state, repairedPreviousArchiveID,
@@ -1988,6 +1994,9 @@ func (s *Sync) retireSourceArchiveMetadata(
 				)
 			}
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dream_digests WHERE source_archive_id=$1`, archiveID); err != nil {
+		return fmt.Errorf("retiring old archive dream digests: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM retained_commit_links WHERE source_archive_id=$1`, archiveID); err != nil {
 		return fmt.Errorf("retiring old archive retained links: %w", err)

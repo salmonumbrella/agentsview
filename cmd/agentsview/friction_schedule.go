@@ -96,16 +96,34 @@ func startFrictionReview(
 	return runner, scheduler.Wait
 }
 
-// startLocalFrictionReview shares the server's manual-sync barrier even when
-// --no-sync leaves the background engine disabled.
-func startLocalFrictionReview(
+// startLocalReviewJobs uses the archive write barrier even with --no-sync.
+// When both reviews are enabled, dream follows the friction pass so it can
+// use any newly stored evidence.
+func startLocalReviewJobs(
 	ctx context.Context, cfg config.Config, store frictionRunnerStore,
-	srv *server.Server, tracker workTracker,
+	srv *server.Server, tracker workTracker, dreamReview *poller.Job,
 ) func() {
 	exclusive := frictionExclusive(tracker, func(work func() error) error {
 		return srv.SerializeArchiveWrite(ctx, work)
 	})
-	runner, wait := startFrictionReview(ctx, cfg, store, exclusive)
+	runner, err := newFrictionRunner(cfg, store, time.Now)
+	if err != nil {
+		log.Printf("friction review disabled: %v", err)
+	}
 	server.WithFriction(runner, exclusive)(srv)
-	return wait
+	if runner == nil {
+		if dreamReview == nil {
+			return func() {}
+		}
+		return startReviewPoller(ctx, *dreamReview, srv.DreamArchivePending)
+	}
+	if dreamReview == nil {
+		return poller.Start(ctx, review.Job(runner, exclusive)).Wait
+	}
+	frictionJob := review.JobWithSuccessfulCatchUp(runner, exclusive, func(ctx context.Context) {
+		if err := dreamReview.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("dream: %v", err)
+		}
+	})
+	return startReviewPoller(ctx, frictionJob, srv.DreamArchivePending)
 }

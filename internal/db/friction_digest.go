@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.kenn.io/agentsview/internal/friction"
+	"go.kenn.io/agentsview/internal/timeutil"
 )
 
 // ErrFrictionDigestConflict reports that another builder wrote the digest
@@ -69,24 +70,7 @@ func FrictionDayBounds(date string, loc *time.Location) (time.Time, time.Time, e
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("parsing friction date %q: %w", date, err)
 	}
-	return frictionDateStart(day, loc), frictionDateStart(day.AddDate(0, 0, 1), loc), nil
-}
-
-func frictionDateStart(day time.Time, loc *time.Location) time.Time {
-	// Search offset intervals in time order so gaps and repeated midnights
-	// resolve to the earliest valid instant. Two days cover all IANA UTC offsets.
-	for cursor := day.Add(-48 * time.Hour).In(loc); ; {
-		_, offset := cursor.Zone()
-		_, end := cursor.ZoneBounds()
-		candidate := day.Add(-time.Duration(offset) * time.Second).In(loc)
-		if candidate.Before(cursor) {
-			candidate = cursor
-		}
-		if end.IsZero() || candidate.Before(end) {
-			return candidate
-		}
-		cursor = end
-	}
+	return timeutil.DateStart(day, loc), timeutil.DateStart(day.AddDate(0, 0, 1), loc), nil
 }
 
 const frictionPendingDatesSQL = `
@@ -482,9 +466,8 @@ func (db *DB) UpdateFrictionDigestRender(
 	return nil
 }
 
-// CopyFrictionStateFrom carries friction review state (digests, membership,
-// recurrence, Kata issue links and filing state) across a full resync, like CopyInsightsFrom. Tables absent
-// from an older source archive are skipped.
+// CopyFrictionStateFrom carries friction review state and frozen Dream
+// decisions across a full resync. Older sources may lack individual tables.
 func (db *DB) CopyFrictionStateFrom(ctx context.Context, sourcePath string) error {
 	if err := db.requireDerivedTextStorage("friction review state"); err != nil {
 		return err
@@ -503,6 +486,8 @@ func (db *DB) CopyFrictionStateFrom(ctx context.Context, sourcePath string) erro
 
 	copies := []struct{ table, columns string }{
 		{"diagnostic_events", "id, source, message, occurred_at, accepted_at"},
+		{"dream_digests", "machine, date, timezone, built_at, snapshot_json, revision"},
+		{"dream_digest_sources", "machine, date, session_id, candidate_id"},
 		{"friction_digests", "date, timezone, rules_version, built_at, revision, sessions_scanned, snapshot_json, summary_json, markdown, markdown_sha256, run_id"},
 		{"friction_digest_sessions", "subject_id, date, subject_kind"},
 		{"friction_patterns", "fingerprint, kind, title, first_seen_date, last_seen_date, occurrence_count, session_count, last_subject_id, last_ordinal"},

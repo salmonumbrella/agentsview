@@ -348,3 +348,15 @@ actions:
   - target: $.components.schemas.FrictionIssuePreview.properties.metadata
     update:
       x-go-type: map[string]any
+  - target: $.components.schemas.DreamDigest
+    update:
+      x-go-type: dream.Digest
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/dream
+        name: dream
+  - target: $.components.schemas.ServiceDreamFindings
+    update:
+      x-go-type: service.DreamFindings
+      x-go-type-import:
+        path: go.kenn.io/agentsview/internal/service
+        name: service

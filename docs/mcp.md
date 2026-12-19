@@ -119,6 +119,7 @@ client sees these tools:
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
 | `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
+| `get_dream_digest`            | Read a stored dream digest for one machine                                                                |
 
 Every session tool accepts a plain UUID. Ambiguous IDs list up to five matches.
 A trashed exact ID is reported missing. Remote raw ID lookup requires server API
@@ -161,6 +162,12 @@ omitted or out of range. Daemon-backed reads of error groups require API version
 [Friction Log](/docs/configuration/#friction-log) heuristics rather than ground
 truth.
 
+For a backend that stores [dream decisions](/docs/configuration/#dream-decisions),
+`get_dream_digest` reads the complete digest, including findings and thresholds.
+It requires an exact `machine` and accepts an optional `date` (YYYY-MM-DD).
+Omit the date to read the latest snapshot for that machine. This tool is
+available in the default profile.
+
 With `list_sessions`, you can filter by `labels` (every listed label must
 match), `model` (an exact model name recorded on a session's messages or usage
 events; matched over the whole session, while date filters select by session
@@ -186,8 +193,9 @@ non-loopback address or `require_auth` is set, does not offer the tool, since
 its callers may be on another machine. The tool is not part of the `memory`
 profile.
 
-With Docbank and all optional tools, the full tool list is about 106 KB.
-`TestNewServer_CatalogFitsBudget` fails if it grows past 106 KB.
+With Docbank and all optional tools, the full tool list is about 107.8 KB.
+The dream digest tool adds about 1.9 KB for its arguments and findings schema.
+`TestNewServer_CatalogFitsBudget` caps the full tool list at 108 KB.
 
 Call `agentsview_skills` with `{}` to list the bundled guides, or with
 `{"name":"agentsview-finding-history"}` to read the conversation-history

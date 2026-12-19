@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,7 +14,8 @@ const archiveMachineKeysSQL = `SELECT machine FROM sessions
 	UNION SELECT machine FROM worktree_project_mappings
 	UNION SELECT machine FROM project_identity_observations
 	UNION SELECT machine FROM session_project_identity_snapshots
-	UNION SELECT machine FROM local_session_source_baselines`
+	UNION SELECT machine FROM local_session_source_baselines
+	UNION SELECT machine FROM dream_digests`
 
 type MachineIdentityCandidate struct {
 	Machine       string
@@ -125,6 +127,22 @@ func (db *DB) adoptMachineIdentity(
 				return fmt.Errorf("machine %q is already adopted by installation %q; include that installation ID to adopt its history too", machine, existing)
 			}
 		}
+		// Each former owner's snapshot covers only part of an overlapping
+		// day. Invalidate all such days before any rename, including merges
+		// of three or more owners. The next run can score the combined day.
+		owners, err := json.Marshal(append(machines, identity))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `WITH owners AS (SELECT value FROM json_each(?))
+			DELETE FROM dream_digests
+			WHERE machine IN (SELECT value FROM owners)
+			  AND date IN (
+			    SELECT date FROM dream_digests WHERE machine IN (SELECT value FROM owners)
+			    GROUP BY date HAVING count(*) > 1
+			  )`, string(owners)); err != nil {
+			return fmt.Errorf("invalidating overlapping dream digests: %w", err)
+		}
 		for _, machine := range machines {
 			if machine == identity {
 				continue
@@ -200,6 +218,12 @@ func adoptMachineRowsTx(ctx context.Context, tx *sql.Tx, machine, identity strin
 		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET machine = ? WHERE machine = ?", identity, machine); err != nil {
 			return fmt.Errorf("adopting %s: %w", table, err)
 		}
+	}
+	// The key and embedded identity move together on non-overlapping days.
+	if _, err := tx.ExecContext(ctx, `UPDATE dream_digests SET machine = ?,
+        snapshot_json = json_set(snapshot_json, '$.machine', ?) WHERE machine = ?`,
+		identity, identity, machine); err != nil {
+		return fmt.Errorf("adopting dream digests for %q: %w", machine, err)
 	}
 	// Keep session IDs and content untouched. Advancing the normal write marker
 	// makes both mirrors publish the changed machine, even for orphaned history.

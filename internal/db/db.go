@@ -2663,6 +2663,8 @@ var readOnlyRequiredTables = []string{
 	"genai_pricing",
 	"pricing_meta",
 	"secret_findings",
+	"dream_digests",
+	"dream_digest_sources",
 	"friction_digests",
 	"friction_digest_sessions",
 	"friction_patterns",

@@ -157,7 +157,7 @@ func (s *Server) humaUnlinkFrictionPattern(
 // store keeps links and, when the call writes them, can write them. A dry
 // run only reads.
 func (s *Server) frictionFiler(ctx context.Context, writes bool) (*filing.Filer, error) {
-	if !s.frictionRunAllowed(ctx) {
+	if !s.archiveReviewRunAllowed(ctx) {
 		return nil, apiError(http.StatusForbidden, "friction filing requires auth or a localhost request")
 	}
 	if err := filing.CheckHub(s.kataConn().Config()); err != nil {

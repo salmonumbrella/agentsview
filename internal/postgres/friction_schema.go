@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_friction_findings_session
 var hostedFrictionTables = []HostedTable{
 	{Name: "diagnostic_events", Key: []string{"id"}},
 	{Name: "friction_findings", Key: []string{"id"}, ForeignKeys: sessionHostedFK()},
+	{Name: "dream_digests", Key: []string{"source_archive_id", "machine", "date"}},
 	{Name: "friction_digests", Key: []string{"date"}},
 	{Name: "friction_digest_sessions", Key: []string{"subject_id"}},
 	{Name: "friction_patterns", Key: []string{"fingerprint"}},

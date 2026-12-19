@@ -1532,6 +1532,52 @@ CREATE TABLE IF NOT EXISTS diagnostic_events (
 CREATE INDEX IF NOT EXISTS idx_diagnostic_events_occurred ON diagnostic_events (occurred_at);
 
 -- Friction Log review state is built independently by each store.
+-- Dream decisions are immutable, including a completed day with no findings.
+CREATE TABLE IF NOT EXISTS dream_digests (
+    machine       TEXT NOT NULL,
+    date          TEXT NOT NULL,
+    timezone      TEXT NOT NULL,
+    built_at      TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    revision      TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+    PRIMARY KEY (machine, date)
+);
+
+-- The snapshot includes both selected evidence and references to earlier
+-- comparisons. Index dependencies so a purge never scans archived JSON.
+CREATE TABLE IF NOT EXISTS dream_digest_sources (
+    machine      TEXT NOT NULL,
+    date         TEXT NOT NULL,
+    session_id   TEXT NOT NULL,
+    candidate_id TEXT NOT NULL,
+    PRIMARY KEY (machine, date, candidate_id),
+    FOREIGN KEY (machine, date) REFERENCES dream_digests(machine, date)
+        ON UPDATE CASCADE ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_dream_source_session ON dream_digest_sources(session_id);
+CREATE INDEX IF NOT EXISTS idx_dream_source_candidate ON dream_digest_sources(candidate_id);
+
+CREATE TRIGGER IF NOT EXISTS dream_session_delete AFTER DELETE ON sessions BEGIN
+    DELETE FROM dream_digests WHERE (machine, date) IN
+        (SELECT machine, date FROM dream_digest_sources WHERE session_id = OLD.id);
+END;
+CREATE TRIGGER IF NOT EXISTS dream_session_exclude AFTER INSERT ON excluded_sessions BEGIN
+    DELETE FROM dream_digests WHERE (machine, date) IN
+        (SELECT machine, date FROM dream_digest_sources WHERE session_id = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS dream_recall_delete AFTER DELETE ON recall_entries BEGIN
+    DELETE FROM dream_digests WHERE (machine, date) IN
+        (SELECT machine, date FROM dream_digest_sources WHERE candidate_id = 'recall:' || OLD.id);
+END;
+CREATE TRIGGER IF NOT EXISTS dream_recall_retract
+AFTER UPDATE OF status, provenance_ok, title, body, source_session_id ON recall_entries
+WHEN NEW.status != 'accepted' OR NEW.provenance_ok = 0 OR NEW.title != OLD.title
+    OR NEW.body != OLD.body OR NEW.source_session_id != OLD.source_session_id
+BEGIN
+    DELETE FROM dream_digests WHERE (machine, date) IN
+        (SELECT machine, date FROM dream_digest_sources WHERE candidate_id = 'recall:' || OLD.id);
+END;
+
 -- One digest is kept for each completed local date.
 CREATE TABLE IF NOT EXISTS friction_digests (
     date             TEXT PRIMARY KEY,
