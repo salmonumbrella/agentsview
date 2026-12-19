@@ -24,8 +24,9 @@ func TestShellExecutionEvidence(t *testing.T) {
 		{"Process running with session ID 7\nScript completed", "7", true},
 	} {
 		t.Run(tc.output, func(t *testing.T) {
-			require.Equal(t, tc.id, ResultProcessID(tc.output, ""))
-			require.Equal(t, tc.terminal, ResultTerminal(tc.output))
+			id, terminal := shellResultEvidence(tc.output)
+			require.Equal(t, tc.id, id)
+			require.Equal(t, tc.terminal, terminal)
 		})
 	}
 	for _, input := range []string{`{"command":"sleep 1 &"}`, `{"command":"nohup sleep 1"}`, `{"command":"setsid sleep 1"}`, `{"run_in_background":true}`} {

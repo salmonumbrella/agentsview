@@ -351,14 +351,12 @@ func parsePiLikeSessionContext(
 		}
 	}
 
-	evidence := gaps.evidence
-	// Preserve absent evidence when the transcript contains no gaps.
-	if len(evidence) == 0 {
-		evidence = nil
+	if lr.SkippedLines() > 0 {
+		gaps.evidence = append(gaps.evidence, ExecutionEvidence{Kind: "gap", Reason: "skipped_record"})
 	}
 	sess := &ParsedSession{
 		MalformedLines:    malformed + lr.SkippedLines(),
-		ExecutionEvidence: append(evidence, executionGap(lr.SkippedLines(), "skipped_record")...),
+		ExecutionEvidence: gaps.evidence,
 		ID:                idPrefix + sessionID,
 		Project:           project,
 		Machine:           machine,

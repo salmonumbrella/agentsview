@@ -132,18 +132,6 @@ type commitCall struct {
 	input, result, toolName string
 }
 
-type commitOutput struct{ text, process string }
-
-func callOutput(result string) ([]commitOutput, []string) {
-	outputs, ids := parser.ShellOutputs(result)
-	var resultOutputs []commitOutput
-	for _, output := range outputs {
-		resultOutputs = append(resultOutputs, commitOutput{output.Text, output.Process})
-	}
-	return resultOutputs, ids
-}
-func commitPollIDs(input, tool string) []string { return parser.ShellPollIDs(tool, input) }
-
 type shellOutput struct {
 	call   commitCall
 	chunks []string
@@ -156,10 +144,10 @@ func shellOutputs(calls []commitCall) []shellOutput {
 	pending := map[string]int{}
 	order := 0
 	for _, call := range calls {
-		outputs, running := callOutput(call.result)
+		outputs, running := parser.ShellOutputs(call.result)
 		command := commitCommandText(call.input)
 		isCommand := pushCommandRE.MatchString(command)
-		pollIDs := commitPollIDs(call.input, call.toolName)
+		pollIDs := parser.ShellPollIDs(call.toolName, call.input)
 		owner := -1
 		if isCommand {
 			owner = len(owned)
@@ -186,13 +174,13 @@ func shellOutputs(calls []commitCall) []shellOutput {
 			index := owner
 			if len(pollIDs) > 0 && (isCommand || owner < 0) {
 				var ok bool
-				index, ok = pending[output.process]
-				if !ok || !slices.Contains(pollIDs, output.process) {
+				index, ok = pending[output.Process]
+				if !ok || !slices.Contains(pollIDs, output.Process) {
 					continue
 				}
 			}
 			if index >= 0 && index < len(owned) {
-				owned[index].chunks = append(owned[index].chunks, output.text)
+				owned[index].chunks = append(owned[index].chunks, output.Text)
 				owned[index].orders = append(owned[index].orders, order)
 				order++
 			}
@@ -326,7 +314,7 @@ func hasControlChar(s string) bool {
 
 func commitLinkCandidate(input, tool, category string) bool {
 	return (category == "Bash" || tool == "wait") &&
-		(pushCommandRE.MatchString(commitCommandText(input)) || len(commitPollIDs(input, tool)) > 0)
+		(pushCommandRE.MatchString(commitCommandText(input)) || len(parser.ShellPollIDs(tool, input)) > 0)
 }
 
 func bumpIncrementalTranscriptRevisionTx(ctx context.Context, tx transactionQueries, sessionID string, msgs []Message, update IncrementalSessionUpdate, usageOnly bool) error {
@@ -448,7 +436,7 @@ func refreshSessionCommitLinksTx(tx transactionQueries, sessionID string) error 
 	for loaded := 0; loaded < len(calls); {
 		running := map[string]bool{}
 		for _, call := range calls[loaded:] {
-			_, processes := callOutput(call.result)
+			_, processes := parser.ShellOutputs(call.result)
 			for _, process := range processes {
 				running[process] = true
 			}
@@ -475,7 +463,7 @@ func refreshSessionCommitLinksTx(tx transactionQueries, sessionID string) error 
 			if slices.Contains(ids, id) {
 				continue
 			}
-			for _, process := range commitPollIDs(input, tool) {
+			for _, process := range parser.ShellPollIDs(tool, input) {
 				if running[process] {
 					pollIDs = append(pollIDs, id)
 					ids = append(ids, id)

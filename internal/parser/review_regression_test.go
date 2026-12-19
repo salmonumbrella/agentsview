@@ -10,10 +10,14 @@ import (
 
 func TestTerminalProtocols(t *testing.T) {
 	for _, output := range []string{"ok", "Exit code: 0\nWall time: 1", `{"output":"ok","metadata":{"exit_code":0}}`, "Process running with session ID 7\nProcess exited with code 0"} {
-		t.Run(output, func(t *testing.T) { require.True(t, ResultTerminal(output), output) })
+		t.Run(output, func(t *testing.T) {
+			_, terminal := shellResultEvidence(output)
+			require.True(t, terminal, output)
+		})
 	}
 	t.Run("envelope process", func(t *testing.T) {
-		require.Equal(t, "7", ResultProcessID(`{"output":"Process running with session ID 7"}`, ""))
+		id, _ := shellResultEvidence(`{"output":"Process running with session ID 7"}`)
+		require.Equal(t, "7", id)
 	})
 }
 
@@ -105,7 +109,10 @@ func TestClaudeIncrementalPartialGap(t *testing.T) {
 
 func TestProtocolMarkersExcludeStdout(t *testing.T) {
 	for _, output := range []string{`{"session_id":7,"output":"Process exited with code 0"}`, "Process running with session ID 7\nOutput:\nProcess exited with code 0", "Script running with cell ID c\nFinal output:\nScript completed"} {
-		t.Run(output, func(t *testing.T) { require.False(t, ResultTerminal(output)) })
+		t.Run(output, func(t *testing.T) {
+			_, terminal := shellResultEvidence(output)
+			require.False(t, terminal)
+		})
 	}
 }
 
