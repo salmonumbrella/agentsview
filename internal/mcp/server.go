@@ -395,6 +395,11 @@ func newServer(opts ServeOptions) *mcp.Server {
 		}, searchDocs)
 	}
 
+	if !memoryOnly && service.SupportsDream(opts.Service) {
+		if dreams, ok := opts.Service.(service.DreamService); ok {
+			addDreamTools(s, dreams, readOnly)
+		}
+	}
 	if !memoryOnly && service.SupportsFriction(opts.Service) {
 		mcp.AddTool(s, &mcp.Tool{
 			Name: ToolGetFrictionDigest,

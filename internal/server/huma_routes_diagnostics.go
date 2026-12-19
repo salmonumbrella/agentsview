@@ -19,7 +19,7 @@ type diagnosticAppendInput struct {
 }
 
 func (s *Server) humaAppendDiagnostic(ctx context.Context, in *diagnosticAppendInput) (*jsonOutput[db.DiagnosticEvent], error) {
-	if !s.frictionRunAllowed(ctx) {
+	if !s.archiveReviewRunAllowed(ctx) {
 		return nil, apiError(http.StatusForbidden, "diagnostic writes require auth or a localhost request")
 	}
 	local, ok := s.db.(*db.DB)

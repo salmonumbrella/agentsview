@@ -24,6 +24,7 @@ import (
 	"go.kenn.io/agentsview/internal/activity"
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dream"
 	mcpserver "go.kenn.io/agentsview/internal/mcp"
 	"go.kenn.io/agentsview/internal/service"
 	"go.kenn.io/agentsview/internal/servicehttp"
@@ -45,7 +46,8 @@ get_session_overview, get_messages, get_compaction_summaries, get_memory_status,
 search_content, get_usage_summary, get_tool_calls, get_recent_edits, get_recent_reads,
 get_child_sessions, compare_usage, get_activity_report, get_tool_usage,
 get_quality_signals, and search_docs, plus query_recall for distilled session
-knowledge and get_friction_digest/list_friction_patterns/list_friction_error_groups for the Friction Log.
+knowledge, get_friction_digest/list_friction_patterns/list_friction_error_groups for the Friction Log,
+and get_dream_digest/list_dream_findings for stored dream decisions.
 The agentsview_skills tool lists and reads the bundled history guide.
 The full profile is the default. For clients that load every tool definition
 into the model's context up front, --profile memory advertises only these
@@ -334,6 +336,40 @@ func (s *mcpDaemonService) SupportsFriction() bool {
 	defer cancel()
 	capabilities, err := servicehttp.ProbeHTTPServerCapabilities(ctx, urlFromDaemonRuntime(runtime), cfg.AuthToken)
 	return err == nil && capabilities.FrictionReadable
+}
+
+func (s *mcpDaemonService) SupportsDream() bool {
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runtime := FindDaemonRuntime(ctx, cfg.DataDir, cfg.AuthToken)
+	if runtime == nil {
+		return !cfg.HostedRawMode()
+	}
+	capabilities, err := servicehttp.ProbeHTTPServerCapabilities(ctx, urlFromDaemonRuntime(runtime), cfg.AuthToken)
+	return err == nil && capabilities.DreamReadable
+}
+
+func (s *mcpDaemonService) DreamDigest(ctx context.Context, machine, date string) (dream.Digest, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (dream.Digest, error) {
+		reader, ok := svc.(service.DreamReader)
+		if !ok {
+			return dream.Digest{}, errors.New("daemon backend does not serve dream digests")
+		}
+		return reader.DreamDigest(ctx, machine, date)
+	})
+}
+
+func (s *mcpDaemonService) DreamFindings(ctx context.Context, machine, date string) (service.DreamFindings, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (service.DreamFindings, error) {
+		dreams, ok := svc.(service.DreamService)
+		if !ok {
+			return service.DreamFindings{}, errors.New("daemon backend does not serve dream digests")
+		}
+		return dreams.DreamFindings(ctx, machine, date)
+	})
 }
 
 func (s *mcpDaemonService) FrictionDigest(

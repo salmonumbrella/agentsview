@@ -64,6 +64,7 @@ type VersionInfo struct {
 	// FrictionReadable reports that this store serves the Friction Log
 	// read routes; mirrors without friction tables omit it.
 	FrictionReadable bool `json:"friction_readable,omitempty"`
+	DreamReadable    bool `json:"dream_readable,omitempty"`
 	// FrictionBuildAllowed reports that this request may start a build:
 	// the server has a friction runner and accepts runs from this caller.
 	FrictionBuildAllowed bool `json:"friction_build_allowed"`
@@ -79,7 +80,7 @@ type VersionInfo struct {
 // Bump it when a client-visible contract cannot be decoded safely by an older
 // CLI or daemon.
 const (
-	APIVersion = 79
+	APIVersion = 80
 	// SyncPendingAPIVersion reports catch-up in sync status.
 	SyncPendingAPIVersion = 15
 	// UsageWaitAPIVersion supports bounded usage waits and safe refresh retries.

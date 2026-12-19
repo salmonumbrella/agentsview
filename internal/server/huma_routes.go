@@ -207,6 +207,15 @@ func isLocalhostContext(ctx context.Context) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// archiveReviewRunAllowed shares the mutation guard for paid or
+// archive-changing review runs. A server without auth accepts direct localhost.
+func (s *Server) archiveReviewRunAllowed(ctx context.Context) bool {
+	s.mu.RLock()
+	requireAuth := s.cfg.RequireAuth
+	s.mu.RUnlock()
+	return requireAuth || isLocalhostContext(ctx)
+}
+
 func agentsViewSchemaNamer(t reflect.Type, hint string) string {
 	if schemaNamedType(t) == reflect.TypeFor[apiResponseError]() {
 		// Keep the published schema name independent of the Go error type name.

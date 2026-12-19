@@ -119,6 +119,8 @@ client sees these tools:
 | `get_friction_digest`         | Read a dated Friction Log digest as Markdown or the summary object                                        |
 | `list_friction_patterns`      | List recurring friction patterns ranked by occurrences                                                    |
 | `list_friction_error_groups`  | Rank groups of current tool failures by call count                                                        |
+| `get_dream_digest`            | Read a stored dream digest for one machine                                                                |
+| `list_dream_findings`         | List findings from a stored dream digest                                                                  |
 
 Every session tool accepts a plain UUID. Ambiguous IDs list up to five matches.
 A trashed exact ID is reported missing. Remote raw ID lookup requires server API
@@ -160,6 +162,12 @@ omitted or out of range. Daemon-backed reads of error groups require API version
 74 or later. These tools report
 [Friction Log](/docs/configuration/#friction-log) heuristics rather than ground
 truth.
+
+For a backend that stores [dream decisions](/docs/configuration/#dream-decisions),
+`get_dream_digest` reads the complete digest and `list_dream_findings` reads
+its findings. Both require an exact `machine` and accept an optional `date`
+(YYYY-MM-DD). Omit the date to read the latest snapshot for that machine.
+These tools are available in the default profile.
 
 With `list_sessions`, you can filter by `labels` (every listed label must
 match), `model` (an exact model name recorded on a session's messages or usage

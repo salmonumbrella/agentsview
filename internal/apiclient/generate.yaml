@@ -17,6 +17,9 @@ filter:
       - post-api-v1-daemon-persist
       - get-api-v1-daemon-raw-sync
       - get-api-v1-version
+      - get-api-v1-dream-digest
+      - get-api-v1-dream-findings
+      - post-api-v1-dream-run
       - get-api-v1-events
       - get-api-v1-memory-status
       - get-api-v1-machines

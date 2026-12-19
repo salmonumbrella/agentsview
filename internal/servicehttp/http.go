@@ -98,6 +98,7 @@ type httpBackend struct {
 	// apiVersion is the probed server API version, or 0 when unknown.
 	apiVersion int
 	friction   bool
+	dream      bool
 	token      string
 }
 
@@ -112,6 +113,7 @@ type HTTPServerCapabilities struct {
 	NonRecordingRecall    bool
 	// FrictionReadable is set when the server's store serves friction reads.
 	FrictionReadable bool
+	DreamReadable    bool
 	DocbankEnabled   bool `json:"docbank_enabled"`
 }
 
@@ -125,6 +127,7 @@ type HTTPServerCapabilities struct {
 func NewHTTPBackend(baseURL, token string, readOnly bool, browserURL string) service.SessionService {
 	b := newHTTPBackend(baseURL, token, readOnly, !readOnly)
 	b.friction = true
+	b.dream = true
 	if browserURL != "" {
 		b.browserURL = browserURL
 	}
@@ -145,6 +148,7 @@ func NewHTTPBackendForServer(
 	)
 	b.apiVersion = capabilities.APIVersion
 	b.friction = capabilities.FrictionReadable
+	b.dream = capabilities.DreamReadable
 	b.docbankEnabled = capabilities.DocbankEnabled
 	return b
 }
@@ -193,7 +197,16 @@ func probeHTTPServerCapabilities(ctx context.Context, api *apiclient.Client) (HT
 		return HTTPServerCapabilities{},
 			fmt.Errorf("probing server capabilities: %w", err)
 	}
-	return HTTPServerCapabilities{SessionStatsAvailable: response.JSON200.SessionStatsAvailable, DocbankEnabled: response.JSON200.DocbankEnabled != nil && *response.JSON200.DocbankEnabled, ReadOnly: response.JSON200.ReadOnly != nil && *response.JSON200.ReadOnly, APIVersion: int(response.JSON200.APIVersion), NonRecordingRecall: response.HTTPResponse.Header.Get("X-Agentsview-Recall-Queries") == "non-recording", FrictionReadable: response.JSON200.FrictionReadable != nil && *response.JSON200.FrictionReadable}, nil
+	version := response.JSON200
+	return HTTPServerCapabilities{
+		SessionStatsAvailable: version.SessionStatsAvailable,
+		DocbankEnabled:        version.DocbankEnabled != nil && *version.DocbankEnabled,
+		ReadOnly:              version.ReadOnly != nil && *version.ReadOnly,
+		APIVersion:            int(version.APIVersion),
+		NonRecordingRecall:    response.HTTPResponse.Header.Get("X-Agentsview-Recall-Queries") == "non-recording",
+		FrictionReadable:      version.FrictionReadable != nil && *version.FrictionReadable,
+		DreamReadable:         version.DreamReadable != nil && *version.DreamReadable,
+	}, nil
 }
 
 func (b *httpBackend) SupportsRecallQueries() bool { return b.recallQueries }
@@ -1930,7 +1943,7 @@ func HTTPErrorDetails(err error) (status int, message string, ok bool) {
 // Such an answer shows the daemon is reachable and serving, unlike a
 // connection failure, a timeout, or a 5xx error.
 func IsRequestRejected(err error) bool {
-	if errors.Is(err, errHTTPNotFound) || errors.Is(err, service.ErrSourceChanged) {
+	if errors.Is(err, errHTTPNotFound) || errors.Is(err, service.ErrSourceChanged) || errors.Is(err, service.ErrDreamDigestNotFound) {
 		return true
 	}
 	statusErr, ok := errors.AsType[*httpStatusError](err)

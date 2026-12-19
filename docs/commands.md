@@ -3113,6 +3113,33 @@ daemon when one is running and write the local archive directly otherwise.
 
 ______________________________________________________________________
 
+### `agentsview dream`
+
+Build or read stored [dream decisions](/docs/configuration/#dream-decisions)
+for one machine. Pass the same machine identity used for Activity or search.
+
+```bash
+agentsview dream run --machine local [--date YYYY-MM-DD] [--json]
+agentsview dream digest --machine MACHINE [--date YYYY-MM-DD] [--json]
+agentsview dream findings --machine MACHINE [--date YYYY-MM-DD] [--json]
+```
+
+`run` builds yesterday by default. It uses the running daemon, a daemon you
+select with `--server URL`, or the local archive when no daemon is running.
+The machine must match the writer's `[dream].machine` setting.
+
+`digest` and `findings` default to the latest snapshot for the requested
+machine. Both support `--server URL` and `--pg`. PostgreSQL serves previously
+replicated snapshots. Supply a server token with `AGENTSVIEW_SERVER_TOKEN` or
+`--server-token-file PATH`. Use `--json` (or `--format json`) to read the
+stored evidence and probabilities.
+
+HTTP clients can use `GET /api/v1/dream/digest` and
+`GET /api/v1/dream/findings` with `machine` and an optional `date` query
+parameter. `POST /api/v1/dream/run` accepts those fields in its JSON body.
+
+______________________________________________________________________
+
 ### `agentsview mcp`
 
 Run a Model Context Protocol server for assistant clients that can call MCP

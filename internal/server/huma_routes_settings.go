@@ -190,7 +190,7 @@ func (s *Server) frictionEnableError(ctx context.Context) error {
 	if !s.frictionCanEnable() {
 		return apiError(http.StatusNotImplemented, "friction cannot be enabled on this server")
 	}
-	if !s.frictionRunAllowed(ctx) {
+	if !s.archiveReviewRunAllowed(ctx) {
 		return apiError(http.StatusForbidden, "friction review runs require auth or a localhost request")
 	}
 	return nil
