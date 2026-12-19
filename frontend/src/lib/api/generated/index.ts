@@ -8,6 +8,7 @@ export * as CommitsService from "./commits/commits.ts";
 export * as ConfigService from "./config/config.ts";
 export * as DaemonService from "./daemon/daemon.ts";
 export * as DataService from "./data/data.ts";
+export * as DreamService from "./dream/dream.ts";
 export * as EmbeddingsService from "./embeddings/embeddings.ts";
 export * as ExportService from "./export/export.ts";
 export * as FrictionService from "./friction/friction.ts";
