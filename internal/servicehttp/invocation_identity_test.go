@@ -17,14 +17,15 @@ func TestInvocationIdentityHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		version, status int
+		wantReads       int
 	}{
-		{"current", service.InvocationIdentityAPIVersion, 200},
-		{"older", service.InvocationIdentityAPIVersion - 1, 200},
-		{"missing", service.InvocationIdentityAPIVersion, 503},
-		{"probe", service.InvocationIdentityAPIVersion, 500},
-		{"failure", service.InvocationIdentityAPIVersion, 500},
-		{"malformed", service.InvocationIdentityAPIVersion, 200},
-		{"empty", service.InvocationIdentityAPIVersion, 200},
+		{"current", service.InvocationIdentityAPIVersion, 200, 1},
+		{"older", service.InvocationIdentityAPIVersion - 1, 200, 0},
+		{"missing", service.InvocationIdentityAPIVersion, 503, 1},
+		{"probe", service.InvocationIdentityAPIVersion, 500, 0},
+		{"failure", service.InvocationIdentityAPIVersion, 500, 1},
+		{"malformed", service.InvocationIdentityAPIVersion, 200, 1},
+		{"empty", service.InvocationIdentityAPIVersion, 200, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
@@ -58,10 +59,10 @@ func TestInvocationIdentityHTTP(t *testing.T) {
 			t.Cleanup(ts.Close)
 			backend := servicehttp.NewHTTPBackend(ts.URL, "fixture-token", false, "")
 			pair, err := backend.InvocationIdentity(service.WithPrincipal(t.Context(), "local-principal"))
+			assert.Equal(t, tc.wantReads, reads, "identity requests")
 			switch {
 			case tc.version < service.InvocationIdentityAPIVersion:
 				require.ErrorContains(t, err, "API version")
-				assert.Zero(t, reads)
 			case tc.status == 503:
 				require.ErrorIs(t, err, db.ErrArchiveIDMissing)
 			case tc.status != 200 || tc.name == "malformed" || tc.name == "empty":

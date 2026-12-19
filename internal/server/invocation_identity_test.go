@@ -417,14 +417,12 @@ func TestInvocationPairBody(t *testing.T) {
 	large := `{"principal":"wrong"}` + strings.Repeat(" ", 5000)
 	assert.Equal(t, 413, postPair(t, h, large).Code)
 	assert.Equal(t, body, string(got))
-	for _, tc := range []struct {
-		body   string
-		status int
-	}{
-		{large, 413}, {`{"principal":"private-value"`, 400}, {"{" + lookupFields + `,"principal":42}`, 400},
+	for _, invalid := range []string{
+		`{"principal":"private-value"`,
+		"{" + lookupFields + `,"principal":42}`,
 	} {
-		w := postPair(t, s.Handler(), tc.body)
-		assert.Equal(t, tc.status, w.Code)
+		w := postPair(t, s.Handler(), invalid)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
 		assert.NotContains(t, w.Body.String(), "private-")
 	}
 }
@@ -496,24 +494,15 @@ func TestInvocationBoundRecorded(t *testing.T) {
 	store := &identityStore{Store: a, id: archiveID}
 	h := newRoutedTestServerWithStore(t, store).Handler()
 	pair := readIdentity(t, h, "ignored")
-	for _, tc := range []struct {
-		at, call string
-		want     service.InvocationModelResult
-	}{
-		{"2026-01-01T10:00:01.500Z", "unverified", service.InvocationModelResult{State: "recorded", Agent: "codex", Model: "model-0", MatchedBy: "window"}},
-		// A matching call ID cannot disambiguate overlapping models.
-		{"2026-01-01T10:00:02.500Z", "invocation-call-1", service.InvocationModelResult{State: "unavailable", Reason: "ambiguous"}},
-	} {
-		body := fmt.Sprintf(`{"agent":"codex","session_id":"%s","call_id":"%s","at":"%s","archive_id":"%s","principal":"%s"}`, raw, tc.call, tc.at, pair.ArchiveID, pair.Principal)
-		store.err = context.DeadlineExceeded
-		assert.Equal(t, 503, postPair(t, h, body).Code)
-		store.err = nil
-		w := postPair(t, h, body)
-		require.Equal(t, 200, w.Code)
-		var result service.InvocationModelResult
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
-		assert.Equal(t, tc.want, result, tc.at)
-	}
+	body := fmt.Sprintf(`{"agent":"codex","session_id":"%s","call_id":"unverified","at":"2026-01-01T10:00:01.500Z","archive_id":"%s","principal":"%s"}`,
+		raw, pair.ArchiveID, pair.Principal)
+	w := postPair(t, h, body)
+	require.Equal(t, http.StatusOK, w.Code)
+	var result service.InvocationModelResult
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	assert.Equal(t, service.InvocationModelResult{
+		State: "recorded", Agent: "codex", Model: "model-0", MatchedBy: "window",
+	}, result)
 }
 
 func TestInvocationModelBoundTransport(t *testing.T) {

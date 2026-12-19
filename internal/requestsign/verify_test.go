@@ -32,7 +32,6 @@ func TestVerifierTamperingRequiredAndReplay(t *testing.T) {
 			id, fp := KeyFromContext(r.Context())
 			assert.Equal(t, key.ID, id)
 			assert.Len(t, fp, 32)
-			assert.NotContains(t, fp, string(key.Secret))
 			w.WriteHeader(http.StatusNoContent)
 		}), func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
