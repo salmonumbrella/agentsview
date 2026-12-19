@@ -57,6 +57,10 @@ func TestShellCallStates(t *testing.T) {
 	require.Equal(t, "2026-01-01T00:00:04.123Z", ShellCallStates([]ToolCall{ownEnd, earlierPoll})[0].End.Format(time.RFC3339Nano))
 	invalidPoll := ToolCall{ToolUseID: "poll", ToolName: "write_stdin", InputJSON: `{"session_id":7}`, StartedAt: "2026-01-01T00:00:03.123Z", ResultEvents: []ToolResultEvent{{Terminal: true, Timestamp: "2026-01-01T00:00:02.123Z"}}}
 	require.Equal(t, ShellOpen, ShellCallStates([]ToolCall{running, invalidPoll})[0].State)
+
+	states := ShellCallStates([]ToolCall{{ToolName: "Bash", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z"}})
+	require.Len(t, states, 1)
+	require.Equal(t, ShellUnusable, states[0].State)
 }
 
 func TestTerminalEvidencePersistence(t *testing.T) {
@@ -132,6 +136,10 @@ func TestExecutionEvidenceTrusted(t *testing.T) {
 	require.False(t, trustedEvidence("cursor", 237, ""))
 	require.False(t, trustedEvidence("codebuddy", 999, ""))
 	require.Equal(t, dataVersionScopes[236], dataVersionScopes[237])
+
+	require.False(t, trustedEvidence("codex", CurrentDataVersion()+1, ""))
+	require.False(t, trustedEvidence("codex", CurrentDataVersion(), "{bad"))
+	require.True(t, trustedEvidence("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
 }
 
 func TestExecutionEvidenceExportQueue(t *testing.T) {
@@ -152,18 +160,6 @@ func TestExecutionEvidenceExportQueue(t *testing.T) {
 	require.Greater(t, second, first)
 	require.NoError(t, d.UpsertSession(ctx, session))
 	require.Equal(t, second, generation())
-}
-
-func TestExecutionTrust(t *testing.T) {
-	require.False(t, trustedEvidence("codex", CurrentDataVersion()+1, ""))
-	require.False(t, trustedEvidence("codex", CurrentDataVersion(), "{bad"))
-	require.True(t, trustedEvidence("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
-}
-
-func TestEmptyCallID(t *testing.T) {
-	states := ShellCallStates([]ToolCall{{ToolName: "Bash", Category: "Bash", StartedAt: "2026-01-01T00:00:00.123Z"}})
-	require.Len(t, states, 1)
-	require.Equal(t, ShellUnusable, states[0].State)
 }
 
 func TestExecutionEvidenceIncrementalAppend(t *testing.T) {

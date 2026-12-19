@@ -43,28 +43,18 @@ func ExecutionMode(toolName, category, input string) string {
 	return ""
 }
 
-// ResultProcessID returns a single recorded running process, never a guess.
-func ResultProcessID(content, structuralID string) string {
-	_, ids := ShellOutputs(content)
-	if structuralID != "" {
-		ids = append(ids, structuralID)
+// A result can report running processes without identifying a unique one.
+func shellResultEvidence(content string) (processID string, terminal bool) {
+	outputs, ids := ShellOutputs(content)
+	if len(slices.Compact(ids)) == 1 {
+		processID = ids[0]
 	}
-	ids = slices.Compact(ids)
-	if len(ids) == 1 {
-		return ids[0]
-	}
-	return ""
-}
-
-// ResultTerminal treats a result as complete unless its protocol says it is running.
-func ResultTerminal(content string) bool {
-	outputs, _ := ShellOutputs(content)
 	for _, output := range outputs {
-		if !output.terminal && output.running {
-			return false
+		if output.running {
+			return processID, false
 		}
 	}
-	return true
+	return processID, true
 }
 
 // ShellOutput keeps an explicitly identified result separate from other results.
@@ -309,13 +299,6 @@ type ExecutionEvidence struct {
 	Mode   string    `json:"mode,omitempty"`
 	Model  string    `json:"model,omitempty"`
 	Reason string    `json:"reason,omitempty"`
-}
-
-func executionGap(count int, reason string) []ExecutionEvidence {
-	if count == 0 {
-		return nil
-	}
-	return []ExecutionEvidence{{Kind: "gap", Reason: reason}}
 }
 
 // executionGaps bounds lost records by their neighboring parsed timestamps.

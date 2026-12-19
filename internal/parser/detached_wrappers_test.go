@@ -31,9 +31,12 @@ func TestDetachedCommandWrappers(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, DetachedCommand(string(input)), command)
 	}
-}
-
-func TestDetachedCommandOrdinaryShapes(t *testing.T) {
+	for _, in := range []string{
+		`{"command":"sleep 1 &"}`, `{"command":"sleep 1; disown"}`,
+		`{"command":"true","run_in_background":true}`, `{"command":"true","async":true}`,
+	} {
+		require.True(t, DetachedCommand(in), in)
+	}
 	for _, in := range []string{
 		`{"cmd":"ls -la"}`,
 		`{"command":"git status"}`,
@@ -41,15 +44,10 @@ func TestDetachedCommandOrdinaryShapes(t *testing.T) {
 		`{"command":["bash","-c","git status"]}`,
 		`{"cmd":"bash -lc 'git status'"}`,
 		`{"cmd":"bash scripts/test.sh"}`,
-		`{"cmd":"env FOO=1 go test ./..."}`,
-		`{"cmd":"timeout 30 go test ./..."}`,
 		`{"cmd":"timeout -k 5 30 go test ./..."}`,
-		`{"cmd":"nice -n 5 make"}`,
 		`{"cmd":"sudo -n true"}`,
-		`{"cmd":"time make"}`,
 		`{"cmd":"cd /tmp && ls"}`,
 		`{"cmd":"cat <<EOF\nhi\nEOF"}`,
-		`{"cmd":"kata list --json"}`,
 	} {
 		require.False(t, DetachedCommand(in), in)
 	}

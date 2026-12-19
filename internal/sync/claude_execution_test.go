@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
@@ -91,17 +92,20 @@ func TestClaudeIncrementalGapClosedByLaterRecords(t *testing.T) {
 	open, err := inc.db.GetSessionFull(t.Context(), "gap")
 	require.NoError(t, err)
 	require.True(t, open.LastWriteIncremental)
-	require.Contains(t, open.ExecutionEvidenceJSON, `"kind":"gap"`)
+	gap, trusted := db.ExecutionEvidence(*open)
+	require.True(t, trusted)
+	require.Len(t, gap, 1)
+	require.Equal(t, "gap", gap[0].Kind)
+	require.True(t, gap[0].End.IsZero())
 	appendClaudeSplitLines(t, path, c)
 	inc.engine.SyncPaths([]string{path})
-	full := setupSingleAgentTestEnv(t, parser.AgentClaude)
-	full.writeClaudeSession(t, "proj", "gap.jsonl", a+"\n"+b+"\nnot json\n"+c+"\n")
-	require.Equal(t, 1, full.engine.SyncAll(t.Context(), nil).Synced)
-	si, err := inc.db.GetSessionFull(t.Context(), "gap")
+	closed, err := inc.db.GetSessionFull(t.Context(), "gap")
 	require.NoError(t, err)
-	sf, err := full.db.GetSessionFull(t.Context(), "gap")
-	require.NoError(t, err)
-	require.Equal(t, sf.ExecutionEvidenceJSON, si.ExecutionEvidenceJSON)
+	updated, trusted := db.ExecutionEvidence(*closed)
+	require.True(t, trusted)
+	require.Len(t, updated, 1)
+	require.Equal(t, "gap", updated[0].Kind)
+	require.Equal(t, "2024-01-01T00:00:09.3Z", updated[0].End.Format(time.RFC3339Nano))
 }
 
 func TestClaudeExecutionEverySplit(t *testing.T) {
