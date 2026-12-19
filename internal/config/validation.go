@@ -63,6 +63,7 @@ func (c *Config) validateSections() error {
 		{ScopeRecall, "[recall.extract]", func() error { return resolveRecallExtractSecrets(&c.Recall.Extract) }},
 		{ScopeInsights, "[insights]", func() error { return resolveInsightsSecrets(&c.Insights) }},
 		{ScopeServer, "[image_text]", c.ImageText.Validate},
+		{ScopeServer, "[dream]", c.Dream.Validate},
 		{ScopeServer, "[friction]", c.Friction.Validate},
 		{ScopeServer, "[kata]", func() error { return resolveKataSecrets(&c.Kata) }},
 		{ScopePG, "[pg]", func() error { return c.pgConfigErr }},

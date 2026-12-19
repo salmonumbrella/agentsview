@@ -1299,6 +1299,7 @@ type Config struct {
 	Integrations         IntegrationsConfig          `json:"integrations,omitempty" toml:"integrations"`
 	Insights             InsightsConfig              `json:"insights,omitempty" toml:"insights"`
 	Kata                 KataConfig                  `json:"-" toml:"kata"`
+	Dream                DreamConfig                 `json:"dream,omitzero" toml:"dream"`
 	Friction             FrictionConfig              `json:"friction,omitempty" toml:"friction"`
 	Automated            AutomatedConfig             `json:"automated,omitempty" toml:"automated"`
 	Agent                map[string]AgentConfig      `json:"agent,omitempty" toml:"agent"`
@@ -1772,6 +1773,7 @@ func Default() (Config, error) {
 				FailureBackoff:   "1h",
 			},
 		},
+		Dream:    defaultDreamConfig(),
 		Friction: FrictionConfig{BackfillDays: DefaultFrictionBackfillDays},
 		Kata:     defaultKataConfig(),
 	}, nil
@@ -2243,6 +2245,7 @@ func (c *Config) applyConfigTOML(data string) error {
 		Integrations                   IntegrationsConfig     `toml:"integrations"`
 		Insights                       InsightsConfig         `toml:"insights"`
 		Kata                           KataConfig             `toml:"kata"`
+		Dream                          DreamConfig            `toml:"dream"`
 		Friction                       FrictionConfig         `toml:"friction"`
 		Automated                      AutomatedConfig        `toml:"automated"`
 		Agent                          map[string]AgentConfig `toml:"agent"`
@@ -2257,6 +2260,7 @@ func (c *Config) applyConfigTOML(data string) error {
 		WorktreeMappings               []worktree.Rule        `toml:"worktree_mappings"`
 		ModelAliases                   map[string]string      `toml:"model_aliases"`
 	}
+	file.Dream = c.Dream
 	meta, err := toml.Decode(data, &file)
 	if err != nil {
 		return fmt.Errorf("parsing config: %w", err)
@@ -2612,6 +2616,15 @@ func (c *Config) applyConfigTOML(data string) error {
 	}
 	if meta.IsDefined("kata") {
 		mergeKataTOML(&c.Kata, file.Kata, meta)
+	}
+	if meta.IsDefined("dream") {
+		c.Dream = file.Dream
+		c.Dream.Machine = strings.TrimSpace(c.Dream.Machine)
+		c.Dream.Timezone = strings.TrimSpace(c.Dream.Timezone)
+		c.Dream.APIKeyEnv = strings.TrimSpace(c.Dream.APIKeyEnv)
+		for i, value := range c.Dream.Types {
+			c.Dream.Types[i] = strings.TrimSpace(value)
+		}
 	}
 	if meta.IsDefined("friction", "enabled") {
 		c.Friction.Enabled = file.Friction.Enabled
