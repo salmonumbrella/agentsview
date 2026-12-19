@@ -1954,7 +1954,7 @@ author time. This time rule adapts
 
 ## Invocation model lookup
 
-`POST /api/v1/invocations/model` accepts `agent`, the native `session_id`,
+`POST /api/v1/invocations/model` accepts `agent`, a native or canonical `session_id`,
 RFC 3339 `at`, and optional `call_id`. It returns model metadata only:
 `{"state":"recorded","agent":"codex","model":"model-name","matched_by":"window"}`
 or `{"state":"unavailable","reason":"not_ingested"}`. The body limit is
@@ -1969,9 +1969,10 @@ window on either side of `at`; times over five seconds in the future return
 
 A recorded answer requires a bounded direct foreground `kata` command. Calls
 left running in the background on another model make window matches ambiguous
-until terminal evidence arrives. Call IDs disambiguate only when all overlapping
-calls use proven top-level Codex `exec_command`/`shell` or OMP `bash` modes.
-Code-mode and nested execution fall back to the window comparison. An orphaned
+until terminal evidence arrives. The lookup accepts `call_id` for compatibility
+and always uses `matched_by: "window"`. No supported harness has verified
+that the ID in the shell environment matches the stored call ID.
+An orphaned
 call without a result, or a launch without its ingested child, keeps the lookup
 `not_ingested`. Mirrors cannot inspect local child-repair queues and rely on
 verified links, child end evidence and transcript progress.

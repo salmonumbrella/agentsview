@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -55,25 +56,21 @@ type InvocationModelResult struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
-// Only top-level shell modes represented by testdata/invocation are accepted.
-var provenCallIDModes = map[string]map[string]bool{
-	"codex": {"exec_command": true, "shell": true},
-	"omp":   {"bash": true},
-}
-
 type invocationCall struct {
-	ID, Agent, Tool, Mode, State, Model, Source string
-	Start, End, MessageTime                     time.Time
-	Direct, Empty, HasResults                   bool
-	Ordinal, Index                              int
+	State, Model, Source      string
+	Start, End, MessageTime   time.Time
+	Direct, Empty, HasResults bool
+}
+type invocationTranscript struct {
+	High     time.Time
+	Calls    []invocationCall
+	Launches []string
 }
 type invocationMember struct {
-	ID, Agent, Revision, End, Termination, Evidence string
-	Version                                         int
-	High                                            time.Time
-	Calls                                           []invocationCall
-	Launches                                        []string
-	Children                                        []string
+	ID, Agent, Revision, Binding, End, Termination, Evidence string
+	Version                                                  int
+	invocationTranscript
+	Children []string
 }
 type invocationFamily struct {
 	Candidates []string
@@ -105,15 +102,23 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 	if archive, ok := b.db.(interface{ ArchiveContent() config.ArchiveContent }); ok && archive.ArchiveContent().OmitsToolContent() {
 		return invocationUnavailable(invocationReasonRedacted), nil
 	}
+	def, ok := parser.AgentByType(parser.AgentType(req.Agent))
+	if !ok {
+		return invocationUnavailable(invocationReasonSessionNotFound), nil
+	}
+	raw := parser.ProviderNormalizeRawSessionID(def, req.SessionID)
+	if raw == "" {
+		return invocationUnavailable(invocationReasonSessionNotFound), nil
+	}
 	for range 2 {
-		a, reason, err := b.invocationFamily(ctx, req, at)
+		a, reason, err := b.invocationFamily(ctx, def, raw, at, nil)
 		if err != nil {
 			return nil, err
 		}
 		if reason != "" {
 			return invocationUnavailable(reason), nil
 		}
-		z, reason, err := b.invocationFamily(ctx, req, at)
+		z, reason, err := b.invocationFamily(ctx, def, raw, at, a.Members)
 		if err != nil {
 			return nil, err
 		}
@@ -127,9 +132,9 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 	return invocationUnavailable(invocationReasonNotIngested), nil
 }
 
-func (b *directBackend) invocationFamily(ctx context.Context, req InvocationModelRequest, at time.Time) (invocationFamily, string, error) {
+func (b *directBackend) invocationFamily(ctx context.Context, def parser.AgentDef, raw string, at time.Time, prior []invocationMember) (invocationFamily, string, error) {
 	view := invocationFamily{}
-	ids, err := b.rawSuffixIDs(ctx, req.SessionID, 8)
+	ids, err := b.rawSuffixIDs(ctx, raw, 8)
 	if errors.Is(err, db.ErrSessionTrashed) {
 		return view, invocationReasonSessionNotFound, nil
 	}
@@ -142,10 +147,6 @@ func (b *directBackend) invocationFamily(ctx context.Context, req InvocationMode
 	if len(ids) >= 8 {
 		return view, invocationReasonSessionAmbiguous, nil
 	}
-	def, ok := parser.AgentByType(parser.AgentType(req.Agent))
-	if !ok {
-		return view, invocationReasonSessionNotFound, nil
-	}
 	for _, id := range ids {
 		s, err := b.db.GetSession(ctx, id)
 		if err != nil {
@@ -154,11 +155,11 @@ func (b *directBackend) invocationFamily(ctx context.Context, req InvocationMode
 			}
 			return view, "", err
 		}
-		if s == nil || s.Agent != req.Agent {
+		if s == nil || s.Agent != string(def.Type) {
 			continue
 		}
 		base, _, _ := strings.Cut(id, "~")
-		if parser.ProviderRawSessionIDFromFull(def, id) == req.SessionID || parser.ProviderRawSessionIDFromFull(def, base) == req.SessionID {
+		if parser.ProviderRawSessionIDFromFull(def, id) == raw || parser.ProviderRawSessionIDFromFull(def, base) == raw {
 			view.Candidates = append(view.Candidates, id)
 		}
 	}
@@ -168,14 +169,6 @@ func (b *directBackend) invocationFamily(ctx context.Context, req InvocationMode
 	}
 	if len(view.Candidates) > 1 {
 		return view, invocationReasonSessionAmbiguous, nil
-	}
-	if repair, ok := b.db.(interface {
-		SubagentRepairPending(context.Context) (bool, error)
-	}); ok {
-		view.Repair, err = repair.SubagentRepairPending(ctx)
-		if err != nil {
-			return view, "", err
-		}
 	}
 	queue := append([]string(nil), view.Candidates...)
 	seen := map[string]bool{}
@@ -187,60 +180,41 @@ func (b *directBackend) invocationFamily(ctx context.Context, req InvocationMode
 		}
 		seen[id] = true
 		var member invocationMember
-		var children []db.Session
-		s, err := db.ReadSessionChecked(ctx, b.db, id, func(s *db.Session) error {
-			member = invocationMember{ID: id, Agent: s.Agent, Version: s.DataVersion, Evidence: s.ExecutionEvidenceJSON, End: invocationString(s.EndedAt), Termination: invocationString(s.TerminationStatus), Revision: invocationString(s.TranscriptRevision)}
-			msgs, err := b.db.GetAllMessages(ctx, id)
-			if err != nil {
-				return err
+
+		s, err := db.ReadInvocationChecked(ctx, b.db, id, func(s *db.Session, binding string) error {
+			member = invocationMember{
+				ID: id, Binding: binding, Agent: s.Agent, Version: s.DataVersion,
+				Evidence: s.ExecutionEvidenceJSON, End: invocationString(s.EndedAt),
+				Termination: invocationString(s.TerminationStatus),
+				Revision:    invocationString(s.TranscriptRevision),
 			}
-			children = nil
-			if s.Agent == string(parser.AgentClaude) {
-				children, err = b.db.GetChildSessions(ctx, id)
+			// Traverse in the same order on both passes. Only transcript-derived
+			// values are reusable. The source, session metadata and edges are live.
+			pos := len(view.Members)
+			if pos < len(prior) && prior[pos].ID == id && prior[pos].Agent == member.Agent &&
+				prior[pos].Revision == member.Revision && prior[pos].Binding == binding {
+				member.invocationTranscript = prior[pos].invocationTranscript
+			} else {
+				msgs, err := b.db.GetAllMessages(ctx, id)
 				if err != nil {
 					return err
 				}
+				member.invocationTranscript = invocationCalls(msgs, s.Agent, at)
 			}
-			var calls []db.ToolCall
-			owners := map[int64]db.Message{}
-			for mi, m := range msgs {
-				m.ID = int64(mi + 1)
-				mt := invocationTime(m.Timestamp)
-				if mt.After(member.High) {
-					member.High = mt
-				}
-				owners[m.ID] = m
-				for _, c := range m.ToolCalls {
-					c.MessageID = m.ID
-					calls = append(calls, c)
-					for _, e := range c.ResultEvents {
-						if t := invocationTime(e.Timestamp); t.After(member.High) {
-							member.High = t
-						}
-					}
-					start := invocationTime(c.StartedAt)
-					if start.IsZero() {
-						start = mt
-					}
-					if s.Agent == string(parser.AgentClaude) && c.Category == "Task" && !start.After(at.Add(invocationWindow)) {
-						member.Launches = append(member.Launches, c.SubagentSessionID)
-					}
-				}
+			if len(member.Launches) == 0 {
+				return nil
 			}
-			for _, state := range db.ShellCallStates(calls) {
-				c := state.Call
-				m := owners[c.MessageID]
-				member.Calls = append(member.Calls, invocationCall{ID: c.ToolUseID, Agent: s.Agent, Tool: c.ToolName, Mode: state.Mode, State: state.State, Start: state.Start, End: state.End, MessageTime: invocationTime(m.Timestamp), Model: m.Model, Source: m.ModelSource, Direct: state.Mode == parser.ExecutionShell && parser.DirectInvocation(c.InputJSON, "kata"), Empty: c.InputJSON == "", HasResults: len(c.ResultEvents) > 0, Ordinal: m.Ordinal, Index: c.CallIndex})
+			children, err := b.db.GetChildSessions(ctx, id)
+			if err != nil {
+				return err
+			}
+			launches := make(map[string]bool, len(member.Launches))
+			for _, target := range member.Launches {
+				launches[target] = true
 			}
 			for _, child := range children {
-				if child.Agent == s.Agent && child.RelationshipType == string(parser.RelSubagent) {
-					for _, m := range msgs {
-						for _, c := range m.ToolCalls {
-							if c.Category == "Task" && c.SubagentSessionID == child.ID {
-								member.Children = append(member.Children, child.ID)
-							}
-						}
-					}
+				if launches[child.ID] && child.Agent == s.Agent && child.RelationshipType == string(parser.RelSubagent) {
+					member.Children = append(member.Children, child.ID)
 				}
 			}
 			sort.Strings(member.Children)
@@ -258,7 +232,58 @@ func (b *directBackend) invocationFamily(ctx context.Context, req InvocationMode
 		view.Members = append(view.Members, member)
 		queue = append(queue, member.Children...)
 	}
-	return view, "", nil
+	if repair, ok := b.db.(interface {
+		SubagentRepairPendingFor(context.Context, []string) (bool, error)
+	}); ok && def.Type == parser.AgentClaude {
+		var targets []string
+		for _, m := range view.Members {
+			targets = append(targets, m.ID)
+			targets = append(targets, m.Launches...)
+		}
+		view.Repair, err = repair.SubagentRepairPendingFor(ctx, targets)
+	}
+	return view, "", err
+}
+
+func invocationCalls(msgs []db.Message, agent string, at time.Time) invocationTranscript {
+	var member invocationTranscript
+	var calls []db.ToolCall
+
+	for mi, m := range msgs {
+		mt := invocationTime(m.Timestamp)
+		if mt.After(member.High) {
+			member.High = mt
+		}
+
+		for _, c := range m.ToolCalls {
+			c.MessageID = int64(mi)
+			calls = append(calls, c)
+			for _, e := range c.ResultEvents {
+				if t := invocationTime(e.Timestamp); t.After(member.High) {
+					member.High = t
+				}
+			}
+			start := invocationTime(c.StartedAt)
+			if start.IsZero() {
+				start = mt
+			}
+			if agent == string(parser.AgentClaude) && c.Category == "Task" && !start.After(at.Add(invocationWindow)) {
+				member.Launches = append(member.Launches, c.SubagentSessionID)
+			}
+		}
+	}
+	for _, state := range db.ShellCallStates(calls) {
+		c := state.Call
+		m := msgs[c.MessageID]
+		member.Calls = append(member.Calls, invocationCall{
+			State: state.State, Start: state.Start, End: state.End,
+			MessageTime: invocationTime(m.Timestamp), Model: m.Model, Source: m.ModelSource,
+			Direct: state.Mode == parser.ExecutionShell && parser.DirectInvocation(c.InputJSON, "kata"),
+			Empty:  c.InputJSON == "", HasResults: len(c.ResultEvents) > 0,
+		})
+	}
+
+	return member
 }
 
 func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invocationFamily) *InvocationModelResult {
@@ -274,15 +299,16 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 	waiting := view.Repair
 	unusable := false
 	for i, m := range view.Members {
-		if !db.ExecutionEvidenceTrusted(m.Agent, m.Version, m.Evidence) {
+		evidence, trusted := db.ExecutionEvidenceTrusted(m.Agent, m.Version, m.Evidence)
+		if !trusted {
 			return unavailable(invocationReasonIncomplete)
 		}
-		for _, e := range db.ExecutionEvidence(db.Session{ExecutionEvidenceJSON: m.Evidence}) {
+		for _, e := range evidence {
 			if e.Kind == "gap" && (e.Start.IsZero() || e.End.IsZero() || overlap(e.Start, e.End)) {
 				return unavailable(invocationReasonIncomplete)
 			}
 			if e.Kind == "call" && overlap(e.Start, e.End) {
-				set = append(set, invocationCall{Mode: e.Mode, Model: e.Model, Start: e.Start, End: e.End})
+				set = append(set, invocationCall{Model: e.Model, Start: e.Start, End: e.End})
 			}
 		}
 		ended := m.Termination == string(parser.TerminationAwaitingUser) && !invocationTime(m.End).IsZero() && !invocationTime(m.End).After(high)
@@ -290,13 +316,7 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 			waiting = true
 		}
 		for _, launch := range m.Launches {
-			found := false
-			for _, child := range m.Children {
-				if child == launch {
-					found = true
-				}
-			}
-			if !found {
+			if _, found := slices.BinarySearch(m.Children, launch); !found {
 				waiting = true
 			}
 		}
@@ -329,31 +349,14 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 		return unavailable(invocationReasonAmbiguous)
 	}
 	direct := false
-	proven := req.CallID != ""
 	for _, c := range set {
 		direct = direct || c.Direct && c.State == db.ShellBounded
-		proven = proven && provenCallIDModes[c.Agent][c.Tool] && c.Mode == parser.ExecutionShell
 	}
-	if len(set) == 0 || !direct {
+	if !direct {
 		return unavailable(invocationReasonNotFound)
 	}
-	matched := "window"
-	if proven {
-		var matches []invocationCall
-		for _, c := range set {
-			if c.ID == req.CallID {
-				matches = append(matches, c)
-			}
-		}
-		if len(matches) == 0 {
-			return unavailable(invocationReasonNotFound)
-		}
-		if len(matches) != 1 || !matches[0].Direct || matches[0].State != db.ShellBounded {
-			return unavailable(invocationReasonAmbiguous)
-		}
-		set = matches
-		matched = "call_id"
-	}
+	// No producer fixture establishes that the shell environment carries
+	// the stored call ID. Every overlapping call must agree.
 	model := set[0].Model
 	for _, c := range set {
 		if c.Model != model {
@@ -371,5 +374,5 @@ func resolveInvocationModel(req InvocationModelRequest, at time.Time, view invoc
 			return unavailable(invocationReasonInherited)
 		}
 	}
-	return &InvocationModelResult{State: "recorded", Agent: req.Agent, Model: model, MatchedBy: matched}
+	return &InvocationModelResult{State: "recorded", Agent: req.Agent, Model: model, MatchedBy: "window"}
 }

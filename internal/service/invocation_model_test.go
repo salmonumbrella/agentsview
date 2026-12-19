@@ -28,9 +28,9 @@ func TestInvocationRequestValidation(t *testing.T) {
 
 func TestInvocationResolution(t *testing.T) {
 	at := time.Date(2026, 1, 1, 10, 0, 1, 500000000, time.UTC)
-	call := invocationCall{ID: "call", Agent: "codex", Tool: "exec_command", Mode: "shell", State: "bounded", Start: at.Add(-time.Second), End: at.Add(time.Second), Model: "model-a", Source: "turn", Direct: true, HasResults: true}
+	call := invocationCall{State: "bounded", Start: at.Add(-time.Second), End: at.Add(time.Second), Model: "model-a", Source: "turn", Direct: true, HasResults: true}
 	base := func() invocationFamily {
-		return invocationFamily{Members: []invocationMember{{ID: "codex:example", Agent: "codex", Version: 237, High: at.Add(time.Hour), Calls: []invocationCall{call}}}}
+		return invocationFamily{Members: []invocationMember{{ID: "codex:example", Agent: "codex", Version: 237, invocationTranscript: invocationTranscript{High: at.Add(time.Hour), Calls: []invocationCall{call}}}}}
 	}
 	for _, tt := range []struct {
 		name, reason string
@@ -57,49 +57,44 @@ func TestInvocationResolution(t *testing.T) {
 		{"parallel same model", "", func(v *invocationFamily, _ *InvocationModelRequest) {
 			v.Members[0].Calls = append(v.Members[0].Calls, call)
 		}},
-		{"ID excludes other model", "", func(v *invocationFamily, r *InvocationModelRequest) {
+		{"ID cannot exclude other model", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "call"
 			c := call
-			c.ID = "other"
 			c.Model = "model-b"
 			v.Members[0].Calls = append(v.Members[0].Calls, c)
 		}},
-		{"ID absent", "not_found", func(_ *invocationFamily, r *InvocationModelRequest) { r.CallID = "absent" }},
-		{"ID duplicate", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
+		{"ID absent", "", func(_ *invocationFamily, r *InvocationModelRequest) { r.CallID = "absent" }},
+		{"parallel calls with ID", "", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "call"
 			v.Members[0].Calls = append(v.Members[0].Calls, call)
 		}},
 		{"unproven mode", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "call"
 			c := call
-			c.Tool = "exec"
-			c.Mode = "code"
+			c.Direct = false
 			c.Model = "model-b"
 			v.Members[0].Calls = append(v.Members[0].Calls, c)
 		}},
-		{"open other model by ID", "", func(v *invocationFamily, r *InvocationModelRequest) {
+		{"open other model by ID", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "call"
 			c := call
-			c.ID = "other"
 			c.Model = "model-b"
 			c.State = "open"
 			c.End = time.Time{}
 			c.Direct = false
 			v.Members[0].Calls = append(v.Members[0].Calls, c)
 		}},
-		{"ID names open call", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
+		{"same model open call with ID", "", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "other"
 			c := call
-			c.ID = "other"
 			c.State = "open"
 			c.End = time.Time{}
 			c.Direct = false
 			v.Members[0].Calls = append(v.Members[0].Calls, c)
 		}},
-		{"ID names non-kata call", "ambiguous", func(v *invocationFamily, r *InvocationModelRequest) {
+		{"same model script with ID", "", func(v *invocationFamily, r *InvocationModelRequest) {
 			r.CallID = "other"
 			c := call
-			c.ID = "other"
 			c.Direct = false
 			v.Members[0].Calls = append(v.Members[0].Calls, c)
 		}},
@@ -133,6 +128,7 @@ func TestInvocationResolution(t *testing.T) {
 			assert.Equal(t, tt.reason, got.Reason)
 			if tt.reason == "" {
 				assert.Equal(t, "recorded", got.State)
+				assert.Equal(t, "window", got.MatchedBy)
 			}
 		})
 	}
@@ -145,12 +141,14 @@ type invocationTestStore struct {
 	children     map[string][]db.Session
 	sessions     map[string]db.Session
 	transcripts  map[string][]db.Message
+	loads        int
 	reads        int
 	mutate       bool
 	ids          []string
 	lookupError  error
 	copiesArrive bool
 	lookups      int
+	raw          string
 }
 
 func (s *invocationTestStore) GetSession(_ context.Context, id string) (*db.Session, error) {
@@ -171,11 +169,12 @@ func (s *invocationTestStore) GetSessionFull(context.Context, string) (*db.Sessi
 	return &v, nil
 }
 
-func (s *invocationTestStore) FindSessionIDsByRawSuffix(context.Context, string, int) ([]string, error) {
+func (s *invocationTestStore) FindSessionIDsByRawSuffix(_ context.Context, raw string, _ int) ([]string, error) {
 	if s.lookupError != nil {
 		return nil, s.lookupError
 	}
 	s.lookups++
+	s.raw = raw
 	if s.copiesArrive && s.lookups > 1 {
 		return []string{s.session.ID, s.session.ID}, nil
 	}
@@ -186,6 +185,7 @@ func (s *invocationTestStore) FindSessionIDsByRawSuffix(context.Context, string,
 }
 
 func (s *invocationTestStore) GetAllMessages(_ context.Context, id string) ([]db.Message, error) {
+	s.loads++
 	if s.transcripts != nil {
 		return s.transcripts[id], nil
 	}
@@ -225,13 +225,15 @@ func TestInvocationModelProviderFixtures(t *testing.T) {
 			result, err := b.InvocationModel(t.Context(), InvocationModelRequest{Agent: string(agent), SessionID: raw, At: "2026-01-01T10:00:01.500Z"})
 			require.NoError(t, err)
 			assert.Equal(t, "recorded", result.State, "%+v", result)
+			canonical, err := b.InvocationModel(t.Context(), InvocationModelRequest{Agent: string(agent), SessionID: store.session.ID, At: "2026-01-01T10:00:01.500Z", CallID: "unverified"})
+			require.NoError(t, err)
+			assert.Equal(t, result, canonical)
+			assert.Equal(t, raw, store.raw)
 			if agent == parser.AgentCodex {
 				assert.Equal(t, "model-0", result.Model)
 				second, err := b.InvocationModel(t.Context(), InvocationModelRequest{Agent: string(agent), SessionID: raw, At: "2026-01-01T10:00:02.500Z", CallID: "invocation-call-1"})
 				require.NoError(t, err)
-				assert.Equal(t, "model-1", second.Model)
-				assert.Equal(t, "call_id", second.MatchedBy)
-
+				assert.Equal(t, "ambiguous", second.Reason)
 			} else {
 				assert.Equal(t, "model-omp", result.Model)
 			}
@@ -241,7 +243,7 @@ func TestInvocationModelProviderFixtures(t *testing.T) {
 
 func TestInvocationEvidenceAndChildCompletion(t *testing.T) {
 	at := time.Date(2026, 1, 1, 10, 0, 1, 500000000, time.UTC)
-	call := invocationCall{ID: "call", Agent: "codex", Tool: "exec_command", Mode: "shell", State: "bounded", Start: at.Add(-time.Second), End: at.Add(time.Second), Model: "model-a", Source: "turn", Direct: true, HasResults: true}
+	call := invocationCall{State: "bounded", Start: at.Add(-time.Second), End: at.Add(time.Second), Model: "model-a", Source: "turn", Direct: true, HasResults: true}
 	for _, tt := range []struct {
 		name, reason string
 		evidence     []parser.ExecutionEvidence
@@ -257,7 +259,7 @@ func TestInvocationEvidenceAndChildCompletion(t *testing.T) {
 		{name: "unfinished child", child: true, reason: "not_ingested"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			root := invocationMember{ID: "root", Agent: "codex", Version: 237, High: at.Add(time.Hour), Calls: []invocationCall{call}, Evidence: db.EncodeExecutionEvidence(tt.evidence)}
+			root := invocationMember{ID: "root", Agent: "codex", Version: 237, invocationTranscript: invocationTranscript{High: at.Add(time.Hour), Calls: []invocationCall{call}}, Evidence: db.EncodeExecutionEvidence(tt.evidence)}
 			view := invocationFamily{Members: []invocationMember{root}}
 			if tt.child {
 				view.Members = append(view.Members, invocationMember{ID: "child", Agent: "claude", Version: 237, End: tt.end, Termination: string(parser.TerminationAwaitingUser)})
@@ -291,6 +293,22 @@ func TestInvocationVerifiedGrandchild(t *testing.T) {
 	store := &invocationTestStore{session: root, sessions: map[string]db.Session{"root": root, "child": child, "grandchild": grandchild}, children: map[string][]db.Session{"root": {child}, "child": {grandchild}}, transcripts: map[string][]db.Message{"root": {launch("child"), high}, "child": {launch("grandchild"), high}, "grandchild": {shell, high}}}
 	req := InvocationModelRequest{Agent: "claude", SessionID: "root", At: "2026-01-01T10:00:01.500Z"}
 	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "child-model", got.Model)
+	assert.Equal(t, 3, store.loads)
+	later := launch("grandchild")
+	later.ToolCalls[0].StartedAt = "2026-01-01T10:00:01.600000001Z"
+	store.transcripts["child"] = []db.Message{later, high}
+	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "not_found", got.Reason)
+	later.ToolCalls[0].StartedAt = "2026-01-01T10:00:01.600Z"
+	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "child-model", got.Model)
+	store.transcripts["child"][0].Timestamp = ""
+	later.ToolCalls[0].StartedAt = ""
+	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, "child-model", got.Model)
 	store.transcripts["child"] = []db.Message{launch("grandchild"), high}
@@ -358,12 +376,19 @@ func TestInvocationComparesInstants(t *testing.T) {
 
 type invocationRepairStore struct{ *invocationTestStore }
 
-func (invocationRepairStore) SubagentRepairPending(context.Context) (bool, error) { return true, nil }
+func (invocationRepairStore) SubagentRepairPendingFor(_ context.Context, ids []string) (bool, error) {
+	return len(ids) == 1 && (ids[0] == "root" || ids[0] == "codex:example"), nil
+}
 
 func TestInvocationReadOnlyWrapperChecksRepair(t *testing.T) {
 	revision := "1"
 	store := invocationRepairStore{&invocationTestStore{session: db.Session{ID: "codex:example", Agent: "codex", DataVersion: 237, TranscriptRevision: &revision}, messages: []db.Message{{Timestamp: "2026-01-01T10:00:09.100Z"}}}}
 	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), InvocationModelRequest{Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z"})
+	require.NoError(t, err)
+	assert.Equal(t, "not_found", got.Reason)
+	store.session.ID = "root"
+	store.session.Agent = "claude"
+	got, err = NewReadOnlyBackend(store).InvocationModel(t.Context(), InvocationModelRequest{Agent: "claude", SessionID: "root", At: "2026-01-01T10:00:01.500Z"})
 	require.NoError(t, err)
 	assert.Equal(t, "not_ingested", got.Reason)
 }
@@ -381,4 +406,28 @@ func TestInvocationFamilyIsClaudeSpecific(t *testing.T) {
 	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), InvocationModelRequest{Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z"})
 	require.NoError(t, err)
 	assert.Equal(t, "not_found", got.Reason)
+}
+
+type invocationMovingStore struct{ *invocationTestStore }
+
+func (s invocationMovingStore) SessionSourceBinding(context.Context, string) (string, error) {
+	// Each individual checked read is stable, but each family pass resolves
+	// the same public ID and transcript revision to a different source.
+	if s.lookups%2 == 0 {
+		return "second", nil
+	}
+	return "first", nil
+}
+
+func (invocationMovingStore) SessionSourceChanged(error) bool { return false }
+
+func TestInvocationChangingSourceFailsClosed(t *testing.T) {
+	revision := "1"
+	store := invocationMovingStore{&invocationTestStore{
+		session:  db.Session{ID: "codex:example", Agent: "codex", DataVersion: 237, TranscriptRevision: &revision},
+		messages: []db.Message{{Timestamp: "2026-01-01T10:00:09.100Z"}},
+	}}
+	got, err := NewReadOnlyBackend(store).InvocationModel(t.Context(), InvocationModelRequest{Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01.500Z"})
+	require.NoError(t, err)
+	assert.Equal(t, "not_ingested", got.Reason)
 }

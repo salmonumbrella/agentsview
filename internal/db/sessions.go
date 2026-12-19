@@ -8107,3 +8107,22 @@ func (db *DB) SubagentRepairPending(ctx context.Context) (bool, error) {
 	}
 	return pending != 0, nil
 }
+
+// SubagentRepairPendingFor checks only the requested Claude family and its
+// launch targets, including children still waiting for their parent link.
+func (db *DB) SubagentRepairPendingFor(ctx context.Context, ids []string) (bool, error) {
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return false, err
+	}
+	var pending bool
+	err = db.getReader().QueryRowContext(ctx, `
+ WITH family AS (SELECT value AS id FROM json_each(?))
+ SELECT EXISTS (
+ SELECT 1 FROM family
+ WHERE id IN (SELECT session_id FROM subagent_parent_repair_queue)
+ OR id IN (SELECT session_id FROM subagent_parent_cleanup_queue)
+ OR id IN (SELECT value FROM json_each((SELECT value FROM pg_sync_state WHERE key = ?)))
+ )`, string(encoded), subagentParentRepairQueueStateKey).Scan(&pending)
+	return pending, err
+}

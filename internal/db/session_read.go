@@ -22,14 +22,24 @@ type SessionSourceBinder interface {
 // revision, end state and source binding, and retries once when a sync lands
 // in between. It returns (nil, nil) when the session doesn't exist.
 func ReadSessionChecked(ctx context.Context, store Store, id string, read func(*Session) error) (*Session, error) {
-	sess, err := readSessionOnce(ctx, store, id, read)
+	return readSessionChecked(ctx, store, id, false, func(s *Session, _ string) error { return read(s) })
+}
+
+// ReadInvocationChecked exposes the validated source binding for reuse of
+// transcript evidence and requires complete tool publication on mirrors.
+func ReadInvocationChecked(ctx context.Context, store Store, id string, read func(*Session, string) error) (*Session, error) {
+	return readSessionChecked(ctx, store, id, true, read)
+}
+
+func readSessionChecked(ctx context.Context, store Store, id string, invocation bool, read func(*Session, string) error) (*Session, error) {
+	sess, err := readSessionOnce(ctx, store, id, invocation, read)
 	if errors.Is(err, ErrSessionChanged) {
-		sess, err = readSessionOnce(ctx, store, id, read)
+		sess, err = readSessionOnce(ctx, store, id, invocation, read)
 	}
 	return sess, err
 }
 
-func readSessionOnce(ctx context.Context, store Store, id string, read func(*Session) error) (*Session, error) {
+func readSessionOnce(ctx context.Context, store Store, id string, invocation bool, read func(*Session, string) error) (*Session, error) {
 	binder, _ := store.(SessionSourceBinder)
 	classify := func(err error) error {
 		if binder != nil && binder.SessionSourceChanged(err) {
@@ -38,6 +48,13 @@ func readSessionOnce(ctx context.Context, store Store, id string, read func(*Ses
 		return err
 	}
 	binding := func() (string, error) {
+		if invocation {
+			if source, ok := store.(interface {
+				InvocationSourceBinding(context.Context, string) (string, error)
+			}); ok {
+				return source.InvocationSourceBinding(ctx, id)
+			}
+		}
 		if binder == nil {
 			return "", nil
 		}
@@ -54,7 +71,7 @@ func readSessionOnce(ctx context.Context, store Store, id string, read func(*Ses
 	if sessionRevision(sess) == "" {
 		return nil, ErrSessionRevisionUnavailable
 	}
-	if err := read(sess); err != nil {
+	if err := read(sess, before); err != nil {
 		return nil, classify(err)
 	}
 	after, err := store.GetSession(ctx, id)
