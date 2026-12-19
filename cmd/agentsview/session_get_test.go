@@ -974,3 +974,7 @@ func (s *stubGetService) SessionCommits(context.Context, string) (*db.SessionCom
 func (s *stubGetService) CommitSessions(context.Context, []string, string) (*db.CommitSessionList, error) {
 	panic("CommitSessions not expected")
 }
+
+func (*stubGetService) InvocationModel(context.Context, service.InvocationModelRequest) (*service.InvocationModelResult, error) {
+	panic("unexpected InvocationModel call")
+}

@@ -165,14 +165,11 @@ func ShellPollIDs(tool, input string) []string {
 
 // DetachedCommand reports detached execution or shell syntax whose completion is unknown.
 func DetachedCommand(input string) bool {
-	var args struct {
-		RunInBackground bool `json:"run_in_background"`
-		Async           bool `json:"async"`
-	}
-	if json.Unmarshal([]byte(input), &args) == nil && (args.RunInBackground || args.Async) {
+	var args shellInput
+	commands, ok := args.commands(input)
+	if !ok || args.RunInBackground || args.Async {
 		return true
 	}
-	commands, _ := ShellInputCommands(input)
 	for _, command := range commands {
 		if detachedShell(command, 0) {
 			return true

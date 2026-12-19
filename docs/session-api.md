@@ -1951,3 +1951,31 @@ eligible prompt means no turn. A squash commit made hours after the session
 went quiet therefore has no suggested turn. Rebased commits use their preserved
 author time. This time rule adapts
 [Pando's fallback](https://github.com/backnotprop/pando/blob/80c8f91f3c445b080d49a95d7600ca6a348e9828/worker/src/understand/lookups.ts).
+
+## Invocation model lookup
+
+`POST /api/v1/invocations/model` accepts `agent`, a native or canonical `session_id`,
+RFC 3339 `at`, and optional `call_id`. It returns model metadata only:
+`{"state":"recorded","agent":"codex","model":"model-name","matched_by":"window"}`
+or `{"state":"unavailable","reason":"not_ingested"}`. The body limit is
+4 KiB. The response is never cacheable. Existing bearer authentication applies;
+a restricted listener also requires the signed reader grant.
+
+Retry only `not_ingested` and `session_not_found`. Other reasons are `redacted`,
+`session_ambiguous`, `incomplete`, `ambiguous`, `not_found`, `no_model`,
+`synthetic`, `inherited`, and `clock`. The lookup uses an inclusive 100 ms
+window on either side of `at`; times over five seconds in the future return
+`clock`. These bounds assume processes share the machine's clock.
+
+A recorded answer requires a bounded direct foreground `kata` command. Calls
+left running in the background on another model make window matches ambiguous
+until terminal evidence arrives. The lookup accepts `call_id` for compatibility
+and always uses `matched_by: "window"`. No supported harness has verified
+that the ID in the shell environment matches the stored call ID.
+A wrapper or shell script cannot establish a direct invocation. A missing
+result or an unlinked Claude launch returns `not_ingested`. Each child must
+have ended before the window or show transcript progress past it. Claude
+joins continuation files before publishing the transcript. A known failure
+to parse a contributing file or a pending link repair blocks attribution.
+Mirrors that cannot check these conditions return `not_ingested` for Claude
+launches through the end of the window.

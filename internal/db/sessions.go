@@ -8099,3 +8099,28 @@ func (db *DB) GetSessionTreeMarker(ctx context.Context, id string) (SessionTreeS
 	}
 	return NewSessionTreeSnapshot(entries)
 }
+
+// SubagentRepairPendingFor checks only the requested Claude family and its
+// launch targets. A failed continuation parse leaves the prior joined
+// transcript in place, so its revision alone cannot prove freshness.
+func (db *DB) SubagentRepairPendingFor(ctx context.Context, ids []string) (bool, error) {
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return false, err
+	}
+	var pending bool
+	err = db.getReader().QueryRowContext(ctx, `
+ WITH family AS (SELECT value AS id FROM json_each(?))
+ SELECT EXISTS (
+ SELECT 1 FROM family
+ WHERE id IN (SELECT session_id FROM subagent_parent_repair_queue)
+ OR id IN (SELECT session_id FROM subagent_parent_cleanup_queue)
+ OR id IN (SELECT value FROM json_each((SELECT value FROM pg_sync_state WHERE key = ?)))
+ OR EXISTS (
+ SELECT 1 FROM claude_subagent_sources AS source
+ JOIN source_failures AS failure ON failure.cache_key = source.file_path || ?
+ WHERE source.session_id = family.id
+ )
+ )`, string(encoded), subagentParentRepairQueueStateKey, ProviderAgentSkipMarker+string(parser.AgentClaude)).Scan(&pending)
+	return pending, err
+}

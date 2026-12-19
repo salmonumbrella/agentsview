@@ -136,7 +136,7 @@ func restrictedOperation(grant, method, path string) bool {
 		return false
 	}
 	if method == http.MethodPost {
-		return path == "/api/v1/recall/query"
+		return path == "/api/v1/recall/query" || path == invocationModelPath
 	}
 	if method != http.MethodGet {
 		return false

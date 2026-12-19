@@ -83,6 +83,7 @@ func TestRestrictedIngressGrantsRequireNativeAuth(t *testing.T) {
 		method, path, token, body string
 		status                    int
 	}{
+		{"POST", "/api/v1/invocations/model", "test-bearer", `{"agent":"codex","session_id":"example","at":"2026-01-01T10:00:01.500Z"}`, 200},
 		{"GET", "/api/ping", "test-bearer", "", 200},
 		{"GET", "/api/v1/version", "test-bearer", "", 200},
 		{"GET", "/api/v1/sessions", "test-bearer", "", 200},

@@ -802,3 +802,9 @@ func (s *mcpDaemonService) ResolveProject(ctx context.Context, cwd string) (serv
 		return service.ResolveProject(ctx, svc, cwd)
 	})
 }
+
+func (s *mcpDaemonService) InvocationModel(ctx context.Context, req service.InvocationModelRequest) (*service.InvocationModelResult, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*service.InvocationModelResult, error) {
+		return svc.InvocationModel(ctx, req)
+	})
+}

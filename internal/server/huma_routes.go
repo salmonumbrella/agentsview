@@ -109,6 +109,12 @@ func configureHuma() {
 			message string,
 			errs ...error,
 		) huma.StatusError {
+			if fixed, _ := ctx.Operation().Metadata["invocationFixedErrors"].(bool); fixed {
+				if status == http.StatusUnprocessableEntity {
+					status = http.StatusBadRequest
+				}
+				return &apiResponseError{Status: status, Message: "invalid invocation model request"}
+			}
 			for _, err := range errs {
 				if errors.Is(err, db.ErrWriterClosed) {
 					server, ok := ctx.Context().Value(ctxKeyHumaServer).(*Server)

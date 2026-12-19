@@ -913,6 +913,13 @@ fixtures retain this field; missing identities remain source-local.
 
 ## Codex (`codex`)
 
+- **Invocation call-ID fixture (2026-12-18):**
+  `internal/parser/testdata/invocation/codex.jsonl` follows the existing rollout
+  fixtures. `response_item.function_call` entries for `exec_command` and
+  `shell` retain `payload.call_id` as `tool_use_id`. Matching `task_started`
+  and turn context establish model source. This synthetic fixture verifies
+  archive ID retention, not producer environment-variable propagation.
+
 - **Completed patch events (checked 2026-12-13):** Codex records completed
   `FileChange` items with an ID, status, and a path-keyed change map; legacy
   `patch_apply_end` events carry the call ID, success, and the same map.
@@ -4393,6 +4400,12 @@ schemas keep their existing ordering behavior.
   that pointed at `~/.omo` keep their `pi:` rows.
 
 ## Oh My Pi (`omp`)
+
+- **Invocation call-ID fixture (2026-12-18):**
+  `internal/parser/testdata/invocation/omp.jsonl` follows existing Pi-family
+  fixtures. A top-level assistant `toolCall` named `bash` retains its `id` as
+  `tool_use_id`; `toolCallId` pairs the result. This synthetic fixture verifies
+  archive ID retention, not producer environment-variable propagation.
 
 - **Raw capture (2026-12-09):** Reverified for project sessions, nested
   structural subagent parents, leading title slots, and explicit path-valued
