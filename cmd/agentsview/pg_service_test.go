@@ -821,3 +821,47 @@ func TestBuildServiceSpec_PreservesStableHomebrewPathAcrossUpgrade(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, newCellar, resolvedAfterUpgrade)
 }
+
+func TestServiceInstallAllTargets(t *testing.T) {
+	t.Setenv("AGENTSVIEW_PG_URL", "")
+	t.Setenv("AGENTSVIEW_CLICKHOUSE_URL", "")
+	cfg := config.Config{
+		DataDir:   t.TempDir(),
+		DefaultPG: "team",
+		PGTargets: map[string]config.PGConfig{
+			"team":     {URL: "postgres://127.0.0.1/team"},
+			"personal": {URL: "postgres://127.0.0.1/personal"},
+		},
+		DefaultClickHouse: "team",
+		ClickHouseTargets: map[string]config.ClickHouseConfig{
+			"team":     {URL: "clickhouse://127.0.0.1:9000/team"},
+			"personal": {URL: "clickhouse://127.0.0.1:9000/personal"},
+		},
+	}
+	for _, kind := range []serviceKind{pgServiceKind, clickHouseServiceKind} {
+		t.Run(kind.Name, func(t *testing.T) {
+			all := withNoStartDaemon(withAll(kind))
+			assert.Equal(t, []string{"replica", kind.Name, "push", "--watch"}, kind.Args)
+			for _, url := range []string{"$REPLICA_URL", "", "hosted"} {
+				if kind.Name == "pg" {
+					if url == "hosted" {
+						cfg.PGTargets["personal"] = config.PGConfig{URL: "postgres://127.0.0.1/personal", RawTenant: "tenant"}
+					} else {
+						cfg.PGTargets["personal"] = config.PGConfig{URL: url}
+					}
+				} else {
+					if url == "hosted" {
+						continue
+					}
+					cfg.ClickHouseTargets["personal"] = config.ClickHouseConfig{URL: url}
+				}
+				require.NoError(t, validateServiceKindURL(cfg, kind))
+				err := validateServiceKindURL(cfg, all)
+				require.ErrorContains(t, err, "personal")
+				if url == "$REPLICA_URL" {
+					assert.ErrorContains(t, err, "environment variable expansion")
+				}
+			}
+		})
+	}
+}

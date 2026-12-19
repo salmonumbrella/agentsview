@@ -454,10 +454,8 @@ func TestLocalArchiveWriteBackendPGPushWatchCanceledStartupIsClean(t *testing.T)
 
 	err := backend.ReplicaPushWatch(
 		canceledContext(), pgReplica{},
-		storage.ConfiguredReplica{},
+		[]watchTarget{{}},
 		ReplicaPushConfig{},
-		nil,
-		nil,
 		time.Millisecond,
 		time.Millisecond,
 	)
@@ -484,7 +482,7 @@ func pushWatchOwnerCases(t *testing.T) []pushWatchOwnerCase {
 			name: "daemon PostgreSQL",
 			run: func(ctx context.Context, hooks *archivePushWatchHooks) error {
 				return (daemonArchiveWriteBackend{watchHooks: hooks}).ReplicaPushWatch(
-					ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil,
+					ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{},
 					time.Hour, time.Hour,
 				)
 			},
@@ -498,8 +496,8 @@ func localPostgreSQLCase(backend *localArchiveWriteBackend) pushWatchOwnerCase {
 		return func(ctx context.Context, hooks *archivePushWatchHooks) error {
 			backend.watchHooks = hooks
 			return backend.ReplicaPushWatch(
-				ctx, pgReplica{}, storage.ConfiguredReplica{},
-				ReplicaPushConfig{Full: full}, nil, nil,
+				ctx, pgReplica{}, []watchTarget{{}},
+				ReplicaPushConfig{Full: full},
 				localPushWatchTestDebounce, time.Hour,
 			)
 		}
@@ -517,7 +515,7 @@ func TestDaemonPGPushWatchCopiesChangesAfterSuccessfulCatchup(t *testing.T) {
 		t.Cleanup(cancel)
 		done := make(chan error, 1)
 		go func() {
-			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil, time.Hour, time.Hour)
+			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour)
 		}()
 
 		assert.Equal(t, pushWatchAttempt{index: 1, reason: reasonStartup}, receiveArchiveTest(t, h.attempts))
@@ -545,7 +543,7 @@ func TestDaemonPGPushWatchLifecycleAlwaysSyncs(t *testing.T) {
 				t.Cleanup(cancel)
 				done := make(chan error, 1)
 				go func() {
-					done <- backend.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{LifecycleWake: wake}, nil, nil, time.Hour, time.Hour)
+					done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{LifecycleWake: wake}, time.Hour, time.Hour)
 				}()
 				receiveArchiveTest(t, h.attempts)
 				receiveArchiveTest(t, h.opened)
@@ -576,7 +574,7 @@ func TestDaemonPGPushWatchRetainsCatchupAfterStartupFailure(t *testing.T) {
 		t.Cleanup(cancel)
 		done := make(chan error, 1)
 		go func() {
-			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil, time.Hour, time.Hour)
+			done <- backend.ReplicaPushWatch(ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{}, time.Hour, time.Hour)
 		}()
 
 		assert.Equal(t, pushWatchAttempt{index: 1, reason: reasonStartup}, receiveArchiveTest(t, h.attempts))
@@ -680,7 +678,7 @@ func (h *pushWatchOwnerHarness) hooks() *archivePushWatchHooks {
 			return h.loop, func() {}
 		},
 		replicaPush: func(
-			_ context.Context, reason pushReason, cfg ReplicaPushConfig,
+			_ context.Context, _ watchTarget, reason pushReason, cfg ReplicaPushConfig,
 		) (storage.PushResult, error) {
 			attempt, partial := h.nextPGWatchAttempt(reason, cfg)
 			if partial {
@@ -697,7 +695,7 @@ func (h *pushWatchOwnerHarness) hooks() *archivePushWatchHooks {
 			h.mu.Unlock()
 			return false, nil
 		},
-		newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+		newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 			target := &pushWatchPGTarget{harness: h}
 			return &replicaPusher{
 				session: archivepush.ReplicaSession{
@@ -1411,7 +1409,7 @@ func TestLocalPGPushWatchGivesDeferredScopesAPollingOwner(t *testing.T) {
 		startupSync: func(context.Context, *syncpkg.Engine, bool) (bool, error) {
 			return false, nil
 		},
-		newReplicaPusher: func(*syncpkg.Engine) *replicaPusher {
+		newReplicaPusher: func(*syncpkg.Engine, watchTarget) *replicaPusher {
 			return &replicaPusher{
 				session: archivepush.ReplicaSession{
 					Connect: func(context.Context) (storage.Pusher, error) { return noopPGTarget{}, nil },
@@ -1435,7 +1433,7 @@ func TestLocalPGPushWatchGivesDeferredScopesAPollingOwner(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- backend.ReplicaPushWatch(
-			ctx, pgReplica{}, storage.ConfiguredReplica{}, ReplicaPushConfig{}, nil, nil,
+			ctx, pgReplica{}, []watchTarget{{}}, ReplicaPushConfig{},
 			time.Hour, time.Hour,
 		)
 	}()

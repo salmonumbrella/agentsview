@@ -156,7 +156,7 @@ stays in the foreground and keeps pushing until you stop it.
 
 If you omit a target name, `clickhouse push` uses the effective default target.
 Pass a named target to push only to that destination, or pass `--all` to fan out
-across every configured target. Combining `--all` with `--watch` is rejected.
+across every configured target. Add `--watch` to keep them current.
 
 During a push, AgentsView performs these steps:
 
@@ -238,6 +238,7 @@ in the foreground:
 
 ```bash
 agentsview replica clickhouse push --watch
+agentsview replica clickhouse push --all --watch
 agentsview replica clickhouse push --watch --debounce 1m
 agentsview replica clickhouse push --watch --interval 5m
 ```
@@ -250,6 +251,13 @@ local changes, it skips session work, though it can still bring search vectors
 up to date. Model prices, machine labels, and the removal of mirror sessions the
 archive no longer holds then wait for the next push that runs, at most one
 interval later.
+
+With `--all --watch`, one watcher visits each due target in turn at startup,
+after changes and on the periodic pass. Each target keeps its own project
+filters, cursor and retry delay. A failed push leaves the other targets on their
+usual schedules. A push that hangs in flight delays the other targets until it
+finishes. With `--full`, a daemon-owned watcher requests a full source resync
+for each target.
 
 Operational details:
 
@@ -265,9 +273,8 @@ Operational details:
   flush.
 - The watcher writes logs to `clickhouse-watch.log` under the AgentsView data
   directory.
-- The watcher uses the ClickHouse target you pass, or `default_clickhouse` when
-  no name is passed, along with the same machine name and project filters as
-  one-shot `clickhouse push`.
+- Each destination uses the same machine name and project filters as one-shot
+  `clickhouse push`.
 
 #### Project filtering
 
@@ -346,9 +353,9 @@ On the machine that owns the sessions, go to **Settings â†’ Search by meaning â†
 Turn on** to approve the download and build the local index without restarting.
 To set it up from the CLI instead, follow these steps:
 
-1. Build the local index. AgentsView uses Kit's shared local server with
-   Granite 30M by default; an explicit Nomic recipe can also use a running
-   Ollama server. For other providers, see
+1. Build the local index. AgentsView uses Kit's shared local server with Granite
+   30M by default; an explicit Nomic recipe can also use a running Ollama
+   server. For other providers, see
    [Enabling `[vector]`](/docs/semantic-search/#enabling-vector). The CLI asks
    before the first download, and declining stops the download and build.
    Passing `--yes` skips rebuild confirmation but does not approve this
@@ -433,10 +440,13 @@ You can pass the same `--projects`, `--exclude-projects`, or `--all-projects`
 filter flags as `clickhouse push`.
 
 When the [push watcher](#automatic-push-watcher) runs on this machine, `status`
-also shows what it last did. The watcher records each push in
-`clickhouse-watch-health.json` in the data directory. `Watcher last success:`
-shows when the last push that worked ended, and `Watcher failing since:` and
-`Watcher last error:` appear while pushes are failing.
+also shows what it last did, even if the remote query fails. Run
+`agentsview replica clickhouse status --all` to check every target. The unnamed
+target uses `clickhouse-watch-health.json` in the data directory. Named targets
+use `clickhouse-watch-health-<SHA-256 of target name>.json`.
+`Watcher last success:` shows when the last push that worked ended, and
+`Watcher failing since:` and `Watcher last error:` appear while pushes are
+failing.
 
 To alert on a stalled watcher, run `status` with `--max-stale` from a timer or
 monitor:
@@ -464,9 +474,9 @@ default 15-minute interval, `--max-stale 10m` fails after 25 minutes without a
 finished push.
 
 When the record already shows a stall, `status` reports it without querying the
-replica, because a stuck push can hold locks that block the status query.
-Otherwise, the replica gets one minute to answer, and the check fails if it does
-not.
+replica, because a stuck push can hold locks that block the status query. With
+`--max-stale` or `--all`, each replica gets one minute to answer; the check
+reports an error if it does not.
 
 The check uses wall-clock time. After a machine wakes from a sleep longer than
 the interval plus the limit, the check fails until the watcher's next push:
@@ -501,7 +511,12 @@ Supported service managers:
 | macOS    | launchd LaunchAgent |
 | Linux    | `systemd --user`    |
 
-The generated unit runs `agentsview replica clickhouse push --watch`, pins
+To watch every configured target, run
+`agentsview replica clickhouse service install --all`. This adds `--all` to the
+watch command and requires a literal URL for every target. Reinstall without
+`--all` to return to the default target.
+
+By default, the unit runs `agentsview replica clickhouse push --watch`, pins
 `AGENTSVIEW_DATA_DIR` to the data directory used at install time, and writes
 logs to `~/.agentsview/clickhouse-watch.log` unless you changed the data
 directory. On Homebrew installations, `install` records the stable Homebrew
@@ -659,9 +674,8 @@ exclude_projects = ["scratch"]
 only to the effective default target and do not rewrite every named
 `[clickhouse.NAME]` entry.
 
-`clickhouse serve` and `clickhouse service` always use the effective default
-target. In named-target mode, set `default_clickhouse` to choose which target
-those long-running commands use.
+`clickhouse serve` uses the target selected by `default_clickhouse`. The service
+watches that target unless installed with `--all`.
 
 ### Required grants
 
@@ -823,11 +837,11 @@ The mirror is designed for MergeTree rather than copied from PostgreSQL SQL.
   it, or starts the `prepare_usage` view's refresh, only when the table is
   empty, prices changed, or the rows reads compute themselves reach
   one-fiftieth of the stored rows and the last rebuild or refresh is at least
-  an hour old. Other pushes write nothing to the table.
-  Where the view exists, it also refreshes the table once a day, at midnight
-  in the ClickHouse server's time zone, for a push that ended with errors or
-  whose refresh request failed. Rows of deleted sessions stay in the table
-  until the next rebuild, and reads skip them.
+  an hour old. Other pushes write nothing to the table. Where the view exists,
+  it also refreshes the table once a day, at midnight in the ClickHouse
+  server's time zone, for a push that ended with errors or whose refresh
+  request failed. Rows of deleted sessions stay in the table until the next
+  rebuild, and reads skip them.
 - **Lock of a stopped push.** A lock expires an hour after its push last renewed
   it, so a push stopped mid-rebuild makes later pushes skip their rebuilds for
   up to an hour. If the skip message names a held lock and you know no push is

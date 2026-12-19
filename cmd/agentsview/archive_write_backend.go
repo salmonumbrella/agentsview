@@ -35,14 +35,12 @@ type archiveWriteBackend interface {
 		excludeProjects []string,
 	) (storage.PushResult, error)
 	// ReplicaPushWatch runs the long-lived watch loop that pushes into
-	// target through backend on change and on a periodic floor.
+	// the selected targets through backend on change and on a periodic floor.
 	ReplicaPushWatch(
 		ctx context.Context,
 		backend storage.Replica,
-		target storage.ConfiguredReplica,
+		targets []watchTarget,
 		cfg ReplicaPushConfig,
-		projects []string,
-		excludeProjects []string,
 		debounce time.Duration,
 		interval time.Duration,
 	) error
@@ -61,12 +59,12 @@ type archivePushWatchHooks struct {
 		func(context.Context, pushReason, *syncpkg.WatchBatch) error,
 	) (*pushLoop, func())
 	replicaPush func(
-		context.Context, pushReason, ReplicaPushConfig,
+		context.Context, watchTarget, pushReason, ReplicaPushConfig,
 	) (storage.PushResult, error)
 	startupSync func(
 		context.Context, *syncpkg.Engine, bool,
 	) (bool, error)
-	newReplicaPusher   func(*syncpkg.Engine) *replicaPusher
+	newReplicaPusher   func(*syncpkg.Engine, watchTarget) *replicaPusher
 	newUnwatchedPoller func(context.Context, unwatchedPollSyncer) unwatchedRootPoller
 }
 
@@ -483,9 +481,7 @@ func (b daemonArchiveWriteBackend) ReplicaPush(
 			baseRender(p)
 		}
 	}
-	onProgress, finish := daemonPushProgress(
-		backend.DisplayName(), renderProgress,
-	)
+	onProgress, finish := daemonPushProgress(backend.DisplayName(), renderProgress)
 	defer finish()
 	request := apiclient.DaemonPushRequest{
 		Full:            cfg.Full,
@@ -516,10 +512,8 @@ func (b daemonArchiveWriteBackend) ReplicaPush(
 func (b daemonArchiveWriteBackend) ReplicaPushWatch(
 	ctx context.Context,
 	backend storage.Replica,
-	target storage.ConfiguredReplica,
+	targets []watchTarget,
 	cfg ReplicaPushConfig,
-	projects []string,
-	exclude []string,
 	debounce time.Duration,
 	interval time.Duration,
 ) error {
@@ -531,52 +525,53 @@ func (b daemonArchiveWriteBackend) ReplicaPushWatch(
 	}
 	debounce, interval = watchTimings(debounce, interval)
 	pushWriter := b.watchPushWriter()
-	label := backend.Name() + " watch"
-	vectors := newVectorReconcile()
-	ready := false
-	push := func(
-		pctx context.Context, reason pushReason, full bool,
-		batch *syncpkg.WatchBatch,
-	) error {
-		cfg.Health.start()
-		err := vectors.push(
-			label, backend.DisplayName(), reason, full,
-			func(opts storage.PushOptions) (storage.PushResult, error) {
-				pushCfg := cfg
-				pushCfg.Full = full
-				pushCfg.NoSourceSync = ready && reason == reasonArchiveChange
-				pushCfg.ScopeVectorsToChangedSessions = opts.ScopeVectorsToChangedSessions
-				pushCfg.LastReconciledVectorGeneration = opts.LastReconciledVectorGeneration
-				if b.watchHooks != nil && b.watchHooks.replicaPush != nil {
-					return b.watchHooks.replicaPush(pctx, reason, pushCfg)
-				}
-				writer, cleanup, err := pushWriter(pctx)
-				if err != nil {
-					return storage.PushResult{}, storage.PushNotStartedError{Err: err}
-				}
-				defer cleanup()
-				return writer.ReplicaPush(
-					pctx, backend, target, pushCfg, projects, exclude,
-				)
-			},
-		)
-		cfg.Health.finish(err)
-		if err == nil {
-			ready = true
-		}
-		return err
-	}
-	return archivePushWatch{
+	watch := archivePushWatch{
 		hooks:              b.watchHooks,
 		appCfg:             b.appCfg,
-		label:              label,
+		label:              backend.Name() + " watch",
 		debounce:           debounce,
 		interval:           interval,
 		full:               cfg.Full,
-		push:               push,
 		startNotifications: b.startArchiveNotifications,
 		wake:               cfg.LifecycleWake,
-	}.run(ctx)
+	}
+	for _, t := range targets {
+		label := t.label(backend.Name(), cfg.AllTargets)
+		vectors := newVectorReconcile()
+		ready := false
+		push := func(
+			pctx context.Context, reason pushReason, full bool,
+		) error {
+			err := vectors.push(
+				label, backend.DisplayName(), reason, full,
+				func(opts storage.PushOptions) (storage.PushResult, error) {
+					pushCfg := cfg
+					pushCfg.Health = t.health
+					pushCfg.Full = full
+					pushCfg.NoSourceSync = ready && reason == reasonArchiveChange
+					pushCfg.ScopeVectorsToChangedSessions = opts.ScopeVectorsToChangedSessions
+					pushCfg.LastReconciledVectorGeneration = opts.LastReconciledVectorGeneration
+					if b.watchHooks != nil && b.watchHooks.replicaPush != nil {
+						return b.watchHooks.replicaPush(pctx, t, reason, pushCfg)
+					}
+					writer, cleanup, err := pushWriter(pctx)
+					if err != nil {
+						return storage.PushResult{}, storage.PushNotStartedError{Err: err}
+					}
+					defer cleanup()
+					return writer.ReplicaPush(
+						pctx, backend, t.target, pushCfg, t.projects, t.exclude,
+					)
+				},
+			)
+			if err == nil {
+				ready = true
+			}
+			return err
+		}
+		watch.targets = append(watch.targets, &pushTarget{label: label, health: t.health, push: push})
+	}
+	return watch.run(ctx)
 }
 
 // watchPushWriter returns the writer source for one daemon watch. The first
@@ -743,10 +738,8 @@ func printReplicaPushStage(display string) func(archivepush.Stage) func() {
 func (b *localArchiveWriteBackend) ReplicaPushWatch(
 	ctx context.Context,
 	backend storage.Replica,
-	target storage.ConfiguredReplica,
+	targets []watchTarget,
 	cfg ReplicaPushConfig,
-	projects []string,
-	exclude []string,
 	debounce time.Duration,
 	interval time.Duration,
 ) error {
@@ -766,7 +759,7 @@ func (b *localArchiveWriteBackend) ReplicaPushWatch(
 	var emitter syncpkg.Emitter
 	if cfg.Embed {
 		var err error
-		if embedder, err = newReplicaEmbedder(b.appCfg, backend, target, b.database); err != nil {
+		if embedder, err = newReplicaEmbedder(b.appCfg, backend, targets[0].target, b.database); err != nil {
 			return err
 		}
 		embedder.resolveRetry = interval
@@ -782,66 +775,6 @@ func (b *localArchiveWriteBackend) ReplicaPushWatch(
 	defer engine.Close()
 
 	name := backend.Name()
-	var pusher *replicaPusher
-	if b.watchHooks != nil && b.watchHooks.newReplicaPusher != nil {
-		pusher = b.watchHooks.newReplicaPusher(engine)
-		if embedder != nil {
-			defer closeVectorPushSource(embedder)
-		}
-	} else {
-		// One vectors.db adapter for the watch loop's lifetime: connect runs on
-		// every reconnect, and a fresh source per reconnect would leak the
-		// previous one's memoized read-only handle (the pusher never closes
-		// its source). The adapter is designed for reuse — it reopens lazily
-		// after transient failures.
-		var vectorSource storage.VectorPushSource
-		if embedder != nil {
-			vectorSource = embedder
-		} else {
-			vectorSource = replicaVectorPushSource(b.appCfg, target, cfg)
-		}
-		defer closeVectorPushSource(vectorSource)
-		pusher = b.newReplicaPusher(
-			backend,
-			func(c context.Context) (storage.Pusher, error) {
-				applyClassifierConfig(b.appCfg)
-				return backend.NewPusher(
-					c, target.Target, b.database,
-					replicaPusherOptions(target, projects, exclude, vectorSource),
-				)
-			},
-		)
-	}
-	if storage.StoresFriction(backend) {
-		pusher.session.FrictionReview = engine
-	}
-	pusher.vectors.fullPending = cfg.Full
-	pusher.vectors.rewritePending = cfg.Full
-	if cfg.Health != nil {
-		pusher.onProgress = cfg.Health.progress
-	}
-	defer pusher.session.Close()
-
-	fmt.Printf(
-		"agentsview %s watch: pushing to %s as %q "+
-			"(debounce %s, floor %s)\n",
-		name, backend.DisplayName(), target.Target.MachineName, debounce, interval,
-	)
-
-	push := func(c context.Context, r pushReason, full bool) error {
-		if embedder != nil && r != reasonShutdown {
-			// The embedder's scheduler state belongs to the push loop, which
-			// runs every push, so it starts the scheduler there.
-			embedder.ensureScheduler(ctx)
-		}
-		cfg.Health.start()
-		err := pusher.push(c, r, full)
-		cfg.Health.finish(err)
-		if err == nil && cfg.OnPushSuccess != nil {
-			cfg.OnPushSuccess(c)
-		}
-		return err
-	}
 	watch := archivePushWatch{
 		hooks:    b.watchHooks,
 		appCfg:   b.appCfg,
@@ -851,14 +784,76 @@ func (b *localArchiveWriteBackend) ReplicaPushWatch(
 		debounce: debounce,
 		interval: interval,
 		full:     cfg.Full,
-		push:     ignoreWatchBatch(push),
 		wake:     cfg.LifecycleWake,
+	}
+	for _, t := range targets {
+		target := t.target
+		var pusher *replicaPusher
+		if b.watchHooks != nil && b.watchHooks.newReplicaPusher != nil {
+			pusher = b.watchHooks.newReplicaPusher(engine, t)
+			if embedder != nil {
+				defer closeVectorPushSource(embedder)
+			}
+		} else {
+			// One vectors.db adapter for the watch loop's lifetime: connect runs on
+			// every reconnect, and a fresh source per reconnect would leak the
+			// previous one's memoized read-only handle (the pusher never closes
+			// its source). The adapter is designed for reuse — it reopens lazily
+			// after transient failures.
+			var vectorSource storage.VectorPushSource
+			if embedder != nil {
+				vectorSource = embedder
+			} else {
+				vectorSource = replicaVectorPushSource(b.appCfg, target, cfg)
+			}
+			defer closeVectorPushSource(vectorSource)
+			pusher = b.newReplicaPusher(
+				backend,
+				func(c context.Context) (storage.Pusher, error) {
+					applyClassifierConfig(b.appCfg)
+					return backend.NewPusher(
+						c, target.Target, b.database,
+						replicaPusherOptions(target, t.projects, t.exclude, vectorSource),
+					)
+				},
+			)
+		}
+		if storage.StoresFriction(backend) {
+			pusher.session.FrictionReview = engine
+		}
+		pusher.vectors.fullPending = cfg.Full
+		pusher.vectors.rewritePending = cfg.Full
+		pusher.label = t.label(name, cfg.AllTargets)
+		if t.health != nil {
+			pusher.onProgress = t.health.progress
+		}
+		defer pusher.session.Close()
+
+		fmt.Printf(
+			"agentsview %s: pushing to %s as %q "+
+				"(debounce %s, floor %s)\n",
+			pusher.label, backend.DisplayName(), target.Target.MachineName, debounce, interval,
+		)
+
+		push := func(c context.Context, r pushReason, full bool) error {
+			if embedder != nil && r != reasonShutdown {
+				// The embedder's scheduler state belongs to the push loop, which
+				// runs every push, so it starts the scheduler there.
+				embedder.ensureScheduler(ctx)
+			}
+			err := pusher.push(c, r, full)
+			if err == nil && cfg.OnPushSuccess != nil {
+				cfg.OnPushSuccess(c)
+			}
+			return err
+		}
+		watch.targets = append(watch.targets, &pushTarget{label: pusher.label, health: t.health, push: push})
 	}
 	if len(hosts) > 0 {
 		fullPulls := new(remoteFullPulls)
 		watch.startupSync = pgWatchStartupSync(b.appCfg, b.database, hosts, fullPulls)
-		watch.startRemotes = func(ctx context.Context, loop *pushLoop) {
-			emitter := notifyTeeEmitter{notify: loop.NotifyDirty}
+		watch.startRemotes = func(ctx context.Context, notify func()) {
+			emitter := notifyTeeEmitter{notify: notify}
 			if embedder != nil {
 				emitter.primary = embedder
 			}
@@ -943,17 +938,6 @@ func (b *localArchiveWriteBackend) startWatchEngine(
 	cfg := localSyncEngineConfig(b.appCfg)
 	cfg.Emitter = emitter
 	return syncpkg.NewEngine(ctx, b.database, cfg), nil
-}
-
-// ignoreWatchBatch adapts a local owner's pusher to the watch loop. A local
-// owner syncs each watcher batch before it queues a push, so the push needs
-// only the archive.
-func ignoreWatchBatch(
-	push func(context.Context, pushReason, bool) error,
-) func(context.Context, pushReason, bool, *syncpkg.WatchBatch) error {
-	return func(ctx context.Context, reason pushReason, full bool, _ *syncpkg.WatchBatch) error {
-		return push(ctx, reason, full)
-	}
 }
 
 func runPGWatchStartupSync(

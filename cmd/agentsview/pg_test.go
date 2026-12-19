@@ -282,12 +282,6 @@ url = "postgres://archive"
 	assert.Contains(t, err.Error(), "pg push: pg connection to archive permits plaintext")
 }
 
-func TestPGPushWatchCommandPrefixesErrors(t *testing.T) {
-	_, err := executeCommand(newRootCommand(), "pg", "push", "--watch", "--all")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "pg push --watch: --all cannot be combined with --watch")
-}
-
 func TestPGStatusCommandPrefixesErrors(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTSVIEW_DATA_DIR", dataDir)

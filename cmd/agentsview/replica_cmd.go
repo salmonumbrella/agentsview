@@ -58,12 +58,6 @@ func newReplicaPushCommand(backend storage.Replica) *cobra.Command {
 				return fmt.Errorf("%s push: %w", name,
 					errors.New("--embed cannot be combined with --no-start-daemon"))
 			}
-			if cfg.AllTargets && cfg.Watch {
-				return fmt.Errorf(
-					"%s push --watch: %w", name,
-					errors.New("--all cannot be combined with --watch"),
-				)
-			}
 			if cfg.NoStartDaemon && !cfg.Watch {
 				return fmt.Errorf("%s push: --no-start-daemon requires --watch", name)
 			}

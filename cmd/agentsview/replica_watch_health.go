@@ -65,8 +65,31 @@ type replicaWatchHealth struct {
 	lastWrite time.Time
 }
 
-func replicaWatchHealthPath(dataDir, backend string) string {
+func replicaWatchHealthPath(dataDir, backend, name string) string {
+	if name != "" {
+		// Target names are arbitrary TOML keys, not file names.
+		return filepath.Join(dataDir, fmt.Sprintf("%s-watch-health-%x.json", backend, sha256.Sum256([]byte(name))))
+	}
 	return filepath.Join(dataDir, backend+"-watch-health.json")
+}
+
+// Before per-target records, even a named watcher used the backend-wide file.
+// Only adopt that history when both the name and destination still match.
+var errWatchRecordMismatch = errors.New("watch record belongs to another target or destination")
+
+func loadTargetWatchRecord(dataDir, backend string, target storage.ConfiguredReplica) (replicaWatchRecord, error) {
+	path := replicaWatchHealthPath(dataDir, backend, target.Name)
+	rec, err := loadReplicaWatchRecord(path)
+	if target.Name != "" && errors.Is(err, os.ErrNotExist) {
+		legacy, legacyErr := loadReplicaWatchRecord(replicaWatchHealthPath(dataDir, backend, ""))
+		if legacyErr == nil && legacy.matches(target) {
+			return legacy, nil
+		}
+	}
+	if err == nil && !rec.matches(target) {
+		return replicaWatchRecord{}, fmt.Errorf("%s: %w", path, errWatchRecordMismatch)
+	}
+	return rec, err
 }
 
 // replicaWatchDestination fingerprints where a target pushes. It hashes the
@@ -93,16 +116,16 @@ func newReplicaWatchHealth(
 	interval time.Duration, now func() time.Time,
 ) *replicaWatchHealth {
 	h := &replicaWatchHealth{
-		path: replicaWatchHealthPath(dataDir, backend),
+		path: replicaWatchHealthPath(dataDir, backend, target.Name),
 		now:  now,
 		rec: replicaWatchRecord{
 			Target:      target.Name,
 			Destination: replicaWatchDestination(target.Target),
 		},
 	}
-	prev, err := loadReplicaWatchRecord(h.path)
+	prev, err := loadTargetWatchRecord(dataDir, backend, target)
 	switch {
-	case err == nil && prev.matches(target):
+	case err == nil:
 		h.rec = prev
 		if started := prev.PushStartedAt; !started.IsZero() {
 			h.rec.PushStartedAt = time.Time{}
@@ -116,7 +139,7 @@ func newReplicaWatchHealth(
 			h.rec.LastFailureAt = started
 			h.rec.LastError = "the watcher exited during a push"
 		}
-	case err != nil && !errors.Is(err, os.ErrNotExist):
+	case !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errWatchRecordMismatch):
 		log.Printf("warning: reading %s: %v", h.path, err)
 	}
 	h.rec.WatcherStartedAt = now().UTC()

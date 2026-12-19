@@ -15,13 +15,20 @@ import (
 	"go.kenn.io/kit/daemon"
 )
 
-const replicaWatchLifecycleTarget = "target"
+const (
+	replicaWatchLifecycleTarget       = "target"
+	replicaWatchLifecycleTargetPrefix = "target:"
+)
 
 func installReplicaWatchLifecycle(
-	dataDir, backend, target string,
+	dataDir, backend, target string, targets []string,
 ) (<-chan struct{}, func(), error) {
 	store := daemon.RuntimeStore{
 		Dir: dataDir, Prefix: backend + "-watch",
+	}
+	metadata := map[string]string{replicaWatchLifecycleTarget: target}
+	for _, name := range targets {
+		metadata[replicaWatchLifecycleTargetPrefix+name] = "1"
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
@@ -48,9 +55,7 @@ func installReplicaWatchLifecycle(
 			Network: "signal", Address: strconv.Itoa(os.Getpid()),
 		},
 	)
-	record.Metadata = map[string]string{
-		replicaWatchLifecycleTarget: target,
-	}
+	record.Metadata = metadata
 	path, err := store.Write(record)
 	if err != nil {
 		signal.Stop(signals)
@@ -84,8 +89,10 @@ func notifyReplicaWatchLifecycle(
 	}
 	service := "agentsview-" + backend + "-watch"
 	for _, record := range records {
-		if record.Service != service ||
-			record.Metadata[replicaWatchLifecycleTarget] != target {
+		if record.Service != service {
+			continue
+		}
+		if record.Metadata[replicaWatchLifecycleTarget] != target && record.Metadata[replicaWatchLifecycleTargetPrefix+target] != "1" {
 			continue
 		}
 		if daemon.CompareRuntimeProcessIdentity(record) != daemon.ProcessIdentityMatch {

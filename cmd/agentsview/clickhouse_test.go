@@ -75,15 +75,6 @@ func TestClickHouseTargets_UnknownName(t *testing.T) {
 	assert.Contains(t, err.Error(), `clickhouse target "missing" is not configured`)
 }
 
-func TestNewClickHousePushCommandRejectsAllWatch(t *testing.T) {
-	cmd := newReplicaPushCommand(clickhouse.Backend{})
-	cmd.SetArgs([]string{"--all", "--watch"})
-	err := cmd.Execute()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--all cannot be combined with --watch")
-	assert.Contains(t, err.Error(), "clickhouse push --watch:")
-}
-
 func TestBuildServiceSpec_ClickHouseLogAndURL(t *testing.T) {
 	t.Setenv("AGENTSVIEW_CLICKHOUSE_URL", "")
 	dataDir := t.TempDir()

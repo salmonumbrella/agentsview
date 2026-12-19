@@ -540,7 +540,7 @@ func TestReplicaWatchEmbedKeepsFullVectorRepairAfterStartupFailure(t *testing.T)
 				},
 			}
 			captureStdout(t, func() {
-				require.NoError(t, backend.ReplicaPushWatch(ctx, replica, embedTarget(), ReplicaPushConfig{Full: true, Embed: true}, nil, nil, time.Hour, time.Hour))
+				require.NoError(t, backend.ReplicaPushWatch(ctx, replica, []watchTarget{{target: embedTarget()}}, ReplicaPushConfig{Full: true, Embed: true}, time.Hour, time.Hour))
 			})
 		})
 	}
@@ -624,7 +624,7 @@ func TestReplicaWatchEmbedPushesSessionsWhileBuildWaits(t *testing.T) {
 	captureStdout(t, func() {
 		pushDone := make(chan error, 1)
 		go func() {
-			pushDone <- backend.ReplicaPushWatch(ctx, replica, embedTarget(), ReplicaPushConfig{Embed: true}, nil, nil, time.Hour, time.Hour)
+			pushDone <- backend.ReplicaPushWatch(ctx, replica, []watchTarget{{target: embedTarget()}}, ReplicaPushConfig{Embed: true}, time.Hour, time.Hour)
 		}()
 		var pushErr error
 		select {
@@ -761,8 +761,8 @@ func TestReplicaPushEmbedRejectedThroughDaemon(t *testing.T) {
 		ReplicaPushConfig{Embed: true}, nil, nil)
 	require.ErrorIs(t, err, errEmbedNeedsLocalArchive)
 	assert.Contains(t, err.Error(), "agentsview daemon stop")
-	err = backend.ReplicaPushWatch(t.Context(), pgReplica{}, embedTarget(),
-		ReplicaPushConfig{Embed: true}, nil, nil, time.Second, time.Second)
+	err = backend.ReplicaPushWatch(t.Context(), pgReplica{}, []watchTarget{{target: embedTarget()}},
+		ReplicaPushConfig{Embed: true}, time.Second, time.Second)
 	require.ErrorIs(t, err, errEmbedNeedsLocalArchive)
 	assert.Zero(t, requests)
 }

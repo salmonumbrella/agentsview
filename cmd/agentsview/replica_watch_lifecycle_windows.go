@@ -8,7 +8,7 @@ import (
 )
 
 func installReplicaWatchLifecycle(
-	_, _, _ string,
+	_, _, _ string, _ []string,
 ) (<-chan struct{}, func(), error) {
 	return nil, func() {}, nil
 }

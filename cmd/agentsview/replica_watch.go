@@ -253,41 +253,68 @@ func logReplicaWatchPushResult(
 	)
 }
 
-// resolveWatchTarget validates the replica config and resolves the project
-// filters for a watch run.
-func resolveWatchTarget(
-	backend storage.Replica,
-	appCfg config.Config,
-	cfg ReplicaPushConfig,
-	targetName string,
-) (
-	target storage.ConfiguredReplica,
-	projects, exclude []string,
-	err error,
-) {
-	refs, err := storage.SelectTargets(backend, appCfg, targetName, false)
-	if err != nil {
-		return storage.ConfiguredReplica{}, nil, nil, err
+type watchTarget struct {
+	target            storage.ConfiguredReplica
+	projects, exclude []string
+	health            *replicaWatchHealth
+}
+
+func (t watchTarget) label(backend string, all bool) string {
+	label := backend + " watch"
+	if all {
+		label += " " + t.target.Label()
 	}
-	target, err = backend.ResolveTarget(appCfg, refs[0])
+	return label
+}
+
+// Validate the entire selection before opening the archive or starting any push.
+func resolveWatchTargets(
+	backend storage.Replica, appCfg config.Config, cfg ReplicaPushConfig, name string,
+) ([]watchTarget, error) {
+	refs, err := storage.SelectTargets(backend, appCfg, name, cfg.AllTargets)
 	if err != nil {
-		return storage.ConfiguredReplica{}, nil, nil, err
+		return nil, err
+	}
+	targets := make([]watchTarget, 0, len(refs))
+	for _, ref := range refs {
+		target, err := resolveWatchTarget(backend, appCfg, cfg, ref)
+		if err != nil {
+			if cfg.AllTargets {
+				return nil, fmt.Errorf("target %s: %w", ref.Label(), err)
+			}
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, nil
+}
+
+func resolveWatchTarget(
+	backend storage.Replica, appCfg config.Config, cfg ReplicaPushConfig, ref storage.ReplicaTargetRef,
+) (watchTarget, error) {
+	if cfg.AllTargets && backend.Name() == "pg" {
+		if err := validatePGPushOwnership(appCfg, ref.Name); err != nil {
+			return watchTarget{}, err
+		}
+	}
+	target, err := backend.ResolveTarget(appCfg, ref)
+	if err != nil {
+		return watchTarget{}, err
 	}
 	if target.Target.URL == "" {
-		return storage.ConfiguredReplica{}, nil, nil,
-			errors.New("url not configured")
+		return watchTarget{}, errors.New("url not configured")
 	}
 	if err := backend.ValidateTarget(target.Target); err != nil {
-		return storage.ConfiguredReplica{}, nil, nil, err
+		return watchTarget{}, err
 	}
 	if err := validateReplicaPushVectors(appCfg, cfg, target.Target.PushVectors); err != nil {
-		return storage.ConfiguredReplica{}, nil, nil, err
+		return watchTarget{}, err
 	}
-	projects, exclude, err = resolvePushProjects(target, cfg)
+	projects, exclude, err := resolvePushProjects(target, cfg)
 	if err != nil {
-		return storage.ConfiguredReplica{}, nil, nil, err
+		return watchTarget{}, err
 	}
-	return target, projects, exclude, nil
+	return watchTarget{target: target, projects: projects, exclude: exclude}, nil
 }
 
 const (
@@ -331,13 +358,13 @@ func prepareReplicaPushWatch(
 	cfg ReplicaPushConfig, targetName string, requireLocal bool,
 ) (run func() error, cleanup func(), err error) {
 	name := backend.Name()
-	target, projects, exclude, err := resolveWatchTarget(backend, appCfg, cfg, targetName)
+	targets, err := resolveWatchTargets(backend, appCfg, cfg, targetName)
 	if err != nil {
 		return nil, nil, err
 	}
 	debounce, interval := watchTimings(cfg.Debounce, cfg.Interval)
 
-	// Single-instance guard: only one watcher per data dir.
+	// One watcher owns all selected destinations for this backend and data dir.
 	lockPath := filepath.Join(appCfg.DataDir, name+"-watch.lock")
 	lock := flock.New(lockPath)
 	locked, err := lock.TryLock()
@@ -352,8 +379,14 @@ func prepareReplicaPushWatch(
 			log.Printf("%s watch: releasing lock: %v", name, rerr)
 		}
 	}
+	var names []string
+	if cfg.AllTargets {
+		for _, t := range targets {
+			names = append(names, t.target.Name)
+		}
+	}
 	wake, stopLifecycle, err := installReplicaWatchLifecycle(
-		appCfg.DataDir, name, target.Name,
+		appCfg.DataDir, name, targets[0].target.Name, names,
 	)
 	if err != nil {
 		unlock()
@@ -361,12 +394,16 @@ func prepareReplicaPushWatch(
 	}
 
 	cfg.LifecycleWake = wake
-	cfg.Health = newReplicaWatchHealth(appCfg.DataDir, name, target, interval, time.Now)
-
-	log.Printf(
-		"%s watch: starting (machine=%q debounce=%s interval=%s)",
-		name, target.Target.MachineName, debounce, interval,
-	)
+	for i, t := range targets {
+		targets[i].health = newReplicaWatchHealth(appCfg.DataDir, name, t.target, interval, time.Now)
+		log.Printf("%s: starting (machine=%q debounce=%s interval=%s)",
+			t.label(name, cfg.AllTargets), t.target.Target.MachineName, debounce, interval)
+	}
+	finish := func(err error) {
+		for _, t := range targets {
+			t.health.finish(err)
+		}
+	}
 
 	// --embed builds in this process, so it never auto-starts a daemon; a
 	// live daemon still wins the writer and rejects the request.
@@ -378,23 +415,23 @@ func prepareReplicaPushWatch(
 	writer, closeWriter, err := resolveArchiveWriteBackend(ctx, appCfg, transportIntentLongLived)
 	if err != nil {
 		err = fmt.Errorf("opening writer: %w", err)
-		cfg.Health.finish(err)
+		finish(err)
 		stopLifecycle()
 		unlock()
 		return nil, nil, err
 	}
 	if _, local := writer.(*localArchiveWriteBackend); requireLocal && !local {
 		err := errors.New("push-watch requires the local archive writer")
-		cfg.Health.finish(err)
+		finish(err)
 		closeWriter()
 		stopLifecycle()
 		unlock()
 		return nil, nil, err
 	}
 	return func() error {
-		err := writer.ReplicaPushWatch(ctx, backend, target, cfg, projects, exclude, debounce, interval)
+		err := writer.ReplicaPushWatch(ctx, backend, targets, cfg, debounce, interval)
 		if err != nil && ctx.Err() == nil {
-			cfg.Health.finish(err)
+			finish(err)
 		}
 		return err
 	}, func() { closeWriter(); stopLifecycle(); unlock() }, nil

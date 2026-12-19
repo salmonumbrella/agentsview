@@ -8,11 +8,13 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/storage"
 	"go.kenn.io/kit/consolewindow"
 )
 
@@ -250,14 +252,29 @@ func isSinglePathName(name string) bool {
 }
 
 func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
-	if kind.Name == "clickhouse" {
-		raw, err := appCfg.RawClickHouseTarget("")
+	if slices.Contains(kind.Args, "--all") {
+		backend, err := replicaBackendNamed(kind.Name)
 		if err != nil {
 			return err
 		}
-		if err := rejectEnvDependentServiceClickHouseURL(raw.URL); err != nil {
+		refs, err := storage.SelectTargets(backend, appCfg, "", true)
+		if err != nil {
 			return err
 		}
+		for _, ref := range refs {
+			if err := validateServiceLiteralURL(appCfg, kind, ref.Name); err != nil {
+				return fmt.Errorf("target %q: %w", ref.Label(), err)
+			}
+			if _, err := resolveWatchTarget(backend, appCfg, ReplicaPushConfig{AllTargets: true}, ref); err != nil {
+				return fmt.Errorf("target %q: %w", ref.Label(), err)
+			}
+		}
+		return nil
+	}
+	if err := validateServiceLiteralURL(appCfg, kind, ""); err != nil {
+		return err
+	}
+	if kind.Name == "clickhouse" {
 		chCfg, err := appCfg.ResolveClickHouse()
 		if err != nil {
 			return err
@@ -267,13 +284,6 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 		}
 		return nil
 	}
-	rawPG, err := appCfg.RawPGTarget("")
-	if err != nil {
-		return err
-	}
-	if err := rejectEnvDependentServicePGURL(rawPG.URL); err != nil {
-		return err
-	}
 	pgCfg, err := appCfg.ResolvePG()
 	if err != nil {
 		return err
@@ -282,6 +292,21 @@ func validateServiceKindURL(appCfg config.Config, kind serviceKind) error {
 		return errors.New("pg url not configured; configure a legacy [pg].url or the default_pg-selected [pg.NAME].url before installing the service")
 	}
 	return nil
+}
+
+func validateServiceLiteralURL(appCfg config.Config, kind serviceKind, name string) error {
+	if kind.Name == "clickhouse" {
+		raw, err := appCfg.RawClickHouseTarget(name)
+		if err != nil {
+			return err
+		}
+		return rejectEnvDependentServiceClickHouseURL(raw.URL)
+	}
+	rawPG, err := appCfg.RawPGTarget(name)
+	if err != nil {
+		return err
+	}
+	return rejectEnvDependentServicePGURL(rawPG.URL)
 }
 
 func rejectEnvDependentServiceClickHouseURL(rawURL string) error {
