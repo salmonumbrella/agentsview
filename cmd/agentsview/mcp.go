@@ -313,10 +313,17 @@ func servingDocbankEnabled(cfg config.Config) bool {
 
 func (s *mcpDaemonService) SupportsRecallQueries() bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	runtime := FindDaemonRuntime(context.Background(), s.cfg.DataDir, s.cfg.AuthToken)
-	return runtime == nil || !runtime.ReadOnly
+	cfg := s.cfg
+	s.mu.Unlock()
+	runtime := FindDaemonRuntime(context.Background(), cfg.DataDir, cfg.AuthToken)
+	if runtime == nil || !runtime.ReadOnly {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	base := urlFromDaemonRuntime(runtime)
+	caps, err := servicehttp.ProbeHTTPServerCapabilities(ctx, base, cfg.AuthToken)
+	return err == nil && service.SupportsRecallQueries(servicehttp.NewHTTPBackendForServer(base, cfg.AuthToken, caps))
 }
 
 // SupportsFriction asks a running read-only daemon, which may be a

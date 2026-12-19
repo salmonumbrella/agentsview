@@ -712,6 +712,23 @@ func TestMCPDaemonServiceRecallCapabilityFollowsResolvedRuntime(t *testing.T) {
 			assert.Equal(t, tt.want, service.SupportsRecallQueries(svc))
 		})
 	}
+	t.Run("read-only hub with recall", func(t *testing.T) {
+		ping := daemon.NewPingHandler(daemon.PingHandlerOptions{Service: daemonService, Version: "test"})
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/ping" {
+				ping.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Agentsview-Recall-Queries", "non-recording")
+			_, _ = fmt.Fprintf(w, `{"api_version":%d,"data_version":1,"read_only":true}`, server.APIVersion)
+		}))
+		t.Cleanup(ts.Close)
+		dir := daemonRuntimeDir(t)
+		host, port := splitTestServerURL(t, ts.URL)
+		writeDaemonRuntimeForTest(t, dir, host, port, "test", true)
+		assert.True(t, service.SupportsRecallQueries(newMCPDaemonService(config.Config{DataDir: dir})))
+	})
 }
 
 func splitTestServerURL(t *testing.T, raw string) (string, int) {

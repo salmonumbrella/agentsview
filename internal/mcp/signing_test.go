@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"go.kenn.io/agentsview/internal/servicehttp"
 )
 
@@ -28,6 +29,7 @@ func TestReaderCapabilityRegistersRecallTool(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	assert.Contains(t, names, ToolQueryRecall)
+	assert.Contains(t, names, ToolListRecall)
 	require.NoError(t, clientSession.Close())
 	require.NoError(t, serverSession.Wait())
 }

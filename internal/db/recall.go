@@ -721,40 +721,72 @@ func (db *DB) ListRecallEntries(
 		return nil, err
 	}
 	q = NormalizeRecallQuery(q)
-	where, args := buildRecallEntryWhere(q, false)
+	b := NewQueryBuilder(SQLiteQueryDialect(), 0)
+	return b.ReadRecallEntries(ctx, db.getReader(), b.RecallListClause(q))
+}
+
+// RecallListClause includes the extra probe row when paging by cursor.
+func (b *QueryBuilder) RecallListClause(q RecallQuery) string {
 	limit := RecallLimit(q.Limit)
 	if q.ProbeNext {
 		limit++
 	}
-	order := " ORDER BY updated_at DESC, id ASC LIMIT ?"
+	order := " ORDER BY updated_at DESC, id ASC "
 	if q.TimeBounded() {
-		order = " ORDER BY updated_at ASC, id DESC LIMIT ?"
+		order = " ORDER BY updated_at ASC, id DESC "
 	}
-	query := "SELECT " + recallBaseCols +
-		" FROM recall_entries WHERE " + where + order
-	args = append(args, limit)
+	return b.RecallEntryWhere(q) + order + b.Limit(limit)
+}
 
-	rows, err := db.getReader().QueryContext(ctx, query, args...)
+// ReadRecallEntries reads entries and their ordered evidence using the same
+// executor, so a caller can keep both reads in one transaction.
+func (b *QueryBuilder) ReadRecallEntries(
+	ctx context.Context, reader messageRowsQuerier, where string,
+) ([]RecallEntry, error) {
+	rows, err := reader.QueryContext(ctx, "SELECT "+recallBaseCols+" FROM recall_entries WHERE "+where, b.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("querying entries: %w", err)
 	}
 	defer rows.Close()
+	return readRecallRows(ctx, reader, b.dialect, rows)
+}
 
-	entries, err := scanRecallEntryRows(rows)
+// WalkRecallSessions streams all statuses in a single SQLite snapshot. The
+// live session project controls push scope even when the entry predates a move.
+func (db *DB) WalkRecallSessions(
+	ctx context.Context, visit func(sessionID, project string, entries []RecallEntry) error,
+) error {
+	release, err := db.acquireBulkRead(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if len(entries) == 0 {
-		return nil, nil
-	}
-	evidence, err := db.listRecallEvidence(ctx, recallIDs(entries))
+	defer release()
+	tx, err := db.getReader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for i := range entries {
-		entries[i].Evidence = evidence[entries[i].ID]
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.source_session_id, s.project
+		FROM recall_entries r JOIN sessions s ON s.id = r.source_session_id ORDER BY r.source_session_id`)
+	if err != nil {
+		return err
 	}
-	return entries, nil
+	defer rows.Close()
+	for rows.Next() {
+		var id, project string
+		if err := rows.Scan(&id, &project); err != nil {
+			return err
+		}
+		b := NewQueryBuilder(SQLiteQueryDialect(), 0)
+		entries, err := b.ReadRecallEntries(ctx, tx, "source_session_id = "+b.Add(id)+" ORDER BY id")
+		if err != nil {
+			return err
+		}
+		if err := visit(id, project, entries); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // ListServedRecallSourceRuns returns the extraction/import source runs that
@@ -810,47 +842,29 @@ func (db *DB) ListRecallEntryTextCandidates(
 	return db.mergeRecallEntryCandidatesWithEvidence(ctx, q, terms, direct)
 }
 
-func (db *DB) listRecallMetadataCandidates(
+// ListRecallMetadataCandidates returns entries matching query terms in context fields.
+func (db *DB) ListRecallMetadataCandidates(
 	ctx context.Context, q RecallQuery, terms []string,
 ) ([]RecallEntry, error) {
 	if len(terms) == 0 {
 		return nil, nil
 	}
-	where, args := buildRecallEntryWhere(q, false)
-	metadataWhere, metadataArgs := buildRecallMetadataWhere(terms)
-	query := "SELECT " + recallBaseCols +
-		" FROM recall_entries WHERE " + where +
-		" AND (" + metadataWhere + ")" +
-		" ORDER BY " + recallStableSQLTieOrder("") +
-		", updated_at DESC, id ASC"
-	args = append(args, metadataArgs...)
-	rows, err := db.getReader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("querying recall metadata candidates: %w", err)
-	}
-	defer rows.Close()
-	return scanRecallEntryRowsWithEvidence(ctx, db, rows)
+	b := NewQueryBuilder(SQLiteQueryDialect(), 0)
+	return b.ReadRecallEntries(ctx, db.getReader(), b.RecallMetadataClause(q, terms))
 }
 
-func (db *DB) listRecallEntriesForTemporalRanking(
+// ListRecallEntriesForTemporalRanking includes entries matching only the requested time.
+func (db *DB) ListRecallEntriesForTemporalRanking(
 	ctx context.Context, q RecallQuery,
 ) ([]RecallEntry, error) {
-	where, args := buildRecallEntryWhere(q, false)
-	query := "SELECT " + recallBaseCols +
-		" FROM recall_entries WHERE " + where +
-		" ORDER BY updated_at DESC, id ASC"
-	rows, err := db.getReader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("querying temporal recall candidates: %w", err)
-	}
-	defer rows.Close()
-	return scanRecallEntryRowsWithEvidence(ctx, db, rows)
+	b := NewQueryBuilder(SQLiteQueryDialect(), 0)
+	return b.ReadRecallEntries(ctx, db.getReader(), b.RecallEntryWhere(q)+" ORDER BY updated_at DESC, id ASC")
 }
 
 func (db *DB) listRecallFTSCandidates(
 	ctx context.Context, q RecallQuery, terms []string,
 ) ([]RecallEntry, error) {
-	where, args := buildRecallEntryWhere(q, false)
+	where, args := buildRecallEntryWhere(q)
 	limit := RecallLimit(q.Limit)
 	query := "SELECT " + recallBaseColsQualified +
 		" FROM recall_entries_fts" +
@@ -878,7 +892,7 @@ func (db *DB) listRecallFTSCandidates(
 func (db *DB) listRecallEntryLikeCandidates(
 	ctx context.Context, q RecallQuery, terms []string,
 ) ([]RecallEntry, error) {
-	where, args := buildRecallEntryWhere(q, false)
+	where, args := buildRecallEntryWhere(q)
 	textWhere, textArgs := buildRecallEntryTextWhere(terms)
 	limit := RecallLimit(q.Limit)
 	query := "SELECT " + recallBaseCols +
@@ -901,6 +915,10 @@ func (db *DB) listRecallEntryLikeCandidates(
 func scanRecallEntryRowsWithEvidence(
 	ctx context.Context, db *DB, rows *sql.Rows,
 ) ([]RecallEntry, error) {
+	return readRecallRows(ctx, db.getReader(), SQLiteQueryDialect(), rows)
+}
+
+func readRecallRows(ctx context.Context, reader messageRowsQuerier, dialect QueryDialect, rows *sql.Rows) ([]RecallEntry, error) {
 	entries, err := scanRecallEntryRows(rows)
 	if err != nil {
 		return nil, err
@@ -908,7 +926,7 @@ func scanRecallEntryRowsWithEvidence(
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	evidence, err := db.listRecallEvidence(ctx, recallIDs(entries))
+	evidence, err := readRecallEvidence(ctx, reader, dialect, recallIDs(entries))
 	if err != nil {
 		return nil, err
 	}
@@ -964,7 +982,7 @@ func (db *DB) listRecallEvidenceTextCandidates(
 func (db *DB) listRecallEvidenceFTSCandidates(
 	ctx context.Context, q RecallQuery, terms []string,
 ) ([]RecallEntry, error) {
-	where, args := buildRecallEntryWhere(q, false)
+	where, args := buildRecallEntryWhere(q)
 	scoreExpr, scoreArgs := buildRecallEvidenceMatchScoreExpr(terms)
 	limit := RecallLimit(q.Limit)
 	query := "SELECT " + recallBaseColsQualified +
@@ -993,7 +1011,7 @@ func (db *DB) listRecallEvidenceFTSCandidates(
 func (db *DB) listRecallEvidenceLikeCandidates(
 	ctx context.Context, q RecallQuery, terms []string,
 ) ([]RecallEntry, error) {
-	where, args := buildRecallEntryWhere(q, false)
+	where, args := buildRecallEntryWhere(q)
 	textWhere, textArgs := buildRecallEvidenceTextWhere(terms)
 	scoreExpr, scoreArgs := buildRecallEvidenceMatchScoreExpr(terms)
 	limit := RecallLimit(q.Limit)
@@ -1032,15 +1050,24 @@ func (db *DB) QueryRecallEntries(
 	case RecallQueryModeHybrid:
 		return db.queryRecallEntriesHybrid(ctx, q)
 	default:
-		return db.queryRecallEntriesLexical(ctx, q)
+		return QueryRecallEntriesLexical(ctx, db, q)
 	}
 }
 
-func (db *DB) queryRecallEntriesLexical(
-	ctx context.Context, q RecallQuery,
+// RecallCandidateSource supplies filtered entries for lexical ranking.
+type RecallCandidateSource interface {
+	ListRecallEntries(context.Context, RecallQuery) ([]RecallEntry, error)
+	ListRecallEntryTextCandidates(context.Context, RecallQuery) ([]RecallEntry, error)
+	ListRecallMetadataCandidates(context.Context, RecallQuery, []string) ([]RecallEntry, error)
+	ListRecallEntriesForTemporalRanking(context.Context, RecallQuery) ([]RecallEntry, error)
+}
+
+// QueryRecallEntriesLexical ranks a validated, normalized query.
+func QueryRecallEntriesLexical(
+	ctx context.Context, source RecallCandidateSource, q RecallQuery,
 ) (RecallPage, error) {
 	if strings.TrimSpace(q.Text) == "" {
-		entries, err := db.ListRecallEntries(ctx, q)
+		entries, err := source.ListRecallEntries(ctx, q)
 		if err != nil {
 			return RecallPage{}, err
 		}
@@ -1052,15 +1079,15 @@ func (db *DB) queryRecallEntriesLexical(
 
 	candidateQuery := q
 	candidateQuery.Limit = MaxRecallEntryLimit
-	candidates, err := db.ListRecallEntryTextCandidates(ctx, candidateQuery)
+	candidates, err := source.ListRecallEntryTextCandidates(ctx, candidateQuery)
 	if err != nil {
 		return RecallPage{}, err
 	}
 	var supplemental []RecallEntry
 	if corerecall.QueryUsesTemporalSignals(q.Text) {
-		supplemental, err = db.listRecallEntriesForTemporalRanking(ctx, candidateQuery)
+		supplemental, err = source.ListRecallEntriesForTemporalRanking(ctx, candidateQuery)
 	} else {
-		supplemental, err = db.listRecallMetadataCandidates(
+		supplemental, err = source.ListRecallMetadataCandidates(
 			ctx, candidateQuery, recallQueryTerms(q.Text),
 		)
 	}
@@ -1069,7 +1096,7 @@ func (db *DB) queryRecallEntriesLexical(
 	}
 	candidates = mergeRecallEntryCandidateSets(candidates, supplemental)
 	if len(candidates) == 0 {
-		candidates, err = db.ListRecallEntries(ctx, candidateQuery)
+		candidates, err = source.ListRecallEntries(ctx, candidateQuery)
 		if err != nil {
 			return RecallPage{}, err
 		}
@@ -1215,7 +1242,7 @@ func (db *DB) queryRecallEntriesHybrid(
 		return RecallPage{}, err
 	}
 	candidateQuery.Mode = RecallQueryModeLexical
-	lexical, err := db.queryRecallEntriesLexical(ctx, candidateQuery)
+	lexical, err := QueryRecallEntriesLexical(ctx, db, candidateQuery)
 	if err != nil {
 		return RecallPage{}, err
 	}
@@ -1287,7 +1314,7 @@ func (db *DB) listRecallEntriesByIDs(
 	}
 	var entries []RecallEntry
 	err := queryChunked(ids, func(chunk []string) error {
-		where, filterArgs := buildRecallEntryWhere(q, false)
+		where, filterArgs := buildRecallEntryWhere(q)
 		placeholders, idArgs := InPlaceholders(chunk)
 		args := slices.Concat(idArgs, filterArgs)
 		rows, err := db.getReader().QueryContext(ctx,
@@ -1526,123 +1553,68 @@ func scanRecallEntryRows(rows *sql.Rows) ([]RecallEntry, error) {
 	return entries, rows.Err()
 }
 
-func buildRecallEntryWhere(q RecallQuery, includeText bool) (string, []any) {
+func buildRecallEntryWhere(q RecallQuery) (string, []any) {
+	b := NewQueryBuilder(SQLiteQueryDialect(), 0)
+	return b.RecallEntryWhere(q), b.Args()
+}
+
+// RecallEntryWhere applies the normalized entry filters on both row stores.
+func (b *QueryBuilder) RecallEntryWhere(q RecallQuery) string {
 	preds := []string{"1=1"}
-	var args []any
 	status := q.Status
 	if status == "" && (q.TrustedOnly || !q.TimeBounded()) {
 		status = corerecall.StatusAccepted
 	}
-	if status != "" {
-		preds = append(preds, "status = ?")
-		args = append(args, status)
-	}
-	if q.Project != "" {
-		preds = append(preds, "project = ?")
-		args = append(args, q.Project)
-	}
-	if q.CWD != "" {
-		preds = append(preds, "cwd = ?")
-		args = append(args, q.CWD)
-	}
-	if q.GitBranch != "" {
-		preds = append(preds, "git_branch = ?")
-		args = append(args, q.GitBranch)
-	}
-	if q.Agent != "" {
-		preds = append(preds, "agent = ?")
-		args = append(args, q.Agent)
-	}
-	if q.Type != "" {
-		preds = append(preds, "type = ?")
-		args = append(args, q.Type)
-	}
-	if q.Scope != "" {
-		preds = append(preds, "scope = ?")
-		args = append(args, q.Scope)
-	}
-	if q.ReviewState != "" {
-		preds = append(preds, "review_state = ?")
-		args = append(args, q.ReviewState)
-	}
-	if q.ExtractorMethod != "" {
-		preds = append(preds, "extractor_method = ?")
-		args = append(args, q.ExtractorMethod)
-	}
-	if q.SourceSessionID != "" {
-		preds = append(preds, "source_session_id = ?")
-		args = append(args, q.SourceSessionID)
-	}
-	if q.SourceEpisodeID != "" {
-		preds = append(preds, "source_episode_id = ?")
-		args = append(args, q.SourceEpisodeID)
-	}
-	if q.SourceRunID != "" {
-		preds = append(preds, "source_run_id = ?")
-		args = append(args, q.SourceRunID)
-	}
-	if q.SupersedesEntryID != "" {
-		preds = append(preds, "supersedes_entry_id = ?")
-		args = append(args, q.SupersedesEntryID)
-	}
-	if q.SupersededByEntryID != "" {
-		preds = append(preds, "superseded_by_entry_id = ?")
-		args = append(args, q.SupersededByEntryID)
+	for _, f := range []struct{ column, value string }{
+		{"status", status}, {"project", q.Project}, {"cwd", q.CWD},
+		{"git_branch", q.GitBranch}, {"agent", q.Agent}, {"type", q.Type},
+		{"scope", q.Scope}, {"review_state", q.ReviewState},
+		{"extractor_method", q.ExtractorMethod}, {"source_session_id", q.SourceSessionID},
+		{"source_episode_id", q.SourceEpisodeID}, {"source_run_id", q.SourceRunID},
+		{"supersedes_entry_id", q.SupersedesEntryID}, {"superseded_by_entry_id", q.SupersededByEntryID},
+	} {
+		if f.value != "" {
+			preds = append(preds, f.column+" = "+b.Add(f.value))
+		}
 	}
 	if bound, _ := recallBound(q.UpdatedSince); bound != "" {
-		preds = append(preds, "updated_at >= ?")
-		args = append(args, bound)
+		preds = append(preds, "updated_at >= "+b.Add(bound))
 	}
 	if bound, _ := recallBound(q.CreatedSince); bound != "" {
-		preds = append(preds, "created_at >= ?")
-		args = append(args, bound)
+		preds = append(preds, "created_at >= "+b.Add(bound))
 	}
 	if q.CursorUpdatedAt != "" {
 		// Bounded lists page oldest change first, so an entry changed
 		// mid-walk moves to the end of the walk and is still returned.
+		dateOp, idOp := "<", ">"
 		if q.TimeBounded() {
-			preds = append(preds,
-				"(updated_at > ? OR (updated_at = ? AND id < ?))")
-		} else {
-			preds = append(preds,
-				"(updated_at < ? OR (updated_at = ? AND id > ?))")
+			dateOp, idOp = ">", "<"
 		}
-		args = append(args,
-			q.CursorUpdatedAt, q.CursorUpdatedAt, q.CursorID)
+		preds = append(preds, fmt.Sprintf("(updated_at %s %s OR (updated_at = %s AND id %s %s))",
+			dateOp, b.Add(q.CursorUpdatedAt), b.Add(q.CursorUpdatedAt), idOp, b.Add(q.CursorID)))
 	}
 	if q.TrustedOnly {
-		preds = append(preds, "review_state = ?")
-		args = append(args, corerecall.ReviewStateHumanReviewed)
-		preds = append(preds, "transferable = 1")
-		preds = append(preds, "provenance_ok = 1")
+		preds = append(preds, "review_state = "+b.Add(corerecall.ReviewStateHumanReviewed),
+			"transferable = "+b.dialect.TrueLiteral(), "provenance_ok = "+b.dialect.TrueLiteral())
 	}
-	if includeText && q.Text != "" {
-		like := "%" + escapeLike(q.Text) + "%"
-		preds = append(preds,
-			"(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR trigger LIKE ? ESCAPE '\\')")
-		args = append(args, like, like, like)
-	}
-	return strings.Join(preds, " AND "), args
+	return strings.Join(preds, " AND ")
 }
 
 func buildRecallEntryTextWhere(terms []string) (string, []any) {
 	return buildRecallTextWhere(terms, "coalesce(title, '') || ' ' || coalesce(body, '') || ' ' || coalesce(trigger, '')")
 }
 
-func buildRecallMetadataWhere(terms []string) (string, []any) {
-	preds := make([]string, 0, len(terms))
-	var args []any
+// RecallMetadataClause supplements lexical matches with context fields.
+func (b *QueryBuilder) RecallMetadataClause(q RecallQuery, terms []string) string {
+	where := b.RecallEntryWhere(q)
+	var matches []string
 	for _, term := range terms {
-		like := "%" + escapeLike(term) + "%"
-		preds = append(preds, `(
-			project LIKE ? ESCAPE '\'
-			OR cwd LIKE ? ESCAPE '\'
-			OR git_branch LIKE ? ESCAPE '\'
-			OR agent LIKE ? ESCAPE '\'
-		)`)
-		args = append(args, like, like, like, like)
+		for _, column := range []string{"project", "cwd", "git_branch", "agent"} {
+			matches = append(matches, b.ContainsPredicate(column, term))
+		}
 	}
-	return strings.Join(preds, " OR "), args
+	return where + " AND (" + strings.Join(matches, " OR ") + ") ORDER BY " +
+		recallStableSQLTieOrder("") + ", updated_at DESC, id ASC"
 }
 
 func mergeRecallEntryCandidateSets(sets ...[]RecallEntry) []RecallEntry {
@@ -1777,22 +1749,24 @@ func recallIDs(entries []RecallEntry) []string {
 func (db *DB) listRecallEvidence(
 	ctx context.Context, ids []string,
 ) (map[string][]RecallEvidence, error) {
+	return readRecallEvidence(ctx, db.getReader(), SQLiteQueryDialect(), ids)
+}
+
+func readRecallEvidence(ctx context.Context, reader messageRowsQuerier, dialect QueryDialect, ids []string) (map[string][]RecallEvidence, error) {
 	result := make(map[string][]RecallEvidence, len(ids))
 	if len(ids) == 0 {
 		return result, nil
 	}
 	err := queryChunked(ids, func(chunk []string) error {
-		args := make([]any, len(chunk))
-		for i, id := range chunk {
-			args[i] = id
-		}
-		rows, err := db.getReader().QueryContext(ctx, `
+		b := NewQueryBuilder(dialect, 0)
+		where := b.ValuesPredicate("entry_id", chunk, true)
+		rows, err := reader.QueryContext(ctx, `
 			SELECT id, entry_id, session_id, message_start_ordinal,
 				message_end_ordinal, message_start_source_uuid,
 				message_end_source_uuid, content_digest, tool_use_id, snippet
 			FROM recall_evidence
-			WHERE entry_id IN (`+listPlaceholders(len(chunk))+`)
-			ORDER BY entry_id ASC, id ASC`, args...)
+			WHERE `+where+`
+			ORDER BY entry_id ASC, id ASC`, b.Args()...)
 		if err != nil {
 			return fmt.Errorf("querying recall evidence: %w", err)
 		}

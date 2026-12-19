@@ -59,6 +59,7 @@ type storeRuntime struct {
 
 	insightCapabilityMu          sync.RWMutex
 	insightGenerationAvailable   bool
+	recallAvailable              atomic.Bool
 	frictionAvailable            atomic.Bool
 	frictionDiagnosticsAvailable atomic.Bool
 	// frictionIssueLinksPresent is set once a pattern read finds
