@@ -197,6 +197,21 @@ func TestRawContentRevisionRetainsHiddenSemanticFields(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEqual(t, digest, got)
 	})
+	terminal := clone()
+	terminal.Messages[0].ToolCalls[0].ResultEvents[0].Terminal = true
+	terminalDigest, err := rawContentRevision(terminal)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, terminalDigest)
+	process := clone()
+	process.Messages[0].ToolCalls[0].ResultEvents[0].ProcessID = "7"
+	processDigest, err := rawContentRevision(process)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, processDigest)
+	evidence := clone()
+	evidence.Session.ExecutionEvidenceJSON = `[{"kind":"gap","reason":"skipped_record"}]`
+	evidenceDigest, err := rawContentRevision(evidence)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, evidenceDigest)
 	t.Run("pull request links", func(t *testing.T) {
 		p := clone()
 		p.Session.PRLinks = []db.PRLink{{

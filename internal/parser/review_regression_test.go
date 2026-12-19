@@ -8,32 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestTerminalProtocols(t *testing.T) {
-	for _, output := range []string{"ok", "Exit code: 0\nWall time: 1", `{"output":"ok","metadata":{"exit_code":0}}`, "Process running with session ID 7\nProcess exited with code 0"} {
-		t.Run(output, func(t *testing.T) {
-			_, terminal := shellResultEvidence(output)
-			require.True(t, terminal, output)
-		})
-	}
-	t.Run("envelope process", func(t *testing.T) {
-		id, _ := shellResultEvidence(`{"output":"Process running with session ID 7"}`)
-		require.Equal(t, "7", id)
-	})
-}
-
 func TestForegroundParsedResults(t *testing.T) {
 	_, messages := runClaudeParserTest(t, "foreground.jsonl", `{"type":"assistant","uuid":"a","timestamp":"2026-01-01T00:00:00.123Z","message":{"content":[{"type":"tool_use","id":"x","name":"Bash","input":{"command":"true"}}]}}`+"\n"+`{"type":"user","uuid":"b","parentUuid":"a","timestamp":"2026-01-01T00:00:01.123Z","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}}`+"\n")
 	require.True(t, messages[len(messages)-1].ToolResults[0].Terminal)
-}
-
-func TestDroppedBranchTerminal(t *testing.T) {
-	session, _ := runClaudeParserTest(t, "branch.jsonl", `{"type":"user","uuid":"u","timestamp":"2026-01-01T00:00:00.123Z","message":{"content":"run"}}
-{"type":"assistant","uuid":"old","parentUuid":"u","timestamp":"2026-01-01T00:00:01.123Z","message":{"id":"old","model":"model-b","content":[{"type":"tool_use","id":"x","name":"Bash","input":{"command":"true"}}]}}
-{"type":"user","uuid":"result","parentUuid":"old","timestamp":"2026-01-01T00:00:02.123Z","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}}
-{"type":"assistant","uuid":"kept","parentUuid":"u","timestamp":"2026-01-01T00:00:03.123Z","message":{"id":"kept","model":"model-a","content":[{"type":"text","text":"retry"}]}}
-`)
-	require.Len(t, session.ExecutionEvidence, 1)
-	require.False(t, session.ExecutionEvidence[0].End.IsZero())
 }
 
 func TestGapNeighbors(t *testing.T) {
@@ -56,8 +33,8 @@ func TestGapNeighbors(t *testing.T) {
 				evidence = session.ExecutionEvidence
 			}
 			require.Len(t, evidence, 1)
-			require.False(t, evidence[0].Start.IsZero())
-			require.False(t, evidence[0].End.IsZero())
+			require.Equal(t, "2026-01-01T00:00:00.123Z", evidence[0].Start.Format(time.RFC3339Nano))
+			require.Equal(t, "2026-01-01T00:00:02.123Z", evidence[0].End.Format(time.RFC3339Nano))
 		})
 	}
 }
@@ -105,15 +82,6 @@ func TestClaudeIncrementalPartialGap(t *testing.T) {
 	require.NoError(t, err)
 	require.Positive(t, consumed)
 	require.Empty(t, evidence)
-}
-
-func TestProtocolMarkersExcludeStdout(t *testing.T) {
-	for _, output := range []string{`{"session_id":7,"output":"Process exited with code 0"}`, "Process running with session ID 7\nOutput:\nProcess exited with code 0", "Script running with cell ID c\nFinal output:\nScript completed"} {
-		t.Run(output, func(t *testing.T) {
-			_, terminal := shellResultEvidence(output)
-			require.False(t, terminal)
-		})
-	}
 }
 
 func TestClaudeDroppedBranchRepeatedCallID(t *testing.T) {

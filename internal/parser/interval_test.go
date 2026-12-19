@@ -67,10 +67,29 @@ func TestCodexIntervalSequentialReuse(t *testing.T) {
 	for i, m := range msgs {
 		require.Len(t, m.ToolCalls, 1)
 		c := m.ToolCalls[0]
+		require.NotEmpty(t, c.ResultEvents)
 		require.Equal(t, time.Date(2026, 1, 1, 0, 0, 2*i, 123000000, time.UTC), c.StartedAt)
 		require.Equal(t, time.Date(2026, 1, 1, 0, 0, 2*i+1, 123000000, time.UTC), c.ResultEvents[0].Timestamp)
 	}
 	require.Len(t, msgs[1].ToolCalls[0].ResultEvents, 2)
+
+	_, msgs = runCodexParserTest(t, "interval.jsonl", `{"type":"session_meta","payload":{"id":"interval","cwd":"/workspace"}}
+{"timestamp":"2026-01-01T00:00:00.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
+{"timestamp":"2026-01-01T00:00:01.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"Process running with session ID 7"}}
+{"timestamp":"2026-01-01T00:00:02.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"first"}}
+{"timestamp":"2026-01-01T00:00:03.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
+{"timestamp":"2026-01-01T00:00:04.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"second"}}`, false)
+	require.Len(t, msgs, 2)
+	for _, m := range msgs {
+		require.Len(t, m.ToolCalls, 1)
+		require.Equal(t, "x", m.ToolCalls[0].ToolUseID)
+	}
+	first, second := msgs[0].ToolCalls[0].ResultEvents, msgs[1].ToolCalls[0].ResultEvents
+	require.Len(t, first, 2)
+	require.Equal(t, "Process running with session ID 7", first[0].Content)
+	require.Equal(t, "first", first[1].Content)
+	require.Len(t, second, 1)
+	require.Equal(t, "second", second[0].Content)
 }
 
 func TestCodexIntervalOverlapOccurrenceChoice(t *testing.T) {
@@ -92,17 +111,4 @@ func TestCodexIntervalCursorRetainsAnsweredCall(t *testing.T) {
 	b.handleFunctionCallOutput(t.Context(), gjson.Parse(`{"call_id":"x","output":"first"}`), time.Time{})
 	_, ok := b.toolCallPosition("x")
 	require.True(t, ok)
-}
-
-func TestCodexIntervalRunningReuseUnresolved(t *testing.T) {
-	_, msgs := runCodexParserTest(t, "interval.jsonl", `{"type":"session_meta","payload":{"id":"interval","cwd":"/workspace"}}
-{"timestamp":"2026-01-01T00:00:00.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
-{"timestamp":"2026-01-01T00:00:01.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"Process running with session ID 7"}}
-{"timestamp":"2026-01-01T00:00:02.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"first"}}
-{"timestamp":"2026-01-01T00:00:03.123Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"x","arguments":"{}"}}
-{"timestamp":"2026-01-01T00:00:04.123Z","type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"second"}}`, false)
-	require.Len(t, msgs, 2)
-	for _, m := range msgs {
-		require.Equal(t, "x", m.ToolCalls[0].ToolUseID)
-	}
 }

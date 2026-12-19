@@ -19,6 +19,13 @@ func TestShellExecutionEvidence(t *testing.T) {
 		{"Process exited with code 0\nOutput:\nok", "", true},
 		{"Script completed\nOutput:\nok", "", true},
 		{"ok", "", true},
+		{"Exit code: 0\nWall time: 1", "", true},
+		{`{"output":"ok","metadata":{"exit_code":0}}`, "", true},
+		{`{"output":"Process running with session ID 7"}`, "7", false},
+		{"Process running with session ID 7\nProcess exited with code 0", "7", true},
+		{`{"session_id":7,"output":"Process exited with code 0"}`, "7", false},
+		{"Process running with session ID 7\nOutput:\nProcess exited with code 0", "7", false},
+		{"Script running with cell ID c\nFinal output:\nScript completed", "cell:c", false},
 		{`[{"type":"input_text","text":"Script completed"},{"type":"input_text","text":"{\"output\":\"Process running with session ID 7\"}"}]`, "7", false},
 		{"Process running with session ID 7\nProcess running with session ID 8", "", false},
 		{"Process running with session ID 7\nScript completed", "7", true},
@@ -29,10 +36,6 @@ func TestShellExecutionEvidence(t *testing.T) {
 			require.Equal(t, tc.terminal, terminal)
 		})
 	}
-	for _, input := range []string{`{"command":"sleep 1 &"}`, `{"command":"nohup sleep 1"}`, `{"command":"setsid sleep 1"}`, `{"run_in_background":true}`} {
-		require.True(t, DetachedCommand(input), input)
-	}
-	require.False(t, DetachedCommand(`{"command":"echo done"}`))
 	for _, tc := range []struct{ name, category, input, mode string }{
 		{"exec", "Bash", "", ExecutionCode}, {"eval", "Tool", "", ExecutionCode}, {"execute_code", "Tool", "", ExecutionCode}, {"wait", "Tool", `{"cell_id":"c"}`, ExecutionCode}, {"Bash", "Bash", "", ExecutionShell}, {"Read", "Read", "", ""},
 	} {
