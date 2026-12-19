@@ -70,6 +70,7 @@ const (
 // (proxies to a running daemon).
 type SessionService interface {
 	InvocationIdentity(ctx context.Context) (*InvocationIdentity, error)
+	InvocationModel(context.Context, InvocationModelRequest) (*InvocationModelResult, error)
 	Get(ctx context.Context, id string) (*SessionDetail, error)
 	// FindSessionIDsByPartial returns IDs containing partial as a literal,
 	// case-sensitive substring, ordered by most recent activity and capped by

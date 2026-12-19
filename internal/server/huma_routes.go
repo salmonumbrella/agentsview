@@ -109,11 +109,11 @@ func configureHuma() {
 			message string,
 			errs ...error,
 		) huma.StatusError {
-			if fixed, _ := ctx.Operation().Metadata["invocationIdentity"].(bool); fixed {
+			if fixed, _ := ctx.Operation().Metadata["invocationFixedErrors"].(string); fixed != "" {
 				if status == http.StatusUnprocessableEntity {
 					status = http.StatusBadRequest
 				}
-				return &apiResponseError{Status: status, Message: "invocation identity request failed"}
+				return &apiResponseError{Status: status, Message: fixed}
 			}
 			for _, err := range errs {
 				if errors.Is(err, db.ErrWriterClosed) {

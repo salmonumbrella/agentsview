@@ -1335,6 +1335,50 @@ func (o *PostAPIV1ImportPlatformSyncRequestOptions) GetHeader() (map[string]stri
 	return nil, nil
 }
 
+// PostAPIV1InvocationsModelRequestOptions is the options needed to make a request to PostAPIV1InvocationsModel.
+type PostAPIV1InvocationsModelRequestOptions struct {
+	Body *PostAPIV1InvocationsModelBody
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *PostAPIV1InvocationsModelRequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.Body != nil {
+		if v, ok := any(o.Body).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Body", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *PostAPIV1InvocationsModelRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *PostAPIV1InvocationsModelRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *PostAPIV1InvocationsModelRequestOptions) GetBody() any {
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *PostAPIV1InvocationsModelRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // GetAPIV1MachinesRequestOptions is the options needed to make a request to GetAPIV1Machines.
 type GetAPIV1MachinesRequestOptions struct {
 	Query *GetAPIV1MachinesQuery
@@ -6615,6 +6659,7 @@ type ClientInterface interface {
 	PostAPIV1ImportPlatformSyncWithResponse(ctx context.Context, options *PostAPIV1ImportPlatformSyncRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1ImportPlatformSyncResp, error)
 	PostAPIV1ImportPlatformSyncStreamWithResponse(ctx context.Context, options *PostAPIV1ImportPlatformSyncRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1ImportPlatformSyncResp, error)
 	GetAPIV1InvocationsIdentityWithResponse(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1InvocationsIdentityResp, error)
+	PostAPIV1InvocationsModelWithResponse(ctx context.Context, options *PostAPIV1InvocationsModelRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1InvocationsModelResp, error)
 	GetAPIV1KataStatusWithResponse(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1KataStatusResp, error)
 	GetAPIV1MachinesWithResponse(ctx context.Context, options *GetAPIV1MachinesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1MachinesResp, error)
 	GetAPIV1MemoryStatusWithResponse(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*GetAPIV1MemoryStatusResp, error)
@@ -14160,6 +14205,230 @@ func (c *Client) GetAPIV1InvocationsIdentityWithResponse(ctx context.Context, re
 					ContentType:   resp.Headers.Get("Content-Type"),
 					ContentLength: len(bodyBytes),
 					TargetType:    "GetAPIV1InvocationsIdentityErrorResponseJSON504",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	default:
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
+// PostAPIV1InvocationsModel Look up recorded invocation model
+func (c *Client) PostAPIV1InvocationsModelWithResponse(ctx context.Context, options *PostAPIV1InvocationsModelRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PostAPIV1InvocationsModelResp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/invocations/model",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/invocations/model")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &PostAPIV1InvocationsModelResp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 200:
+		out.JSON200 = new(PostAPIV1InvocationsModelResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, nil
+	case 400:
+		out.JSON400 = new(PostAPIV1InvocationsModelErrorResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON400); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 401:
+		out.JSON401 = new(PostAPIV1InvocationsModelErrorResponseJSON)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON401); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 403:
+		out.JSON403 = new(PostAPIV1InvocationsModelErrorResponseJSON403)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON403); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON403",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 404:
+		out.JSON404 = new(PostAPIV1InvocationsModelErrorResponseJSON404)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON404); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON404",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 409:
+		out.JSON409 = new(PostAPIV1InvocationsModelErrorResponseJSON409)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON409); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON409",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 422:
+		out.JSON422 = new(PostAPIV1InvocationsModelErrorResponseJSON422)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON422); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON422",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 500:
+		out.JSON500 = new(PostAPIV1InvocationsModelErrorResponseJSON500)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON500); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON500",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 501:
+		out.JSON501 = new(PostAPIV1InvocationsModelErrorResponseJSON501)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON501); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON501",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 502:
+		out.JSON502 = new(PostAPIV1InvocationsModelErrorResponseJSON502)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON502); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON502",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 503:
+		out.JSON503 = new(PostAPIV1InvocationsModelErrorResponseJSON503)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON503); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON503",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	case 504:
+		out.JSON504 = new(PostAPIV1InvocationsModelErrorResponseJSON504)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON504); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "PostAPIV1InvocationsModelErrorResponseJSON504",
 					Body:          bodyBytes,
 					Err:           err,
 				}
@@ -26362,6 +26631,8 @@ type PutAPIV1FrictionPatternsFingerprintIssueBody = FrictionLinkInputBody
 
 type PostAPIV1FrictionRunBody = FrictionRunRequest
 
+type PostAPIV1InvocationsModelBody = InvocationModelBody
+
 type PostAPIV1PushClickhouseBody = DaemonPushRequest
 
 type PostAPIV1PushPgBody = DaemonPushRequest
@@ -28969,6 +29240,30 @@ type GetAPIV1InvocationsIdentityErrorResponseJSON503 = APIErrorResponse
 
 type GetAPIV1InvocationsIdentityErrorResponseJSON504 = APIErrorResponse
 
+type PostAPIV1InvocationsModelResponse = ServiceInvocationModelResult
+
+type PostAPIV1InvocationsModelErrorResponse = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON403 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON404 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON409 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON422 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON500 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON501 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON502 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON503 = APIErrorResponse
+
+type PostAPIV1InvocationsModelErrorResponseJSON504 = APIErrorResponse
+
 type GetAPIV1KataStatusResponse = kata.Status
 
 type GetAPIV1KataStatusErrorResponse = APIErrorResponse
@@ -30890,6 +31185,24 @@ type GetAPIV1InvocationsIdentityResp struct {
 	JSON502      *GetAPIV1InvocationsIdentityErrorResponseJSON502
 	JSON503      *GetAPIV1InvocationsIdentityErrorResponseJSON503
 	JSON504      *GetAPIV1InvocationsIdentityErrorResponseJSON504
+}
+
+type PostAPIV1InvocationsModelResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *PostAPIV1InvocationsModelResponse
+	JSON400      *PostAPIV1InvocationsModelErrorResponse
+	JSON401      *PostAPIV1InvocationsModelErrorResponseJSON
+	JSON403      *PostAPIV1InvocationsModelErrorResponseJSON403
+	JSON404      *PostAPIV1InvocationsModelErrorResponseJSON404
+	JSON409      *PostAPIV1InvocationsModelErrorResponseJSON409
+	JSON422      *PostAPIV1InvocationsModelErrorResponseJSON422
+	JSON500      *PostAPIV1InvocationsModelErrorResponseJSON500
+	JSON501      *PostAPIV1InvocationsModelErrorResponseJSON501
+	JSON502      *PostAPIV1InvocationsModelErrorResponseJSON502
+	JSON503      *PostAPIV1InvocationsModelErrorResponseJSON503
+	JSON504      *PostAPIV1InvocationsModelErrorResponseJSON504
 }
 
 type GetAPIV1KataStatusResp struct {
@@ -34700,6 +35013,19 @@ func (i IntegrationsdocbankMatch) Validate() error {
 	return errors
 }
 
+type InvocationModelBody struct {
+	Agent     string  `json:"agent" validate:"required"`
+	ArchiveID *string `json:"archive_id,omitempty"`
+	At        string  `json:"at" validate:"required"`
+	CallID    *string `json:"call_id,omitempty"`
+	Principal *string `json:"principal,omitempty"`
+	SessionID string  `json:"session_id" validate:"required"`
+}
+
+func (i InvocationModelBody) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(i))
+}
+
 type KataStatus = kata.Status
 
 type MachinesResponse struct {
@@ -35473,6 +35799,14 @@ func (s ServiceFileReferenceOccurrence) Validate() error {
 type ServiceFileReferencesResult = service.FileReferencesResult
 
 type ServiceInvocationIdentity = service.InvocationIdentity
+
+type ServiceInvocationModelResult struct {
+	Agent     *string `json:"agent,omitempty"`
+	MatchedBy *string `json:"matched_by,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
+	State     *string `json:"state,omitempty"`
+}
 
 type ServiceMemoryArchiveStatus struct {
 	Backend  string  `json:"backend" validate:"required"`

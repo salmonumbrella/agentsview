@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -19,7 +20,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/requestsign"
+	"go.kenn.io/agentsview/internal/service"
 	"go.kenn.io/agentsview/internal/testutil"
 )
 
@@ -141,7 +144,7 @@ func TestInvocationIdentityErrorsAndFreshness(t *testing.T) {
 }
 
 func TestInvocationIdentityRestrictedCredentials(t *testing.T) {
-	store := &identityStore{id: "archive-one"}
+	store := &identityStore{Store: dbtest.OpenTestDB(t), id: "archive-one"}
 	s := newRoutedTestServerWithStore(t, store)
 	s.cfg.AuthToken = "signed-bearer-one"
 	var handler http.Handler
@@ -200,6 +203,11 @@ func TestInvocationIdentityRestrictedCredentials(t *testing.T) {
 	first := read("reader-one", secret, http.StatusOK)
 	assert.Equal(t, first, read("reader-one", secret, http.StatusOK))
 	assert.True(t, strings.HasPrefix(first.Principal, "reader:reader-one:"))
+	signer, err := requestsign.NewSigner(ts.URL+"/signed", requestsign.Key{ID: "reader-one", Secret: secret})
+	require.NoError(t, err)
+	client, err := signer.Client(ts.Client())
+	require.NoError(t, err)
+	checkLookupPair(t, client, ts.URL+"/signed", s.cfg.AuthToken, first)
 	writePolicy("reader-two")
 	second := read("reader-two", secret, http.StatusOK)
 	assert.NotEqual(t, first.Principal, second.Principal)
@@ -216,6 +224,13 @@ func TestInvocationIdentityRestrictedCredentials(t *testing.T) {
 	bearer := readIdentity(t, s.Handler(), s.cfg.AuthToken)
 	assert.NotEqual(t, fourth.Principal, bearer.Principal)
 	assert.Equal(t, first.ArchiveID, fourth.ArchiveID)
+	mainHandler := s.Handler()
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "127.0.0.1:0"
+		mainHandler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(main.Close)
+	checkLookupPair(t, main.Client(), main.URL, s.cfg.AuthToken, bearer)
 	store.err = db.ErrArchiveIDMissing
 	read("reader-two", secret, http.StatusServiceUnavailable)
 	store.err = errors.New("fixture-fingerprint " + s.cfg.AuthToken + " " + string(secret))
@@ -264,5 +279,118 @@ func TestInvocationIdentityRejectsUnverifiedCredentials(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		assert.NotContains(t, w.Body.String(), "fixture-token")
 		assert.NotContains(t, w.Body.String(), "principal")
+	}
+}
+
+const (
+	mismatchJSON = `{"state":"unavailable","reason":"archive_mismatch"}`
+	lookupFields = `"agent":"codex","session_id":"private-session","call_id":"private-call","at":"2026-01-01T10:00:01Z"`
+)
+
+func checkLookupPair(t *testing.T, client *http.Client, base, token string, pair identityPair) {
+	t.Helper()
+	for _, tc := range []struct{ fields, want string }{
+		{"", `{"state":"unavailable","reason":"session_not_found"}`},
+		{`,"archive_id":"` + pair.ArchiveID + `","principal":"` + pair.Principal + `"`, `{"state":"unavailable","reason":"session_not_found"}`},
+		{`,"archive_id":"` + pair.ArchiveID + `","principal":"anonymous"`, mismatchJSON},
+		{`,"archive_id":"other","principal":"` + pair.Principal + `"`, mismatchJSON},
+	} {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+invocationModelPath, strings.NewReader("{"+lookupFields+tc.fields+"}"))
+		require.NoError(t, err)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(r)
+		require.NoError(t, err)
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		require.NoError(t, err)
+		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+		assert.JSONEq(t, tc.want, string(data))
+	}
+}
+
+func TestInvocationMismatchBeforeFreshness(t *testing.T) {
+	var logs bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(old) })
+	// No backing store: any session read fails the test.
+	store := &identityStore{id: "archive-one"}
+	s := newRoutedTestServerWithStore(t, store)
+	s.ingestionFreshness = ingestionFreshnessFunc(func(context.Context) bool { assert.Fail(t, "unexpected freshness wait"); return false })
+	h := s.Handler()
+	for _, fields := range []string{
+		`"archive_id":"private-archive"`, `"principal":"private-principal"`, `"principal":""`,
+		`"principal":"` + strings.Repeat("x", 3500) + `"`,
+	} {
+		w := postPair(t, h, "{"+lookupFields+","+fields+"}")
+		assert.Equal(t, 200, w.Code)
+		assert.JSONEq(t, mismatchJSON, w.Body.String())
+	}
+	w := postPair(t, h, `{"at":"bad","archive_id":"private-archive"}`)
+	assert.JSONEq(t, mismatchJSON, w.Body.String())
+	store.err = errors.New("private-error")
+	w = postPair(t, h, "{"+lookupFields+`,"principal":"anonymous"}`)
+	assert.JSONEq(t, mismatchJSON, w.Body.String())
+	assert.Contains(t, logs.String(), "POST /api/v1/invocations/model")
+	for _, value := range []string{"private-", "archive-one", "anonymous"} {
+		assert.NotContains(t, logs.String(), value)
+	}
+}
+
+func postPair(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, invocationModelPath, strings.NewReader(body))
+	r.Host = "127.0.0.1:0"
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("Origin", "http://127.0.0.1:0")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	return w
+}
+
+func TestInvocationPairBody(t *testing.T) {
+	s := newRoutedTestServerWithStore(t, identityStore{id: "archive-one"})
+	body := "{ " + lookupFields + `, "archive_id":"archive-one" }`
+	body += strings.Repeat(" ", 4096-len(body))
+	var got []byte
+	h := s.archiveStaleMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var err error
+		got, err = io.ReadAll(r.Body)
+		assert.NoError(t, err)
+	}))
+	postPair(t, h, body)
+	assert.Equal(t, body, string(got))
+	large := `{"principal":"wrong"}` + strings.Repeat(" ", 5000)
+	postPair(t, h, large)
+	assert.Equal(t, large[:4097], string(got))
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{large, 413}, {`{"principal":"private-value"`, 400}, {"{" + lookupFields + `,"principal":42}`, 400},
+	} {
+		w := postPair(t, s.Handler(), tc.body)
+		assert.Equal(t, tc.status, w.Code)
+		assert.NotContains(t, w.Body.String(), "private-")
+	}
+}
+
+func TestInvocationPairHTTPOnly(t *testing.T) {
+	s := newRoutedTestServerWithStore(t, identityStore{})
+	api := s.api.OpenAPI()
+	schema := api.Paths[invocationModelPath].Post.RequestBody.Content["application/json"].Schema
+	if schema.Ref != "" {
+		schema = api.Components.Schemas.SchemaFromRef(schema.Ref)
+	}
+	for field, name := range map[string]string{"archive_id": "ArchiveID", "principal": "Principal"} {
+		require.NotNil(t, schema.Properties[field])
+		assert.Equal(t, "string", schema.Properties[field].Type)
+		assert.NotContains(t, schema.Required, field)
+		_, exists := reflect.TypeFor[service.InvocationModelRequest]().FieldByName(name)
+		assert.False(t, exists)
 	}
 }

@@ -978,3 +978,7 @@ func (s *stubGetService) CommitSessions(context.Context, []string, string) (*db.
 func (s *stubGetService) InvocationIdentity(context.Context) (*service.InvocationIdentity, error) {
 	panic("InvocationIdentity not expected")
 }
+
+func (*stubGetService) InvocationModel(context.Context, service.InvocationModelRequest) (*service.InvocationModelResult, error) {
+	panic("unexpected InvocationModel call")
+}

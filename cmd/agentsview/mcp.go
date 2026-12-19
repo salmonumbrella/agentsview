@@ -808,3 +808,9 @@ func (s *mcpDaemonService) InvocationIdentity(ctx context.Context) (*service.Inv
 		return svc.InvocationIdentity(ctx)
 	})
 }
+
+func (s *mcpDaemonService) InvocationModel(ctx context.Context, req service.InvocationModelRequest) (*service.InvocationModelResult, error) {
+	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (*service.InvocationModelResult, error) {
+		return svc.InvocationModel(ctx, req)
+	})
+}

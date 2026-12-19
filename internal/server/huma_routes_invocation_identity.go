@@ -14,7 +14,7 @@ func (s *Server) registerInvocationIdentityRoutes() {
 	group := huma.NewGroup(s.api, "/api/v1")
 	configureRouteGroup(group, "Invocations")
 	registerRoute(group, http.MethodGet, "/invocations/identity", "Get invocation archive and caller identity", s.humaInvocationIdentity,
-		func(op *huma.Operation) { op.Metadata = map[string]any{"invocationIdentity": true} })
+		fixedInvocationErrors("invocation identity request failed"))
 }
 
 func (s *Server) humaInvocationIdentity(ctx context.Context, _ *emptyInput) (*jsonOutput[service.InvocationIdentity], error) {

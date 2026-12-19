@@ -1,0 +1,9 @@
+{"type": "session_meta", "timestamp": "2026-01-01T10:00:00.100Z", "payload": {"id": "invocation-codex", "cwd": "/tmp/example"}}
+{"type": "event_msg", "timestamp": "2026-01-01T10:00:01.100Z", "payload": {"type": "task_started", "turn_id": "turn-model-0"}}
+{"type": "turn_context", "timestamp": "2026-01-01T10:00:01.100Z", "payload": {"model": "model-0", "turn_id": "turn-model-0"}}
+{"type": "response_item", "timestamp": "2026-01-01T10:00:01.100Z", "payload": {"type": "function_call", "name": "exec_command", "call_id": "invocation-call-0", "arguments": "{\"cmd\": \"kata list\"}"}}
+{"type": "event_msg", "timestamp": "2026-01-01T10:00:02.100Z", "payload": {"type": "task_started", "turn_id": "turn-model-1"}}
+{"type": "turn_context", "timestamp": "2026-01-01T10:00:02.100Z", "payload": {"model": "model-1", "turn_id": "turn-model-1"}}
+{"type": "response_item", "timestamp": "2026-01-01T10:00:02.100Z", "payload": {"type": "function_call", "name": "shell", "call_id": "invocation-call-1", "arguments": "{\"cmd\": \"kata list\"}"}}
+{"type": "response_item", "timestamp": "2026-01-01T10:00:02.900Z", "payload": {"type": "function_call_output", "call_id": "invocation-call-1", "output": "Process exited with code 0"}}
+{"type": "response_item", "timestamp": "2026-01-01T10:00:03.900Z", "payload": {"type": "function_call_output", "call_id": "invocation-call-0", "output": "Process exited with code 0"}}

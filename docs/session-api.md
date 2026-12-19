@@ -1974,3 +1974,35 @@ eligible prompt means no turn. A squash commit made hours after the session
 went quiet therefore has no suggested turn. Rebased commits use their preserved
 author time. This time rule adapts
 [Pando's fallback](https://github.com/backnotprop/pando/blob/80c8f91f3c445b080d49a95d7600ca6a348e9828/worker/src/understand/lookups.ts).
+
+## Invocation model lookup
+
+`POST /api/v1/invocations/model` accepts `agent`, the native `session_id`,
+RFC 3339 `at`, and optional `call_id`. It returns model metadata only:
+`{"state":"recorded","agent":"codex","model":"model-name","matched_by":"window"}`
+or `{"state":"unavailable","reason":"not_ingested"}`. The body limit is
+4 KiB. The response is never cacheable. Existing bearer authentication applies;
+a restricted listener also requires the signed reader grant.
+
+On API version 81 or later, read [invocation identity](#invocation-identity)
+before queuing a lookup. Save both values with the write and send them unchanged
+as `archive_id` and `principal` in the POST body. Each field is optional. The
+server checks every supplied value before waiting for freshness or reading
+sessions. If a value differs or the server cannot read the expected identity,
+it returns HTTP 200 with `{"state":"unavailable","reason":"archive_mismatch"}`.
+This result is final. Never retry the write against a new identity.
+
+Retry only `not_ingested` and `session_not_found`. Other reasons are `redacted`,
+`session_ambiguous`, `incomplete`, `ambiguous`, `not_found`, `no_model`,
+`synthetic`, `inherited`, and `clock`. The lookup uses an inclusive 100 ms
+window on either side of `at`; times over five seconds in the future return
+`clock`. These bounds assume processes share the machine's clock.
+
+A recorded answer requires a bounded direct foreground `kata` command. Calls
+left running in the background on another model make window matches ambiguous
+until terminal evidence arrives. Call IDs disambiguate only when all overlapping
+calls use proven top-level Codex `exec_command`/`shell` or OMP `bash` modes.
+Code-mode and nested execution fall back to the window comparison. An orphaned
+call without a result, or a launch without its ingested child, keeps the lookup
+`not_ingested`. Mirrors cannot inspect local child-repair queues and rely on
+verified links, child end evidence and transcript progress.
