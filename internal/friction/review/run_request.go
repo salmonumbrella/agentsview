@@ -81,7 +81,7 @@ func (r *Runner) Run(
 	exclusive func(func() error) error, onReport func(Report),
 ) error {
 	if req.Date == "" && !req.Rebuild && !req.DryRun {
-		return r.catchUp(ctx, exclusive, req.ReviewSession, onReport)
+		return r.catchUp(ctx, exclusive, req.ReviewSession, onReport, nil)
 	}
 	date := req.Date
 	if date == "" {

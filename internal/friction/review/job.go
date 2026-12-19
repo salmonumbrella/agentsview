@@ -20,7 +20,7 @@ func Job(r *Runner, exclusive func(func() error) error) poller.Job {
 }
 
 // JobWithSuccessfulCatchUp runs dependent work outside the archive barrier
-// once the friction catch-up completes successfully.
+// once the friction catch-up completes without a failed or deferred day.
 func JobWithSuccessfulCatchUp(
 	r *Runner, exclusive func(func() error) error, afterSuccess func(context.Context),
 ) poller.Job {
@@ -31,9 +31,10 @@ func JobWithSuccessfulCatchUp(
 		Cooldown:   10 * time.Minute,
 		RunAtStart: true,
 		Run: func(ctx context.Context) error {
-			catchUpErr := r.catchUp(ctx, exclusive, nil, nil)
+			deferred := false
+			catchUpErr := r.catchUp(ctx, exclusive, nil, nil, func() { deferred = true })
 			afterErr := r.runAfterCatchUp(ctx)
-			if catchUpErr == nil && afterSuccess != nil && ctx.Err() == nil {
+			if catchUpErr == nil && !deferred && afterSuccess != nil && ctx.Err() == nil {
 				afterSuccess(ctx)
 			}
 			return errors.Join(catchUpErr, afterErr)

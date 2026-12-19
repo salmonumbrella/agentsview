@@ -2922,19 +2922,22 @@ charges on that OpenAI project.
 
 Inputs include session metadata, derived friction detector names and recurrence
 counts, accepted Recall entries with source provenance, and diagnostic message
-ordinals. The pass never fetches raw transcripts or compaction summaries. To check for contradictions,
-a request can include previously promoted evidence from the same machine and
-session or project. Digests remain in the archive
+ordinals. The pass never fetches raw transcripts or compaction summaries.
+To check for contradictions, a request can include previously promoted evidence
+from the same machine and session or project. Digests remain in the archive
 and do not change Recall or write to a wiki.
 
 The timezone defaults to the source's local timezone. The daemon checks at
 startup and about once per hour, after the Friction Log pass if enabled. A
-fresh machine starts with yesterday and
-catch-up then fills missing dates within the preceding seven complete local
-days. Today's partial evidence is excluded. If a run fails, its day remains
-eligible for retry. Correct the configuration or credentials and use
-[`dream run --date`](/docs/commands/#agentsview-dream) to retry a specific
-complete day. Repeat runs reuse successful snapshots. Removing their source sessions or
+fresh machine starts with yesterday and catch-up then fills missing dates
+within the preceding seven complete local days. Today's partial evidence is
+excluded. If a run fails, its day remains eligible for retry.
+
+A failed Friction Log pass or an unfinished date in its rolling backfill window
+defers scheduled dream runs. Fix recurring friction errors to resume the
+schedule. Use [`dream run --date`](/docs/commands/#agentsview-dream) to retry
+a specific complete day or build it with the evidence already stored.
+Repeat runs reuse successful snapshots. Removing their source sessions or
 retracting their source Recall entries can invalidate the affected snapshots.
 
 Omit `types` to skip the type question, or supply 2–255 distinct labels.
