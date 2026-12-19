@@ -687,6 +687,17 @@ CREATE INDEX IF NOT EXISTS idx_sessions_friction_activity
     ON sessions(COALESCE(ended_at, started_at))
     WHERE deleted_at IS NULL;
 
+CREATE TABLE IF NOT EXISTS dream_digests (
+    source_archive_id TEXT NOT NULL,
+    machine           TEXT NOT NULL,
+    date              TEXT NOT NULL,
+    timezone          TEXT NOT NULL,
+    built_at          TIMESTAMPTZ NOT NULL,
+    snapshot_json     TEXT NOT NULL,
+    revision          TEXT NOT NULL,
+    PRIMARY KEY (source_archive_id, machine, date)
+);
+
 CREATE TABLE IF NOT EXISTS friction_digests (
     date             TEXT PRIMARY KEY,
     timezone         TEXT NOT NULL,
@@ -2857,6 +2868,7 @@ func pushSchemaCurrent(ctx context.Context, db *sql.DB) bool {
 		!pgHasTable(ctx, db, "source_worktree_project_mappings") ||
 		!pgHasTable(ctx, db, "source_worktree_project_mapping_scopes") ||
 		!pgHasTable(ctx, db, "diagnostic_events") ||
+		!pgHasTable(ctx, db, "dream_digests") ||
 		!pgHasTable(ctx, db, "friction_digests") ||
 		!pgHasTable(ctx, db, "friction_digest_sessions") ||
 		!pgHasTable(ctx, db, "friction_patterns") ||

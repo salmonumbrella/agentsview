@@ -159,3 +159,22 @@ func validatedTimezoneName(name string) string {
 	}
 	return name
 }
+
+// DateStart returns the first instant of a UTC calendar date in loc.
+// A skipped date starts at the following date.
+func DateStart(day time.Time, loc *time.Location) time.Time {
+	// Search offset intervals in time order so gaps and repeated midnights
+	// resolve to the earliest valid instant. Two days cover all IANA UTC offsets.
+	for cursor := day.Add(-48 * time.Hour).In(loc); ; {
+		_, offset := cursor.Zone()
+		_, end := cursor.ZoneBounds()
+		candidate := day.Add(-time.Duration(offset) * time.Second).In(loc)
+		if candidate.Before(cursor) {
+			candidate = cursor
+		}
+		if end.IsZero() || candidate.Before(end) {
+			return candidate
+		}
+		cursor = end
+	}
+}

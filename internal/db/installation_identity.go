@@ -13,7 +13,8 @@ const archiveMachineKeysSQL = `SELECT machine FROM sessions
 	UNION SELECT machine FROM worktree_project_mappings
 	UNION SELECT machine FROM project_identity_observations
 	UNION SELECT machine FROM session_project_identity_snapshots
-	UNION SELECT machine FROM local_session_source_baselines`
+	UNION SELECT machine FROM local_session_source_baselines
+	UNION SELECT machine FROM dream_digests`
 
 type MachineIdentityCandidate struct {
 	Machine       string
@@ -200,6 +201,13 @@ func adoptMachineRowsTx(ctx context.Context, tx *sql.Tx, machine, identity strin
 		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET machine = ? WHERE machine = ?", identity, machine); err != nil {
 			return fmt.Errorf("adopting %s: %w", table, err)
 		}
+	}
+	// The key and embedded machine move together. A collision on the target
+	// day aborts adoption rather than discarding either immutable decision.
+	if _, err := tx.ExecContext(ctx, `UPDATE dream_digests SET machine = ?,
+        snapshot_json = json_set(snapshot_json, '$.machine', ?) WHERE machine = ?`,
+		identity, identity, machine); err != nil {
+		return fmt.Errorf("adopting dream digests for %q: %w", machine, err)
 	}
 	// Keep session IDs and content untouched. Advancing the normal write marker
 	// makes both mirrors publish the changed machine, even for orphaned history.

@@ -616,6 +616,7 @@ func setPushSchemaProbeCurrent(state *schemaProbeState) {
 		"cursor_usage_events":                             true,
 		"cursor_usage_conversations":                      true,
 		"friction_findings":                               true,
+		"dream_digests":                                   true,
 		"friction_digests":                                true,
 		"friction_digest_sessions":                        true,
 		"friction_patterns":                               true,

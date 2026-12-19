@@ -333,6 +333,18 @@ func (db *DB) CopyRecallEntriesFrom(ctx context.Context, sourcePath string) erro
 		return fmt.Errorf("reconciling copied recall evidence: %w", err)
 	}
 
+	// The digest copy precedes orphan and Recall restoration. A parser
+	// exclusion can leave a frozen decision without its source in the
+	// replacement archive even though no DELETE trigger ran there.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dream_digests WHERE (machine,date) IN (
+        SELECT ds.machine,ds.date FROM dream_digest_sources ds
+        WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE id=ds.session_id)
+           OR (ds.candidate_id LIKE 'recall:%' AND NOT EXISTS (
+               SELECT 1 FROM recall_entries WHERE id=substr(ds.candidate_id,8)
+                 AND status='accepted' AND provenance_ok=1))
+    )`); err != nil {
+		return fmt.Errorf("checking copied dream sources: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit recall copy: %w", err)
 	}
