@@ -1038,7 +1038,7 @@ func (s *Server) Handler() http.Handler {
 				s.protectedPath,
 				corsMiddleware(
 					allowedOrigins, bindAll, s.cfg.Port, bindAllIPs,
-					gzipMiddleware(s.archiveStaleMiddleware(logMiddleware(s.mux))),
+					gzipMiddleware(s.invocationPairMiddleware(logMiddleware(s.archiveStaleMiddleware(s.mux)))),
 				),
 			),
 		)),
@@ -1110,9 +1110,6 @@ func (s *Server) collectionOff() bool {
 
 func (s *Server) archiveStaleMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == invocationModelPath && !s.checkInvocationPair(w, r) {
-			return
-		}
 		// A session push reads no local sources and returns no archive rows;
 		// its handler reports pending rebuilds in its own error contract.
 		if r.URL.Path == sessionPushPath {

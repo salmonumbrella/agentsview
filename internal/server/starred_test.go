@@ -1,7 +1,9 @@
 package server_test
 
 import (
+	"bytes"
 	"database/sql"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,7 +57,11 @@ func TestStarSessionReturns503WhileWriterClosed(t *testing.T) {
 		{http.MethodPost, "/api/v1/export/conversations/initialize"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
+			var logs bytes.Buffer
+			defer log.SetOutput(log.Writer())
+			log.SetOutput(&logs)
 			w := te.requestJSON(t, tc.method, tc.path, `{}`)
+			assert.Contains(t, logs.String(), tc.method+" "+tc.path)
 			require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
 			assert.Equal(t, "5", w.Header().Get("Retry-After"))
 			assert.Contains(t, w.Body.String(), "archive is read-only for a maintenance pass; retry after it finishes")

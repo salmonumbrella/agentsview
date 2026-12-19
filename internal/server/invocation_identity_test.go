@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -376,12 +377,35 @@ func postPair(t *testing.T, h http.Handler, body string) *httptest.ResponseRecor
 	return w
 }
 
+func TestInvocationBodyReadTimeout(t *testing.T) {
+	h := newRoutedTestServerWithStore(t, identityStore{}).Handler()
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{
+		{os.ErrDeadlineExceeded, http.StatusRequestTimeout},
+		{errors.New("private-error"), http.StatusInternalServerError},
+		{&http.MaxBytesError{Limit: 10}, http.StatusRequestEntityTooLarge},
+	} {
+		body := io.MultiReader(strings.NewReader("private-input"), iotest.ErrReader(tc.err))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, invocationModelPath, body)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Host = "127.0.0.1:0"
+		r.Header.Set("Origin", "http://127.0.0.1:0")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, tc.status, w.Code)
+		assert.JSONEq(t, `{"error":"invalid invocation model request"}`, w.Body.String())
+	}
+}
+
 func TestInvocationPairBody(t *testing.T) {
 	s := newRoutedTestServerWithStore(t, identityStore{id: "archive-one"})
 	body := "{ " + lookupFields + `, "archive_id":"archive-one","principal":"anonymous" }`
 	body += strings.Repeat(" ", 4096-len(body))
 	var got []byte
-	h := invocationCachePolicy(s.archiveStaleMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	h := invocationCachePolicy(s.invocationPairMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		var err error
 		got, err = io.ReadAll(r.Body)
 		assert.NoError(t, err)
@@ -409,6 +433,23 @@ func TestInvocationPairHTTPOnly(t *testing.T) {
 	schema := api.Paths[invocationModelPath].Post.RequestBody.Content["application/json"].Schema
 	if schema.Ref != "" {
 		schema = api.Components.Schemas.SchemaFromRef(schema.Ref)
+	}
+	for _, tc := range []struct {
+		fields string
+		valid  bool
+	}{
+		{"", true},
+		{`,"archive_id":"a","principal":"p"`, true},
+		{`,"archive_id":"a"`, false},
+		{`,"principal":"p"`, false},
+		{`,"archive_id":"","principal":"p"`, false},
+		{`,"archive_id":"a","principal":""`, false},
+	} {
+		var body map[string]any
+		require.NoError(t, json.Unmarshal([]byte("{"+lookupFields+tc.fields+"}"), &body))
+		result := &huma.ValidateResult{}
+		huma.Validate(api.Components.Schemas, schema, &huma.PathBuffer{}, huma.ModeWriteToServer, body, result)
+		assert.Equal(t, tc.valid, len(result.Errors) == 0, "%s: %v", tc.fields, result.Errors)
 	}
 	for field, name := range map[string]string{"archive_id": "ArchiveID", "principal": "Principal"} {
 		require.NotNil(t, schema.Properties[field])

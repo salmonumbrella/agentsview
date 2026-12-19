@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -21,8 +22,8 @@ const invocationModelBodyLimit = 4096
 
 type invocationModelBody struct {
 	service.InvocationModelRequest
-	ArchiveID string `json:"archive_id,omitempty"`
-	Principal string `json:"principal,omitempty"`
+	ArchiveID string `json:"archive_id,omitempty" minLength:"1" dependentRequired:"principal"`
+	Principal string `json:"principal,omitempty" minLength:"1" dependentRequired:"archive_id"`
 }
 
 type invocationModelInput struct {
@@ -103,6 +104,15 @@ func invocationBinding(body []byte) (*service.InvocationIdentity, error) {
 	return &service.InvocationIdentity{ArchiveID: id, Principal: caller}, nil
 }
 
+func (s *Server) invocationPairMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == invocationModelPath && !s.checkInvocationPair(w, r) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Check the pair before access logging, freshness waits and session reads.
 func (s *Server) checkInvocationPair(w http.ResponseWriter, r *http.Request) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, invocationModelBodyLimit+1))
@@ -110,8 +120,18 @@ func (s *Server) checkInvocationPair(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusRequestEntityTooLarge, "invalid invocation model request")
 		return false
 	}
-	expected, decodeErr := invocationBinding(body)
-	if err != nil || decodeErr != nil {
+	if err != nil {
+		status := http.StatusInternalServerError
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status = http.StatusRequestEntityTooLarge
+		} else if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+			status = http.StatusRequestTimeout
+		}
+		writeError(w, status, "invalid invocation model request")
+		return false
+	}
+	expected, err := invocationBinding(body)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid invocation model request")
 		return false
 	}

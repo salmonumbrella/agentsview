@@ -35015,10 +35015,10 @@ func (i IntegrationsdocbankMatch) Validate() error {
 
 type InvocationModelBody struct {
 	Agent     string  `json:"agent" validate:"required"`
-	ArchiveID *string `json:"archive_id,omitempty"`
+	ArchiveID *string `json:"archive_id,omitempty" validate:"omitempty,min=1"`
 	At        string  `json:"at" validate:"required"`
 	CallID    *string `json:"call_id,omitempty"`
-	Principal *string `json:"principal,omitempty"`
+	Principal *string `json:"principal,omitempty" validate:"omitempty,min=1"`
 	SessionID string  `json:"session_id" validate:"required"`
 }
 

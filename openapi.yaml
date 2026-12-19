@@ -6346,16 +6346,23 @@ components:
       type: object
     InvocationModelBody:
       additionalProperties: false
+      dependentRequired:
+        archive_id:
+          - principal
+        principal:
+          - archive_id
       properties:
         agent:
           type: string
         archive_id:
+          minLength: 1
           type: string
         at:
           type: string
         call_id:
           type: string
         principal:
+          minLength: 1
           type: string
         session_id:
           type: string
