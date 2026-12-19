@@ -857,3 +857,16 @@ func deletePGExcludedTrashedSessionRows(ctx context.Context, tx *sql.Tx, ids []s
 	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ANY($1)`, ids)
 	return err
 }
+
+// GetArchiveID reads the serving schema's identity, not a pushing source's ID.
+func (s *Store) GetArchiveID(ctx context.Context) (string, error) {
+	var id string
+	err := s.pg.QueryRowContext(ctx, `SELECT value FROM sync_metadata WHERE key = 'archive_id'`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && id == "" {
+		return "", db.ErrArchiveIDMissing
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}

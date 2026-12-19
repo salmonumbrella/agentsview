@@ -7875,6 +7875,17 @@ components:
         - integration
         - occurrences
       type: object
+    ServiceInvocationIdentity:
+      additionalProperties: false
+      properties:
+        archive_id:
+          type: string
+        principal:
+          type: string
+      required:
+        - archive_id
+        - principal
+      type: object
     ServiceMemoryArchiveStatus:
       additionalProperties: false
       properties:
@@ -18835,6 +18846,79 @@ paths:
       summary: Publish insight
       tags:
         - Insights
+  /api/v1/invocations/identity:
+    get:
+      operationId: get-api-v1-invocations-identity
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceInvocationIdentity"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Service Unavailable
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Gateway Timeout
+      summary: Get invocation archive and caller identity
+      tags:
+        - Invocations
   /api/v1/kata/status:
     get:
       operationId: get-api-v1-kata-status

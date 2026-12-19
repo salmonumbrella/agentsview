@@ -30,6 +30,29 @@ agentsview session list --server http://127.0.0.1:8080 --json
 agentsview session search "regression" --pg --json
 ```
 
+## Invocation identity
+
+`GET /api/v1/invocations/identity` takes no session or call identifiers and returns
+only the archive and authenticated caller:
+
+```json
+{ "archive_id": "stable-archive-id", "principal": "opaque-caller-identity" }
+```
+
+The response uses `Cache-Control: no-store` and follows archive freshness waits.
+The same credentials and archive produce the same pair across daemon restarts.
+Bearer authentication identifies the accepted token. On the signed reader
+listener, the principal also identifies the admitted signing key and its secret;
+rotating either credential changes the principal. With authentication off, the
+principal is `anonymous`, even if the request supplies a bearer token.
+
+SQLite preserves its archive ID across archive rebuilds. PostgreSQL mirrors and
+hosted tenants each keep an ID in their schema's `sync_metadata`; schema setup
+or owner provisioning creates it once. ClickHouse uses its database UUID.
+An Ordinary-engine ClickHouse database has no usable UUID. A missing archive ID
+returns HTTP 503; other identity read failures return a fixed HTTP 500 error.
+Neither errors nor access logs include credentials or their fingerprints.
+
 ## Stability
 
 - **Additive-only.** New fields may appear at any time, and existing fields are

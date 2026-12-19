@@ -141,3 +141,50 @@ func TestVerifierRechecksRevocationAfterBody(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	assert.GreaterOrEqual(t, reads, 2)
 }
+
+func TestVerifiedKeyContextAfterAdmission(t *testing.T) {
+	key := signingKey(t)
+	id, fp := KeyFromContext(t.Context())
+	assert.Empty(t, id)
+	assert.Empty(t, fp)
+	state := filepath.Join(t.TempDir(), "replay.db")
+	require.NoError(t, InitReplay(t.Context(), state))
+	replay, err := OpenReplay(t.Context(), state)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, replay.Close()) })
+	var v *Verifier
+	calls := 0
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			id, fp := KeyFromContext(r.Context())
+			assert.Equal(t, key.ID, id)
+			assert.Len(t, fp, 32)
+			assert.NotContains(t, fp, string(key.Secret))
+			w.WriteHeader(http.StatusNoContent)
+		}), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id, fp := KeyFromContext(r.Context())
+				assert.Empty(t, id)
+				assert.Empty(t, fp)
+				next.ServeHTTP(w, r)
+			})
+		}, nil).ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	v, err = NewVerifier(VerifyConfig{ExternalURL: ts.URL, Replay: replay, Keys: func() (map[string]Key, error) { return map[string]Key{key.ID: key}, nil }})
+	require.NoError(t, err)
+	signer, err := NewSigner(ts.URL, key)
+	require.NoError(t, err)
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/api", nil)
+	require.NoError(t, err)
+	r.Header.Set("Authorization", "Bearer fixture-token")
+	require.NoError(t, signer.Sign(r))
+	for _, status := range []int{http.StatusNoContent, http.StatusConflict} {
+		response, err := ts.Client().Do(r.Clone(t.Context()))
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		assert.Equal(t, status, response.StatusCode)
+	}
+	assert.Equal(t, 1, calls)
+}

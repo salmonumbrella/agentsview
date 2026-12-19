@@ -2,8 +2,11 @@ package requestsign
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -195,8 +198,25 @@ func (v *Verifier) bodyStage(
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		r.ContentLength = int64(len(body))
-		next.ServeHTTP(w, r)
+		fingerprint := sha256.New()
+		_, _ = fingerprint.Write([]byte("agentsview/invocation-key/v1\x00"))
+		_, _ = fingerprint.Write(signed.key.Secret)
+		identity := verifiedKeyIdentity{signed.key.ID, hex.EncodeToString(fingerprint.Sum(nil)[:16])}
+		ctx := context.WithValue(r.Context(), verifiedKeyContextKey{}, identity)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+type (
+	verifiedKeyContextKey struct{}
+	verifiedKeyIdentity   struct{ id, fingerprint string }
+)
+
+// KeyFromContext returns the admitted signing key's ID and secret fingerprint.
+// It returns empty values before signature, policy and replay admission succeed.
+func KeyFromContext(ctx context.Context) (id, fingerprint string) {
+	identity, _ := ctx.Value(verifiedKeyContextKey{}).(verifiedKeyIdentity)
+	return identity.id, identity.fingerprint
 }
 
 // readAndAdmit buffers the signed body, checks its digest, rechecks the key and

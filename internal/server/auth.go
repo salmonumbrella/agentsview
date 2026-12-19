@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"log"
 	"net"
@@ -24,6 +26,7 @@ const (
 	ctxKeyRawSyncIdentity
 	ctxKeyRestrictedIngress
 	ctxKeyRestrictedIngressPrefix
+	ctxKeyTokenFingerprint
 )
 
 // isRemoteAuth returns true if the request was authenticated as a
@@ -219,6 +222,8 @@ func (s *Server) authMiddlewareRequired(next http.Handler, force bool) http.Hand
 		// Mark this request as authenticated remote so downstream
 		// middleware (host-check, CORS) can relax restrictions.
 		ctx := context.WithValue(r.Context(), ctxKeyRemoteAuth, true)
+		fingerprint := sha256.Sum256([]byte("agentsview/invocation-principal/v1\x00" + token))
+		ctx = context.WithValue(ctx, ctxKeyTokenFingerprint, hex.EncodeToString(fingerprint[:16]))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

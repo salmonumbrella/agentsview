@@ -1094,7 +1094,7 @@ func archiveSessionRead(r *http.Request) bool {
 	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/commits/sessions" {
 		return true
 	}
-	return r.Method == http.MethodGet && (r.URL.Path == "/api/v1/recent-edits" || r.URL.Path == "/api/v1/session-ids/resolve" || r.URL.Path == "/api/v1/session-stats" || r.URL.Path == "/api/v1/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/") || r.URL.Path == "/api/v1/search" || strings.HasPrefix(r.URL.Path, "/api/v1/search/"))
+	return r.Method == http.MethodGet && (r.URL.Path == "/api/v1/invocations/identity" || r.URL.Path == "/api/v1/recent-edits" || r.URL.Path == "/api/v1/session-ids/resolve" || r.URL.Path == "/api/v1/session-stats" || r.URL.Path == "/api/v1/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/") || r.URL.Path == "/api/v1/search" || strings.HasPrefix(r.URL.Path, "/api/v1/search/"))
 }
 
 // CollectionOff reports whether a writable local archive has no collector.
@@ -1108,6 +1108,9 @@ func (s *Server) collectionOff() bool {
 
 func (s *Server) archiveStaleMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/invocations/identity" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		// A session push reads no local sources and returns no archive rows;
 		// its handler reports pending rebuilds in its own error contract.
 		if r.URL.Path == sessionPushPath {

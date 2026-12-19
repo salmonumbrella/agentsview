@@ -88,6 +88,12 @@ token protects viewer APIs, while device credentials and scoped tokens protect
 raw-sync routes separately. For ordinary one-way pushes from local SQLite
 archives instead of hosted raw custody, see [PostgreSQL Sync](/docs/pg-sync/).
 
+Owner provisioning also creates a stable `archive_id` row in the tenant schema's
+`sync_metadata`. Re-running provisioning upgrades an already-bound tenant and
+keeps an existing ID. The signed `reader` grant permits
+`GET /api/v1/invocations/identity`, which reports that ID and the admitted
+caller's principal without returning credentials.
+
 Run explicit provisioning with the owner target:
 
 ```bash

@@ -48,6 +48,7 @@ filter:
       - post-api-v1-recall-query
       - post-api-v1-recall-import
       - get-api-v1-secrets
+      - get-api-v1-invocations-identity
       - get-api-v1-kata-status
       - post-api-v1-secrets-scan
       - get-api-v1-projects

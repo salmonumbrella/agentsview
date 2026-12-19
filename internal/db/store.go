@@ -22,6 +22,9 @@ func (readOnlyError) Error() string { return "not available in remote mode" }
 // they implement the same capability surface. The backendcontract package
 // centralizes compile-time assertions for every concrete provider.
 type Store interface {
+	// GetArchiveID identifies the complete serving archive, including a replica.
+	GetArchiveID(ctx context.Context) (string, error)
+
 	// Cursor pagination.
 	SetCursorSecret(secret []byte)
 	EncodeCursor(c SessionCursor) string

@@ -974,3 +974,7 @@ func (s *stubGetService) SessionCommits(context.Context, string) (*db.SessionCom
 func (s *stubGetService) CommitSessions(context.Context, []string, string) (*db.CommitSessionList, error) {
 	panic("CommitSessions not expected")
 }
+
+func (s *stubGetService) InvocationIdentity(context.Context) (*service.InvocationIdentity, error) {
+	panic("InvocationIdentity not expected")
+}
