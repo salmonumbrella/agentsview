@@ -29,10 +29,12 @@ func (s *Store) SessionSourceChanged(err error) bool {
 func (s *Store) SessionSourceBinding(ctx context.Context, id string) (string, error) {
 	var published, content, newest uint64
 	var stored sql.NullInt64
+	var toolCalls uint64
+	var facts int
 	// message_count can exceed the stored rows (metadata-only sessions, usage-only archives), so compare against what the push stored.
 	err := s.queryRowContext(ctx,
-		"SELECT push_version, content_version, rows_version, stored_message_count FROM sessions PREWHERE id = ? WHERE deleted_at IS NULL", id,
-	).Scan(&published, &content, &newest, &stored)
+		"SELECT push_version, content_version, rows_version, stored_message_count, fact_tool_calls, dashboard_facts_version FROM sessions PREWHERE id = ? WHERE deleted_at IS NULL", id,
+	).Scan(&published, &content, &newest, &stored, &toolCalls, &facts)
 	if errors.Is(err, sql.ErrNoRows) {
 		// No visible row to read; the route answers not found.
 		return "", nil
@@ -40,7 +42,7 @@ func (s *Store) SessionSourceBinding(ctx context.Context, id string) (string, er
 	if err != nil {
 		return "", fmt.Errorf("reading clickhouse session publication: %w", err)
 	}
-	if !stored.Valid {
+	if !stored.Valid || facts != dashboardFactsVersion {
 		// Rows pushed before the count existed say nothing about their evidence until a push republishes them.
 		return "", fmt.Errorf("%w until the next clickhouse push republishes this session", db.ErrSessionRevisionUnavailable)
 	}
@@ -67,9 +69,9 @@ func (s *Store) SessionSourceBinding(ctx context.Context, id string) (string, er
 		if count > 0 && (low < content || high > newest) {
 			return "", fmt.Errorf("%w: %s", errEvidenceUnpublished, table)
 		}
-		// A different message count means a deletion or an unpublished replacement is partway through.
-		if table == "messages" && count != uint64(stored.Int64) {
-			return "", fmt.Errorf("%w: messages missing", errEvidenceUnpublished)
+		// A different count means a deletion or an unpublished replacement is partway through.
+		if (table == "messages" && count != uint64(stored.Int64)) || (table == "tool_calls" && count != toolCalls) {
+			return "", fmt.Errorf("%w: %s missing", errEvidenceUnpublished, table)
 		}
 	}
 	if err := rows.Err(); err != nil {

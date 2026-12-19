@@ -2017,3 +2017,29 @@ func (b *httpBackend) CommitSessions(ctx context.Context, shas []string, origin 
 	}
 	return response.JSON200, nil
 }
+
+func (b *httpBackend) InvocationModel(ctx context.Context, req service.InvocationModelRequest) (*service.InvocationModelResult, error) {
+	if err := b.requireAPIVersion(ctx, service.InvocationModelAPIVersion, "invocation model lookup"); err != nil {
+		return nil, err
+	}
+	api, err := b.apiClient(b.client)
+	if err != nil {
+		return nil, err
+	}
+	body := &apiclient.PostAPIV1InvocationsModelBody{Agent: req.Agent, SessionID: req.SessionID, At: req.At}
+	if req.CallID != "" {
+		body.CallID = &req.CallID
+	}
+	response, err := api.PostAPIV1InvocationsModelWithResponse(ctx, &apiclient.PostAPIV1InvocationsModelRequestOptions{Body: body})
+	if response == nil {
+		return nil, err
+	}
+	if err := serviceResponseError(response.HTTPResponse, response.Body, err); err != nil {
+		return nil, err
+	}
+	var result service.InvocationModelResult
+	if err := json.Unmarshal(response.Body, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
