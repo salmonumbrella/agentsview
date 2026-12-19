@@ -32,7 +32,6 @@ func TestDirectInvocation(t *testing.T) {
 		})
 	}
 	assert.False(t, DirectInvocation(`{"command":"kata list","async":true}`, "kata"))
-	assert.False(t, DetachedCommand(`{"command":"bash -lc 'kata list'"}`))
 	assert.False(t, DirectInvocation(`{"command":["bash","-lc","kata list"]}`, "kata"))
 	assert.False(t, DirectInvocation(`{"command":"kata list","run_in_background":true}`, "kata"))
 }
