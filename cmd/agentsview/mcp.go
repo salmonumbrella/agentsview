@@ -47,7 +47,7 @@ search_content, get_usage_summary, get_tool_calls, get_recent_edits, get_recent_
 get_child_sessions, compare_usage, get_activity_report, get_tool_usage,
 get_quality_signals, and search_docs, plus query_recall for distilled session
 knowledge, get_friction_digest/list_friction_patterns/list_friction_error_groups for the Friction Log,
-and get_dream_digest/list_dream_findings for stored dream decisions.
+and get_dream_digest for stored dream decisions.
 The agentsview_skills tool lists and reads the bundled history guide.
 The full profile is the default. For clients that load every tool definition
 into the model's context up front, --profile memory advertises only these
@@ -359,16 +359,6 @@ func (s *mcpDaemonService) DreamDigest(ctx context.Context, machine, date string
 			return dream.Digest{}, errors.New("daemon backend does not serve dream digests")
 		}
 		return reader.DreamDigest(ctx, machine, date)
-	})
-}
-
-func (s *mcpDaemonService) DreamFindings(ctx context.Context, machine, date string) (service.DreamFindings, error) {
-	return mcpDaemonCall(ctx, s, func(svc service.SessionService) (service.DreamFindings, error) {
-		dreams, ok := svc.(service.DreamService)
-		if !ok {
-			return service.DreamFindings{}, errors.New("daemon backend does not serve dream digests")
-		}
-		return dreams.DreamFindings(ctx, machine, date)
 	})
 }
 

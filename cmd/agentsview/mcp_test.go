@@ -21,6 +21,7 @@ import (
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/dbtest"
+	"go.kenn.io/agentsview/internal/dream"
 	"go.kenn.io/agentsview/internal/server"
 	"go.kenn.io/agentsview/internal/service"
 	"go.kenn.io/kit/daemon"
@@ -759,4 +760,35 @@ func TestMCPDaemonServiceFrictionCapabilityFollowsReadOnlyDaemon(t *testing.T) {
 		svc := newMCPDaemonService(config.Config{DataDir: daemonRuntimeDir(t)})
 		assert.True(t, service.SupportsFriction(svc), "the daemon started on demand is an archive daemon")
 	})
+}
+
+func TestMCPDaemonDreamDigestUsesSelectedDaemon(t *testing.T) {
+	isolatedDreamCLI(t)
+	dir := runtimeTestDir(t)
+	forbidStartBackgroundServeForTransport(t, "MCP must reuse the selected dream daemon")
+	host, port, _ := newMCPCacheDaemon(t, map[string]http.HandlerFunc{
+		"/api/v1/version": func(w http.ResponseWriter, _ *http.Request) {
+			writeInsightJSON(t, w, server.VersionInfo{APIVersion: server.APIVersion, DreamReadable: true})
+		},
+		"/api/v1/dream/digest": func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "Bearer fixture-token", r.Header.Get("Authorization"))
+			assert.Equal(t, "machine-a", r.URL.Query().Get("machine"))
+			assert.Equal(t, "2026-01-01", r.URL.Query().Get("date"))
+			writeInsightJSON(t, w, dream.Digest{
+				Machine: "machine-a", Date: "2026-01-01",
+				Findings: []dream.Finding{{Candidate: dream.Candidate{ID: "fixture"}, Decision: "skipped"}},
+			})
+		},
+	})
+	writeDaemonRuntimeForTest(t, dir, host, port, "test", false)
+	svc := newMCPDaemonService(config.Config{DataDir: dir, AuthToken: "fixture-token"})
+	require.True(t, service.SupportsDream(svc))
+	reader, ok := svc.(service.DreamReader)
+	require.True(t, ok)
+	digest, err := reader.DreamDigest(t.Context(), "machine-a", "2026-01-01")
+	require.NoError(t, err)
+	require.Equal(t, "machine-a", digest.Machine)
+	require.Equal(t, "2026-01-01", digest.Date)
+	require.Len(t, digest.Findings, 1)
+	require.Equal(t, "fixture", digest.Findings[0].Candidate.ID)
 }

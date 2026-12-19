@@ -396,8 +396,8 @@ func newServer(opts ServeOptions) *mcp.Server {
 	}
 
 	if !memoryOnly && service.SupportsDream(opts.Service) {
-		if dreams, ok := opts.Service.(service.DreamService); ok {
-			addDreamTools(s, dreams, readOnly)
+		if dreams, ok := opts.Service.(service.DreamReader); ok {
+			addDreamTool(s, dreams, readOnly)
 		}
 	}
 	if !memoryOnly && service.SupportsFriction(opts.Service) {
