@@ -12,6 +12,28 @@ import (
 	"go.kenn.io/agentsview/internal/db"
 )
 
+func TestEnsureServeBaseSchemaSeedsArchiveIdentity(t *testing.T) {
+	pg, state := newSchemaProbeDB(t, map[string][]string{
+		"sessions":          {"id", "project", "data_version"},
+		"messages":          {"id", "session_id", "content"},
+		"tool_calls":        {"id", "session_id"},
+		"sync_metadata":     {"key", "value"},
+		"excluded_sessions": {"id", "include_codex_pages"},
+	})
+
+	_, err := EnsureServeBaseSchema(t.Context(), pg, "agentsview")
+	require.NoError(t, err)
+
+	for _, query := range state.execs {
+		sql := strings.ToLower(strings.Join(strings.Fields(query), " "))
+		if strings.Contains(sql, "insert into sync_metadata") && strings.Contains(sql, "'archive_id'") {
+			assert.Contains(t, sql, "on conflict (key) do nothing")
+			return
+		}
+	}
+	require.Fail(t, "writable pg serve completed without seeding archive_id")
+}
+
 func TestEnsureServeBaseSchemaSkipsHeavyIndexesAndBackfills(t *testing.T) {
 	pg, state := newSchemaProbeDB(t, map[string][]string{
 		"sessions":          {"id", "project", "data_version"},
