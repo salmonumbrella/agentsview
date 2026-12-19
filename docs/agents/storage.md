@@ -1699,6 +1699,10 @@ reuse. Installation requires `CREATE` on the schema and `TRIGGER` on the watched
 tables in addition to normal table access. See [PostgreSQL Sync](../pg-sync.md)
 for installation locks. CockroachDB has no journal.
 
+The hub change stream replays unjournaled sessions at revision zero, then pages
+the journal by `(revision, session_id)` with cursors bound to the journal
+table's OID.
+
 ### PostgreSQL usage comparisons
 
 PostgreSQL stores usage timestamps in UTC with microsecond precision, while
