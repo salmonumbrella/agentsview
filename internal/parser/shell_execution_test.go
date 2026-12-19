@@ -51,8 +51,7 @@ func TestPiExecutionGaps(t *testing.T) {
 	require.Equal(t, "2026-01-01T00:00:02.123Z", sess.ExecutionEvidence[0].End.Format(time.RFC3339Nano))
 	tail, _ := runPiParserTest(t, header+first+"{partial")
 	require.Zero(t, tail.MalformedLines)
-	require.Len(t, tail.ExecutionEvidence, 1)
-	require.True(t, tail.ExecutionEvidence[0].End.IsZero())
+	require.Empty(t, tail.ExecutionEvidence)
 	reversed, _ := runPiParserTest(t, header+last+"{bad}\n"+first)
 	require.True(t, reversed.ExecutionEvidence[0].Start.IsZero())
 	require.True(t, reversed.ExecutionEvidence[0].End.IsZero())
@@ -166,10 +165,7 @@ func TestPiFamilyPartialTailCompletedAppend(t *testing.T) {
 				return &outcome.Results[0].Result.Session
 			}
 			partial := parse()
-			require.Len(t, partial.ExecutionEvidence, 1)
-			require.Equal(t, "gap", partial.ExecutionEvidence[0].Kind)
-			require.False(t, partial.ExecutionEvidence[0].Start.IsZero())
-			require.True(t, partial.ExecutionEvidence[0].End.IsZero())
+			require.Empty(t, partial.ExecutionEvidence)
 			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 			require.NoError(t, err)
 			_, err = f.WriteString(last[split:])

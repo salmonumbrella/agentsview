@@ -98,13 +98,13 @@ func TestExecutionEvidencePersistence(t *testing.T) {
 	write(session)
 	loaded, err := d.GetSessionFull(ctx, session.ID)
 	require.NoError(t, err)
-	require.Equal(t, evidence, ExecutionEvidence(*loaded))
+	require.Equal(t, evidence, trustedTestEvidence(t, *loaded))
 	copyDB := testDB(t)
 	_, err = copyDB.CopyOrphanedDataFrom(ctx, d.Path())
 	require.NoError(t, err)
 	copied, err := copyDB.GetSessionFull(ctx, session.ID)
 	require.NoError(t, err)
-	require.Equal(t, evidence, ExecutionEvidence(*copied))
+	require.Equal(t, evidence, trustedTestEvidence(t, *copied))
 	require.NoError(t, d.UpsertSession(ctx, Session{ID: session.ID, Agent: "codex"}))
 	loaded, err = d.GetSessionFull(ctx, session.ID)
 	require.NoError(t, err)
@@ -113,18 +113,24 @@ func TestExecutionEvidencePersistence(t *testing.T) {
 	write(session)
 	loaded, err = d.GetSessionFull(ctx, session.ID)
 	require.NoError(t, err)
-	require.Empty(t, ExecutionEvidence(*loaded))
-	require.Empty(t, ExecutionEvidence(Session{ExecutionEvidenceJSON: "{bad"}))
+	require.Empty(t, trustedTestEvidence(t, *loaded))
+	_, trusted := ExecutionEvidence(Session{Agent: "codex", DataVersion: 237, ExecutionEvidenceJSON: "{bad"})
+	require.False(t, trusted)
+}
+
+func trustedEvidence(agent string, version int, stored string) bool {
+	_, ok := ExecutionEvidenceTrusted(agent, version, stored)
+	return ok
 }
 
 func TestExecutionEvidenceTrusted(t *testing.T) {
-	require.False(t, ExecutionEvidenceTrusted("codex", 236, ""))
-	require.True(t, ExecutionEvidenceTrusted("codex", 237, ""))
-	require.True(t, ExecutionEvidenceTrusted("claude", 237, ""))
-	require.True(t, ExecutionEvidenceTrusted("pi", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("codex-cloud", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("cursor", 237, ""))
-	require.False(t, ExecutionEvidenceTrusted("codebuddy", 999, ""))
+	require.False(t, trustedEvidence("codex", 236, ""))
+	require.True(t, trustedEvidence("codex", 237, ""))
+	require.True(t, trustedEvidence("claude", 237, ""))
+	require.True(t, trustedEvidence("pi", 237, ""))
+	require.False(t, trustedEvidence("codex-cloud", 237, ""))
+	require.False(t, trustedEvidence("cursor", 237, ""))
+	require.False(t, trustedEvidence("codebuddy", 999, ""))
 	require.Equal(t, dataVersionScopes[236], dataVersionScopes[237])
 }
 
@@ -149,9 +155,9 @@ func TestExecutionEvidenceExportQueue(t *testing.T) {
 }
 
 func TestExecutionTrust(t *testing.T) {
-	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion()+1, ""))
-	require.False(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), "{bad"))
-	require.True(t, ExecutionEvidenceTrusted("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
+	require.False(t, trustedEvidence("codex", CurrentDataVersion()+1, ""))
+	require.False(t, trustedEvidence("codex", CurrentDataVersion(), "{bad"))
+	require.True(t, trustedEvidence("codex", CurrentDataVersion(), `[{"kind":"gap"}]`))
 }
 
 func TestEmptyCallID(t *testing.T) {
@@ -163,24 +169,25 @@ func TestEmptyCallID(t *testing.T) {
 func TestExecutionEvidenceIncrementalAppend(t *testing.T) {
 	d := testDB(t)
 	ctx := t.Context()
-	insertSession(t, d, "incremental-evidence", "project")
+	insertSession(t, d, "incremental-evidence", "project", func(s *Session) { s.Agent = "claude" })
+	require.NoError(t, d.SetSessionDataVersion(ctx, "incremental-evidence", CurrentDataVersion()))
 	first := parser.ExecutionEvidence{Kind: "gap", Reason: "skipped_record"}
 	_, err := d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{first}})
 	require.NoError(t, err)
 	loaded, err := d.GetSessionFull(ctx, "incremental-evidence")
 	require.NoError(t, err)
-	require.Equal(t, []parser.ExecutionEvidence{first}, ExecutionEvidence(*loaded))
+	require.Equal(t, []parser.ExecutionEvidence{first}, trustedTestEvidence(t, *loaded))
 	_, err = d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{first}})
 	require.NoError(t, err)
 	loaded, err = d.GetSessionFull(ctx, "incremental-evidence")
 	require.NoError(t, err)
-	require.Equal(t, []parser.ExecutionEvidence{first}, ExecutionEvidence(*loaded))
+	require.Equal(t, []parser.ExecutionEvidence{first}, trustedTestEvidence(t, *loaded))
 	second := parser.ExecutionEvidence{Kind: "gap", Reason: "another_record"}
 	_, err = d.WriteSessionIncremental(ctx, "incremental-evidence", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{second}})
 	require.NoError(t, err)
 	loaded, err = d.GetSessionFull(ctx, "incremental-evidence")
 	require.NoError(t, err)
-	require.Equal(t, []parser.ExecutionEvidence{first, second}, ExecutionEvidence(*loaded))
+	require.Equal(t, []parser.ExecutionEvidence{first, second}, trustedTestEvidence(t, *loaded))
 }
 
 func TestShellCallStatesTrustsStoredDetachedTerminalFlag(t *testing.T) {
@@ -194,4 +201,35 @@ func TestShellCallStatesTrustsStoredDetachedTerminalFlag(t *testing.T) {
 		}
 		require.Equal(t, want, states[0].State)
 	}
+}
+
+func trustedTestEvidence(t *testing.T, session Session) []parser.ExecutionEvidence {
+	t.Helper()
+	evidence, trusted := ExecutionEvidence(session)
+	require.True(t, trusted)
+	return evidence
+}
+
+func TestExecutionEvidenceIncrementalRejectsUntrusted(t *testing.T) {
+	for _, raw := range []string{"", "{bad"} {
+		d := testDB(t)
+		insertSession(t, d, "untrusted", "project", func(s *Session) { s.Agent = "claude"; s.ExecutionEvidenceJSON = raw })
+		if raw != "" {
+			require.NoError(t, d.SetSessionDataVersion(t.Context(), "untrusted", CurrentDataVersion()))
+		}
+		_, err := d.WriteSessionIncremental(t.Context(), "untrusted", nil, IncrementalSessionUpdate{ExecutionEvidence: []parser.ExecutionEvidence{{Kind: "gap"}}})
+		require.ErrorContains(t, err, "untrusted stored execution evidence")
+	}
+}
+
+func TestPendingContentClearsExecutionEvidence(t *testing.T) {
+	d := testDB(t)
+	session := Session{ID: "reparsed", Agent: "claude", ExecutionEvidenceJSON: `[{"kind":"gap"}]`}
+	require.NoError(t, d.UpsertSession(t.Context(), session))
+	session.ExecutionEvidenceJSON = ""
+	_, err := d.UpsertSessionPendingContent(t.Context(), session)
+	require.NoError(t, err)
+	stored, err := d.GetSessionFull(t.Context(), session.ID)
+	require.NoError(t, err)
+	require.Empty(t, stored.ExecutionEvidenceJSON)
 }

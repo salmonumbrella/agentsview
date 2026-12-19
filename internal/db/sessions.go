@@ -1943,10 +1943,17 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			file_inode = excluded.file_inode,
 			file_device = excluded.file_device,
 			file_hash = excluded.file_hash,
-			structured_pr_links = excluded.structured_pr_links,
- execution_evidence = CASE WHEN excluded.execution_evidence != '' THEN excluded.execution_evidence ELSE sessions.execution_evidence END`
+			structured_pr_links = excluded.structured_pr_links`
 
+// A pending content write has a complete parse, even when it found no gaps.
+const upsertPendingContentSQL = upsertSessionBaseSQL + `,
+			execution_evidence = excluded.execution_evidence`
+
+// A bare metadata upsert can omit evidence. Batch replacements clear it
+// alongside the message replacement in the same transaction.
 const upsertSessionSQL = upsertSessionBaseSQL + `,
+			execution_evidence = CASE WHEN excluded.execution_evidence != ''
+				THEN excluded.execution_evidence ELSE sessions.execution_evidence END,
 			source_missing_at = NULL`
 
 // GrokLegacyTurns is SQLite-only import state. Keep it out of the
@@ -2296,7 +2303,7 @@ func upsertSessionExec(
 	// up-to-date and starve the rewrite on the next sync.
 	// New rows are seeded with 0 (the default) and bumped to
 	// the current version once their messages land.
-	query := upsertSessionBaseSQL
+	query := upsertPendingContentSQL
 	if reviveSourceMissing {
 		query = upsertSessionSQL
 	}

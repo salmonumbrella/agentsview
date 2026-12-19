@@ -602,8 +602,8 @@ CREATE TABLE IF NOT EXISTS tool_result_events (
     content_length            INT NOT NULL DEFAULT 0,
     timestamp                 TIMESTAMPTZ,
     event_index               INT NOT NULL DEFAULT 0,
-    terminal BOOLEAN NOT NULL DEFAULT FALSE,
-    process_id TEXT NOT NULL DEFAULT '',
+    terminal                  BOOLEAN NOT NULL DEFAULT FALSE,
+    process_id                TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id)
         REFERENCES sessions(id) ON DELETE CASCADE
 );

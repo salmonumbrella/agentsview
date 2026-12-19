@@ -126,9 +126,7 @@ func parsePiLikeSessionContext(
 		return visibleAncestorByID[id]
 	}
 
-	evidence := make([]ExecutionEvidence, 0)
-	var pending []int
-	var previous time.Time
+	gaps := executionGaps{}
 	malformed := 0
 
 	for {
@@ -140,22 +138,11 @@ func parsePiLikeSessionContext(
 		if !gjson.Valid(line) {
 			if lr.terminated {
 				malformed++
+				gaps.lost()
 			}
-			pending = append(pending, len(evidence))
-			evidence = append(evidence, ExecutionEvidence{Kind: "gap", Start: previous, Reason: "malformed_record"})
 			continue
 		}
-		if stamp := piTimestamp(line); !stamp.IsZero() {
-			for _, index := range pending {
-				if !evidence[index].Start.IsZero() && stamp.Before(evidence[index].Start) {
-					evidence[index].Start = time.Time{}
-				} else {
-					evidence[index].End = stamp
-				}
-			}
-			pending = nil
-			previous = stamp
-		}
+		gaps.timestamp(piTimestamp(line))
 
 		entryType := gjson.Get(line, "type").Str
 		if entryType == "" {
@@ -364,6 +351,7 @@ func parsePiLikeSessionContext(
 		}
 	}
 
+	evidence := gaps.evidence
 	// Preserve absent evidence when the transcript contains no gaps.
 	if len(evidence) == 0 {
 		evidence = nil

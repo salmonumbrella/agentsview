@@ -263,8 +263,8 @@ CREATE TABLE stage_events (
     blanked INTEGER NOT NULL DEFAULT 0,
     summary_participates INTEGER DEFAULT 0,
     summary_effective INTEGER NOT NULL DEFAULT 0,
- terminal INTEGER NOT NULL DEFAULT 0,
- process_id TEXT NOT NULL DEFAULT ''
+    terminal INTEGER NOT NULL DEFAULT 0,
+    process_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_stage_events_call ON stage_events(call_key, seq);
 CREATE INDEX idx_stage_events_identity

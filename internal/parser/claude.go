@@ -258,7 +258,9 @@ func claudeParseFile(
 		lastLineValid = gjson.ValidBytes(lineBytes)
 		if !lastLineValid {
 			malformedLines++
-			gaps.lost()
+			if lr.terminated {
+				gaps.lost()
+			}
 			lastLineFailed = true
 			continue
 		}
@@ -1056,6 +1058,7 @@ var ErrDAGDetected = errors.New("incremental parse: DAG uuid detected")
 var ErrClaudeIncrementalNeedsFullParse = errors.New("incremental parse: appended Claude lines require full parse")
 
 type ClaudeSubagentLink struct {
+	ProcessID         string
 	ToolUseID         string
 	SubagentSessionID string
 	ResultContentRaw  string
@@ -1565,6 +1568,7 @@ func collectClaudeUnmatchedToolResults(
 				return true
 			}
 			out = append(out, ClaudeSubagentLink{
+				ProcessID:         claudeBackgroundTask(e.line),
 				ToolUseID:         result.ToolUseID,
 				ResultContentRaw:  result.ContentRaw,
 				ResultContentText: result.ContentText,
@@ -2210,33 +2214,17 @@ func parseDAG(
 				if err != nil {
 					return nil, nil, err
 				}
-				groups := map[string]*ResultOccurrenceGroup[*ParsedToolCall]{}
+				groups := ResultOccurrenceGroups[*ParsedToolCall]{}
 				for i := range messages {
 					for j := range messages[i].ToolCalls {
 						call := &messages[i].ToolCalls[j]
-						group := groups[call.ToolUseID]
-						if group == nil {
-							group = &ResultOccurrenceGroup[*ParsedToolCall]{}
-							groups[call.ToolUseID] = group
-						}
-						group.Latest = call
-						if !call.StartedAt.IsZero() {
-							group.Timed = append(group.Timed, ResultOccurrence[*ParsedToolCall]{Call: call})
-						}
+						groups.Add(call.ToolUseID, call, !call.StartedAt.IsZero())
 					}
 				}
 				for _, message := range messages {
 					for j := range message.ToolCalls {
 						call := &message.ToolCalls[j]
-						group := groups[call.ToolUseID]
-						if group == nil {
-							continue
-						}
-						for k := range group.Timed {
-							if group.Timed[k].Call == call {
-								group.Timed[k].Seen = true
-							}
-						}
+						groups.See(call.ToolUseID, call)
 					}
 					for _, result := range message.ToolResults {
 						if group := groups[result.ToolUseID]; group != nil {
@@ -2336,6 +2324,7 @@ func extractToolResultAgentIDLink(
 		return ClaudeSubagentLink{}, false
 	}
 	return ClaudeSubagentLink{
+		ProcessID:         claudeBackgroundTask(line),
 		ToolUseID:         toolResult.ToolUseID,
 		SubagentSessionID: sessionID,
 		ResultContentRaw:  toolResult.ContentRaw,
@@ -4180,12 +4169,16 @@ func isClaudeSystemMessage(content string) bool {
 	return strings.HasPrefix(trimmed, "<local-command-")
 }
 
+func claudeBackgroundTask(line string) string {
+	return strings.Clone(gjson.Get(line, "toolUseResult.backgroundTaskId").Str)
+}
+
 // markClaudeExecutionResults keeps background task metadata separate from stdout.
 func markClaudeExecutionResults(messages []ParsedMessage, entries []dagEntry) {
 	markExecutionResults(messages, true)
 	running := make(map[string]string)
 	for _, entry := range entries {
-		if id := gjson.Get(entry.line, "toolUseResult.backgroundTaskId").Str; id != "" {
+		if id := claudeBackgroundTask(entry.line); id != "" {
 			running[entry.uuid] = id
 		}
 	}
@@ -4193,7 +4186,7 @@ func markClaudeExecutionResults(messages []ParsedMessage, entries []dagEntry) {
 		if id := running[messages[i].SourceUUID]; id != "" {
 			for j := range messages[i].ToolResults {
 				messages[i].ToolResults[j].Terminal = false
-				messages[i].ToolResults[j].ProcessID = strings.Clone(id)
+				messages[i].ToolResults[j].ProcessID = id
 			}
 		}
 	}

@@ -291,7 +291,7 @@ func readJSONLFromCounting(
 			// Track offset through last valid JSON line
 			// so partial lines at EOF are not skipped.
 			consumed = lr.bytesRead
-		} else if len(gaps) > 0 {
+		} else if lr.terminated && len(gaps) > 0 {
 			malformed++
 			for _, gap := range gaps {
 				gap.lost()

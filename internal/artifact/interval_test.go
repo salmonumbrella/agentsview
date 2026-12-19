@@ -102,3 +102,72 @@ func TestExecutionEvidenceOnlySessionExport(t *testing.T) {
 	require.Zero(t, published.Session.MessageCount)
 	require.Equal(t, `[{"kind":"gap","reason":"skipped_record"}]`, published.Session.ExecutionEvidenceJSON)
 }
+
+func TestExecutionImportLegacyArchiveUntrusted(t *testing.T) {
+	source := testExportDB(t)
+	seedSession(t, source, "legacy-evidence", "project", func(s *db.Session) { s.Agent = "codex" })
+	require.NoError(t, source.SetSessionDataVersion(t.Context(), "legacy-evidence", 236))
+	store := newTestArtifactStore(t)
+	_, err := ExportToStore(t.Context(), source, store, ExportOptions{Origin: contractOrigin, Full: true})
+	require.NoError(t, err)
+	destination := testDB(t)
+	coordinator := NewStoreImportCoordinator(destination, store, importLocalOrigin)
+	recordAllImportEntries(t, coordinator, store, contractOrigin)
+	result, err := coordinator.Finalize(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Sessions)
+	imported, err := destination.GetSessionFull(t.Context(), contractOrigin+"~legacy-evidence")
+	require.NoError(t, err)
+	require.NotNil(t, imported)
+	require.Less(t, imported.DataVersion, 237)
+	_, trusted := db.ExecutionEvidence(*imported)
+	require.False(t, trusted)
+}
+
+func TestCleanSessionWithTerminalEvidenceKeepsTrustAcrossImport(t *testing.T) {
+	source := testExportDB(t)
+	seedSession(t, source, "clean", "project", func(s *db.Session) {
+		s.Agent = "codex"
+		s.MessageCount = 1
+		s.UserMessageCount = 0
+	})
+	require.NoError(t, source.ReplaceSessionMessages(t.Context(), "clean", []db.Message{{
+		SessionID: "clean", Ordinal: 0, Role: "assistant", Content: "run", Timestamp: "2026-01-01T00:00:00Z",
+		HasToolUse: true,
+		ToolCalls: []db.ToolCall{{
+			SessionID: "clean", ToolName: "exec_command", Category: "Bash", ToolUseID: "c1",
+			InputJSON: `{"cmd":"ls"}`, StartedAt: "2026-01-01T00:00:00.100Z",
+			ResultEvents: []db.ToolResultEvent{{
+				ToolUseID: "c1", Source: "function_call_output",
+				Status: "completed", Content: "ok",
+				Timestamp: "2026-01-01T00:00:01.200Z",
+				Terminal:  true,
+			}},
+		}},
+	}}))
+	require.NoError(t, source.SetSessionDataVersion(t.Context(), "clean", db.CurrentDataVersion()))
+	before, err := source.GetSessionFull(t.Context(), "clean")
+	require.NoError(t, err)
+	_, trusted := db.ExecutionEvidence(*before)
+	require.True(t, trusted, "source copy is trusted")
+	store := newTestArtifactStore(t)
+	_, err = ExportToStore(t.Context(), source, store, ExportOptions{Origin: contractOrigin, Full: true})
+	require.NoError(t, err)
+	destination := testDB(t)
+	coordinator := NewStoreImportCoordinator(destination, store, importLocalOrigin)
+	recordAllImportEntries(t, coordinator, store, contractOrigin)
+	res, err := coordinator.Finalize(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Sessions)
+	imported, err := destination.GetSessionFull(t.Context(), contractOrigin+"~clean")
+	require.NoError(t, err)
+	require.NotNil(t, imported)
+	messages, err := destination.GetAllMessages(t.Context(), imported.ID)
+	require.NoError(t, err)
+	require.Len(t, messages, 1)
+	require.Len(t, messages[0].ToolCalls, 1)
+	require.Len(t, messages[0].ToolCalls[0].ResultEvents, 1)
+	require.True(t, messages[0].ToolCalls[0].ResultEvents[0].Terminal)
+	_, trusted = db.ExecutionEvidence(*imported)
+	require.True(t, trusted, "imported copy of a current-version session with complete evidence must stay trusted; data_version=%d", imported.DataVersion)
+}
