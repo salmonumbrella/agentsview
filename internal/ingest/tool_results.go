@@ -39,7 +39,7 @@ func PairAndFilterContext(
 func PairToolResultsContext(
 	ctx context.Context, messages []db.Message, blocked map[string]bool,
 ) error {
-	groups := map[string]*parser.ResultOccurrenceGroup[*db.ToolCall]{}
+	groups := parser.ResultOccurrenceGroups[*db.ToolCall]{}
 	for i := range messages {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -47,15 +47,7 @@ func PairToolResultsContext(
 		for j := range messages[i].ToolCalls {
 			call := &messages[i].ToolCalls[j]
 			if call.ToolUseID != "" {
-				group := groups[call.ToolUseID]
-				if group == nil {
-					group = &parser.ResultOccurrenceGroup[*db.ToolCall]{}
-					groups[call.ToolUseID] = group
-				}
-				group.Latest = call
-				if call.StartedAt != "" {
-					group.Timed = append(group.Timed, parser.ResultOccurrence[*db.ToolCall]{Call: call})
-				}
+				groups.Add(call.ToolUseID, call, call.StartedAt != "")
 			}
 		}
 	}
@@ -63,15 +55,7 @@ func PairToolResultsContext(
 		for j := range message.ToolCalls {
 			call := &message.ToolCalls[j]
 			if call.StartedAt != "" && call.ToolUseID != "" {
-				group, ok := groups[call.ToolUseID]
-				if !ok {
-					continue
-				}
-				for k := range group.Timed {
-					if group.Timed[k].Call == call {
-						group.Timed[k].Seen = true
-					}
-				}
+				groups.See(call.ToolUseID, call)
 			}
 		}
 		if err := ctx.Err(); err != nil {
@@ -82,7 +66,7 @@ func PairToolResultsContext(
 			if group == nil {
 				continue
 			}
-			call, _ := group.Choose(result.Terminal)
+			call, resolved := group.Choose(result.Terminal)
 			if call == nil {
 				continue
 			}
@@ -93,7 +77,7 @@ func PairToolResultsContext(
 			}
 			if result.Source != "" {
 				event := db.ToolResultEvent{
-					Terminal: result.Terminal, ProcessID: result.ProcessID, ToolUseID: result.ToolUseID, Source: result.Source,
+					Terminal: result.Terminal && resolved, ProcessID: result.ProcessID, ToolUseID: result.ToolUseID, Source: result.Source,
 					Status: result.Status, Content: decoded,
 					Timestamp: message.Timestamp, EventIndex: len(call.ResultEvents),
 				}

@@ -2118,7 +2118,7 @@ unknown. Retry calls never become transcript calls or write candidates.
 Joined Claude continuation files retain each member's evidence.
 
 Full parses replace execution evidence. Claude incremental reads skip malformed
-records and retain gap evidence, including unfinished tails. Evidence-only
+records and retain gap evidence; unfinished tails are retried without recording a gap. Evidence-only
 updates keep the safe transcript offset and deduplicate repeated gaps. Codex
 requests a full parse when a tail loses a complete record. Pi always parses in full. `ExecutionEvidenceTrusted` requires a
 known parser version from 237 through the current version and a
@@ -2127,3 +2127,8 @@ version does not establish execution coverage.
 
 Stored execution evidence must decode successfully to be trusted; its semantics
 are versioned by the parser data version.
+
+A session with a detached Codex call is reparsed in full on append because the
+cursor retains no command input from which to recover detachment.
+Claude background shells stay open until completion evidence for the background
+task is recorded; current shell fixtures do not establish that evidence shape.

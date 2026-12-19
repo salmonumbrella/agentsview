@@ -170,7 +170,7 @@ func ShellPollIDs(tool, input string) []string {
 	return nil
 }
 
-// DetachedCommand reports explicit shell background execution.
+// DetachedCommand reports detached execution or shell syntax whose completion is unknown.
 func DetachedCommand(input string) bool {
 	var args struct {
 		RunInBackground bool `json:"run_in_background"`
@@ -181,30 +181,85 @@ func DetachedCommand(input string) bool {
 	}
 	commands, _ := ShellInputCommands(input)
 	for _, command := range commands {
-		file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
-		if err != nil {
-			continue
-		}
-		detached := false
-		syntax.Walk(file, func(node syntax.Node) bool {
-			switch n := node.(type) {
-			case *syntax.Stmt:
-				detached = detached || n.Background
-			case *syntax.CallExpr:
-				if len(n.Args) > 0 {
-					switch n.Args[0].Lit() {
-					case "nohup", "setsid", "disown":
-						detached = true
-					}
-				}
-			}
-			return !detached
-		})
-		if detached {
+		if detachedShell(command, 0) {
 			return true
 		}
 	}
 	return false
+}
+
+// Unknown syntax and wrapper options cannot establish command completion.
+func detachedShell(command string, depth int) bool {
+	if depth > 32 {
+		return true
+	}
+	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return true
+	}
+	detached := false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.Stmt:
+			detached = detached || n.Background
+		case *syntax.CallExpr:
+			detached = detached || detachedShellArgs(n.Args, depth)
+		}
+		return !detached
+	})
+	return detached
+}
+
+func detachedShellArgs(words []*syntax.Word, depth int) bool {
+	if len(words) == 0 {
+		return false
+	}
+	name := words[0].Lit()
+	args := words[1:]
+	switch name {
+	case "nohup", "setsid", "disown":
+		return true
+	case "bash", "sh", "zsh":
+		if len(args) != 2 || args[0].Lit() != "-c" {
+			return true
+		}
+		var command strings.Builder
+		for _, part := range args[1].Parts {
+			switch part := part.(type) {
+			case *syntax.SglQuoted:
+				command.WriteString(part.Value)
+			case *syntax.Lit:
+				command.WriteString(part.Value)
+			case *syntax.DblQuoted:
+				for _, inner := range part.Parts {
+					lit, ok := inner.(*syntax.Lit)
+					if !ok {
+						return true
+					}
+					command.WriteString(lit.Value)
+				}
+			default:
+				return true
+			}
+		}
+		return detachedShell(command.String(), depth+1)
+	case "env":
+		for len(args) > 0 && strings.Contains(args[0].Lit(), "=") {
+			args = args[1:]
+		}
+	case "timeout":
+		if len(args) == 0 || args[0].Lit() == "" || strings.HasPrefix(args[0].Lit(), "-") {
+			return true
+		}
+		args = args[1:]
+	case "sudo", "nice", "time", "exec":
+	default:
+		return name == ""
+	}
+	if len(args) == 0 || args[0].Lit() == "" || strings.HasPrefix(args[0].Lit(), "-") {
+		return true
+	}
+	return detachedShellArgs(args, depth+1)
 }
 
 // ExecutionEvidence retains lost transcript ranges and execution-only retry calls.

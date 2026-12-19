@@ -102,3 +102,32 @@ func TestExecutionEvidenceOnlySessionExport(t *testing.T) {
 	require.Zero(t, published.Session.MessageCount)
 	require.Equal(t, `[{"kind":"gap","reason":"skipped_record"}]`, published.Session.ExecutionEvidenceJSON)
 }
+
+func TestExecutionImportLegacyEvidenceUntrusted(t *testing.T) {
+	for _, versions := range [][2]int{{9, 9}, {10, 8}, {10, 9}} {
+		version := executionImportDataVersion(db.CurrentDataVersion(), versions[0], versions[1])
+		_, trusted := db.ExecutionEvidence(db.Session{Agent: "codex", DataVersion: version})
+		require.Equal(t, versions == [2]int{10, 9}, trusted)
+	}
+}
+
+func TestExecutionImportLegacyArchiveUntrusted(t *testing.T) {
+	source := testExportDB(t)
+	seedSession(t, source, "legacy-evidence", "project", func(s *db.Session) { s.Agent = "codex" })
+	require.NoError(t, source.SetSessionDataVersion(t.Context(), "legacy-evidence", db.CurrentDataVersion()))
+	store := newTestArtifactStore(t)
+	_, err := ExportToStore(t.Context(), source, store, ExportOptions{Origin: contractOrigin, Full: true})
+	require.NoError(t, err)
+	destination := testDB(t)
+	coordinator := NewStoreImportCoordinator(destination, store, importLocalOrigin)
+	recordAllImportEntries(t, coordinator, store, contractOrigin)
+	result, err := coordinator.Finalize(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Sessions)
+	imported, err := destination.GetSessionFull(t.Context(), contractOrigin+"~legacy-evidence")
+	require.NoError(t, err)
+	require.NotNil(t, imported)
+	require.Less(t, imported.DataVersion, 237)
+	_, trusted := db.ExecutionEvidence(*imported)
+	require.False(t, trusted)
+}

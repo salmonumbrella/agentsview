@@ -100,8 +100,7 @@ func TestClaudeIncrementalPartialGap(t *testing.T) {
 	_, _, _, consumed, err := claudeParseSessionFrom(t.Context(), path, 0, claudeIncrementalScan{evidence: &evidence})
 	require.NoError(t, err)
 	require.Positive(t, consumed)
-	require.Len(t, evidence, 1)
-	require.False(t, evidence[0].Start.IsZero())
+	require.Empty(t, evidence)
 }
 
 func TestProtocolMarkersExcludeStdout(t *testing.T) {
@@ -136,4 +135,11 @@ func TestClaudeDroppedBranchAmbiguousCallID(t *testing.T) {
 	for _, evidence := range session.ExecutionEvidence {
 		require.True(t, evidence.End.IsZero())
 	}
+}
+
+func TestCodexUnterminatedTailHasNoGap(t *testing.T) {
+	session, _ := runCodexParserTest(t, "partial.jsonl", `{"type":"session_meta","payload":{"id":"partial","cwd":"/workspace"}}
+{"type":"response_item","timestamp":"2026-01-01T00:00:00.123Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}
+{partial`, false)
+	require.Empty(t, session.ExecutionEvidence)
 }

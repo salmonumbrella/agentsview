@@ -122,16 +122,18 @@ func EncodeExecutionEvidence(evidence []parser.ExecutionEvidence) string {
 	return string(data)
 }
 
-// ExecutionEvidence returns the session's archived execution evidence.
-func ExecutionEvidence(session Session) []parser.ExecutionEvidence {
+// ExecutionEvidence returns evidence only when its version and encoding are trusted.
+func ExecutionEvidence(session Session) ([]parser.ExecutionEvidence, bool) {
+	if !ExecutionEvidenceTrusted(session.Agent, session.DataVersion, session.ExecutionEvidenceJSON) {
+		return nil, false
+	}
 	var evidence []parser.ExecutionEvidence
-	if session.ExecutionEvidenceJSON == "" {
-		return nil
+	if session.ExecutionEvidenceJSON != "" {
+		if err := json.Unmarshal([]byte(session.ExecutionEvidenceJSON), &evidence); err != nil {
+			return nil, false
+		}
 	}
-	if err := json.Unmarshal([]byte(session.ExecutionEvidenceJSON), &evidence); err != nil {
-		return nil
-	}
-	return evidence
+	return evidence, true
 }
 
 // ExecutionEvidenceTrusted excludes scoped-upgrade promotions without a reparse.

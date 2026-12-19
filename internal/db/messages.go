@@ -2021,15 +2021,13 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 		}
 	}
 	if len(update.ExecutionEvidence) > 0 {
-		var raw string
-		if err := tx.QueryRowContext(ctx, "SELECT execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&raw); err != nil {
+		var stored Session
+		if err := tx.QueryRowContext(ctx, "SELECT agent, data_version, execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&stored.Agent, &stored.DataVersion, &stored.ExecutionEvidenceJSON); err != nil {
 			return false, err
 		}
-		var evidence []parser.ExecutionEvidence
-		if raw != "" {
-			if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
-				return false, fmt.Errorf("decode stored execution evidence: %w", err)
-			}
+		evidence, trusted := ExecutionEvidence(stored)
+		if !trusted {
+			return false, errors.New("untrusted stored execution evidence")
 		}
 		for _, item := range update.ExecutionEvidence {
 			if !slices.ContainsFunc(evidence, func(existing parser.ExecutionEvidence) bool {

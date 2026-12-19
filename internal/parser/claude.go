@@ -2210,33 +2210,17 @@ func parseDAG(
 				if err != nil {
 					return nil, nil, err
 				}
-				groups := map[string]*ResultOccurrenceGroup[*ParsedToolCall]{}
+				groups := ResultOccurrenceGroups[*ParsedToolCall]{}
 				for i := range messages {
 					for j := range messages[i].ToolCalls {
 						call := &messages[i].ToolCalls[j]
-						group := groups[call.ToolUseID]
-						if group == nil {
-							group = &ResultOccurrenceGroup[*ParsedToolCall]{}
-							groups[call.ToolUseID] = group
-						}
-						group.Latest = call
-						if !call.StartedAt.IsZero() {
-							group.Timed = append(group.Timed, ResultOccurrence[*ParsedToolCall]{Call: call})
-						}
+						groups.Add(call.ToolUseID, call, !call.StartedAt.IsZero())
 					}
 				}
 				for _, message := range messages {
 					for j := range message.ToolCalls {
 						call := &message.ToolCalls[j]
-						group := groups[call.ToolUseID]
-						if group == nil {
-							continue
-						}
-						for k := range group.Timed {
-							if group.Timed[k].Call == call {
-								group.Timed[k].Seen = true
-							}
-						}
+						groups.See(call.ToolUseID, call)
 					}
 					for _, result := range message.ToolResults {
 						if group := groups[result.ToolUseID]; group != nil {

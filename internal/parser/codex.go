@@ -2613,7 +2613,9 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 			// unterminated tail only when the caller owns a stable snapshot.
 			if lr.terminated || p.Config.StableSourceSnapshots {
 				malformedLines++
-				gaps.lost()
+				if lr.terminated {
+					gaps.lost()
+				}
 			}
 			continue
 		}

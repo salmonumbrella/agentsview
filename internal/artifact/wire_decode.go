@@ -301,6 +301,7 @@ func preflightSegmentData(data []byte, limits artifactLimits) (segmentPreflight,
 				)
 			}
 			version = header.Version
+			preflight.version = version
 			haveVersion = true
 			if version > messageSegmentFormatVersion {
 				return segmentPreflight{}, &futureArtifactVersionError{
