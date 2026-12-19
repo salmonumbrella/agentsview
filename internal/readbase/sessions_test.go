@@ -81,7 +81,7 @@ func (skippedCallsBackend) ToolCallsSQL(int) string {
 
 func (skippedCallsBackend) ToolResultEventsSQL(int) string {
 	return `SELECT tool_call_message_ordinal, call_index, tool_use_id, agent_id, subagent_session_id,
-		source, status, content, content_length, timestamp, event_index
+		source, status, content, content_length, timestamp, event_index, terminal, process_id
 		FROM tool_result_events WHERE session_id = ? ORDER BY tool_call_message_ordinal, call_index, event_index`
 }
 
@@ -103,13 +103,13 @@ func TestSessionsSkippedToolCallIndexesAndSecretFindingSource(t *testing.T) {
 		CREATE TABLE tool_result_events (
 			session_id TEXT, tool_call_message_ordinal INT, call_index INT, tool_use_id TEXT,
 			agent_id TEXT, subagent_session_id TEXT, source TEXT, status TEXT, content TEXT,
-			content_length INT, timestamp TEXT, event_index INT
+			content_length INT, timestamp TEXT, event_index INT, terminal BOOL DEFAULT FALSE, process_id TEXT DEFAULT ''
 		);
 		INSERT INTO messages VALUES ('s1', 0, 'assistant', 'work');
 		INSERT INTO tool_calls VALUES
 			('s1', 0, 1, 'Read', 'Read', 'tu-1', '{"key":"secret-one"}', '', 12, '', '', '', NULL, NULL, NULL),
 			('s1', 0, 3, 'Read', 'Read', 'tu-3', '{"key":"secret-three"}', '', 14, '', '', '', NULL, NULL, NULL);
-		INSERT INTO tool_result_events VALUES
+		INSERT INTO tool_result_events (session_id, tool_call_message_ordinal, call_index, tool_use_id, agent_id, subagent_session_id, source, status, content, content_length, timestamp, event_index) VALUES
 			('s1', 0, 0, 'gap-0', '', '', 'tool_execution', 'completed', 'gap zero', 8, '', 0),
 			('s1', 0, 1, 'tu-1', '', '', 'tool_execution', 'errored', 'first failed', 12, '', 0),
 			('s1', 0, 3, 'tu-3', '', '', 'tool_execution', 'completed', 'third output!!', 14, '', 0);

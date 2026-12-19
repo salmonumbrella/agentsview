@@ -897,7 +897,7 @@ func loadRawParityTools(ctx context.Context, tx *sql.Tx, id string, snap *rawPar
 	if err := queryParityRows(ctx, tx,
 		`SELECT tool_call_message_ordinal, call_index, event_index,
 			COALESCE(tool_use_id, ''), COALESCE(agent_id, ''), COALESCE(subagent_session_id, ''),
-			source, status, content, content_length, timestamp
+			source, status, content, content_length, timestamp, terminal, process_id
 		FROM tool_result_events WHERE session_id = $1
 		ORDER BY tool_call_message_ordinal, call_index, event_index`,
 		id,
@@ -908,7 +908,7 @@ func loadRawParityTools(ctx context.Context, tx *sql.Tx, id string, snap *rawPar
 			if err := rows.Scan(
 				&ordinal, &callIdx, &e.EventIndex,
 				&e.ToolUseID, &e.AgentID, &e.SubagentSessionID,
-				&e.Source, &e.Status, &e.Content, &e.ContentLength, &ts,
+				&e.Source, &e.Status, &e.Content, &e.ContentLength, &ts, &e.Terminal, &e.ProcessID,
 			); err != nil {
 				return err
 			}

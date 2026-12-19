@@ -726,3 +726,29 @@ func TestRepositoryTouchReadOnlyUpgradeScope(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionEvidenceUpgradePreservesSessions(t *testing.T) {
+	d := testDB(t)
+	ctx := t.Context()
+	for _, agent := range []string{"claude", "codex", "codex-cloud", "pi", "cursor"} {
+		insertSession(t, d, agent, "example", func(s *Session) { s.Agent = agent })
+		require.NoError(t, d.SetSessionDataVersion(ctx, agent, 236))
+	}
+	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
+		if err := writeUserVersion(ctx, tx, 236); err != nil {
+			return err
+		}
+		return advanceDataVersion(ctx, tx, 237)
+	}))
+	for _, agent := range []string{"claude", "codex", "codex-cloud", "pi", "cursor"} {
+		session, err := d.GetSession(ctx, agent)
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		assert.Equal(t, agent, session.ID)
+		want := 236
+		if agent == "cursor" || agent == "codex-cloud" {
+			want = 237
+		}
+		assert.Equal(t, want, d.GetSessionDataVersion(ctx, agent))
+	}
+}

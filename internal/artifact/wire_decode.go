@@ -56,6 +56,9 @@ func decodeManifestWithLimits(data []byte, limits artifactLimits) (manifest, err
 	if err := json.Unmarshal(data, &m); err != nil {
 		return manifest{}, err
 	}
+	if m.Session.ExecutionEvidenceJSON != "" && m.Version < manifestExecutionEvidenceVersion {
+		return manifest{}, errors.New("execution evidence requires manifest v10")
+	}
 	return m, nil
 }
 
@@ -188,6 +191,13 @@ func decodePreflightedSegment(preflight segmentPreflight) ([]db.Message, error) 
 		}
 		if err := validateSegmentToolCallIndexes(record.ToolCalls, true); err != nil {
 			return nil, fmt.Errorf("decoding message segment: %w", err)
+		}
+		for _, call := range record.ToolCalls {
+			for _, event := range call.ResultEvents {
+				if (event.Terminal || event.ProcessID != "") && record.Version < messageSegmentTerminalVersion {
+					return nil, errors.New("terminal evidence requires segment v9")
+				}
+			}
 		}
 		if err := validateSegmentToolCallTimes(record); err != nil {
 			return nil, err
@@ -473,7 +483,7 @@ func (m segmentMessage) dbMessage() db.Message {
 				msg.ToolCalls[i].ResultEvents = make([]db.ToolResultEvent, len(call.ResultEvents))
 				for j, ev := range call.ResultEvents {
 					msg.ToolCalls[i].ResultEvents[j] = db.ToolResultEvent{
-						ToolUseID:         ev.ToolUseID,
+						Terminal: ev.Terminal, ProcessID: ev.ProcessID, ToolUseID: ev.ToolUseID,
 						AgentID:           ev.AgentID,
 						SubagentSessionID: ev.SubagentSessionID,
 						Source:            ev.Source,
@@ -513,7 +523,7 @@ func validateSegmentToolCallTimes(record segmentMessage) error {
 				return fmt.Errorf("invalid call started_at: %w", err)
 			}
 		}
-		if (call.StartedAt != "") && record.Version < messageSegmentFormatVersion {
+		if call.StartedAt != "" && record.Version < messageSegmentIntervalVersion {
 			return errors.New("interval call requires segment v8")
 		}
 	}

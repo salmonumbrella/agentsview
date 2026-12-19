@@ -81,6 +81,7 @@ const artifactResultEventRawBytesSQL = `
 	length(CAST(source AS BLOB)) +
 	length(CAST(status AS BLOB)) +
 	length(CAST(content AS BLOB)) +
+	length(CAST(process_id AS BLOB)) +
 	length(CAST(COALESCE(timestamp, '') AS BLOB))`
 
 const artifactUsageRawBytesSQL = `
@@ -351,7 +352,7 @@ func attachArtifactNestedCollectionsTx(
 		SELECT id, tool_call_message_ordinal, call_index,
 			tool_use_id, agent_id, subagent_session_id,
 			source, status, content, content_length,
-			timestamp, event_index
+			timestamp, event_index, terminal, process_id
 		FROM tool_result_events
 		WHERE session_id = ?
 		LIMIT ?`, sessionID, limits.SessionResultEvents+1)
@@ -368,6 +369,7 @@ func attachArtifactNestedCollectionsTx(
 			&toolUseID, &agentID, &subagentSessionID,
 			&row.event.Source, &row.event.Status, &row.event.Content,
 			&row.event.ContentLength, &timestamp, &row.event.EventIndex,
+			&row.event.Terminal, &row.event.ProcessID,
 		); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("scanning bounded artifact result event: %w", err)

@@ -2618,7 +2618,7 @@ func orphanSessionCols(ctx context.Context, tx *sql.Tx) string {
 		"missing_verification_count",
 		"duplicate_prompt_count", "no_code_context_count",
 		"runaway_tool_loop_count",
-		"cwd", "start_cwd", "git_branch", "pr_links", "structured_pr_links", "source_session_id",
+		"execution_evidence", "cwd", "start_cwd", "git_branch", "pr_links", "structured_pr_links", "source_session_id",
 		"forked_from_session_id",
 		"source_version", "group_key", "transcript_fidelity", "parser_malformed_lines",
 		"is_truncated", "last_write_incremental", "grok_legacy_turns",
@@ -2658,7 +2658,7 @@ func reconcileTranscriptRevisionsTx(
 			"call_index", "result_content", "file_path",
 		},
 		"tool_result_events": {
-			"call_index", "event_index",
+			"call_index", "event_index", "terminal", "process_id",
 		},
 	} {
 		if !oldDBHasTable(ctx, tx, table) {
@@ -2685,11 +2685,17 @@ func reconcileTranscriptRevisionsTx(
 		oldStartedAt = "''"
 	}
 
+	oldExecutionEvidence := "COALESCE(old.execution_evidence, '')"
+	if !oldDBHasColumn(ctx, tx, "sessions", "execution_evidence") {
+		oldExecutionEvidence = "''"
+	}
+
 	_, err := tx.ExecContext(ctx, fmt.Sprintf(`
 		UPDATE main.sessions AS current
 		SET transcript_revision = (
 			SELECT CASE WHEN
-				NOT EXISTS (
+				COALESCE(current.execution_evidence, '') = %s
+				AND NOT EXISTS (
 					SELECT ordinal, role, content, thinking_text, timestamp,
 						 has_thinking, has_tool_use, is_system, model, reasoning_effort, model_source, token_usage,
 						claude_message_id, claude_request_id, source_uuid,
@@ -2756,23 +2762,23 @@ func reconcileTranscriptRevisionsTx(
 				AND NOT EXISTS (
 					SELECT tool_call_message_ordinal, call_index, tool_use_id,
 						agent_id, subagent_session_id, source, status, content,
-						timestamp, event_index
+						timestamp, event_index, terminal, process_id
 					FROM main.tool_result_events WHERE session_id = current.id
 					EXCEPT
 					SELECT tool_call_message_ordinal, call_index, tool_use_id,
 						agent_id, subagent_session_id, source, status, content,
-						timestamp, event_index
+						timestamp, event_index, terminal, process_id
 					FROM old_db.tool_result_events WHERE session_id = current.id
 				)
 				AND NOT EXISTS (
 					SELECT tool_call_message_ordinal, call_index, tool_use_id,
 						agent_id, subagent_session_id, source, status, content,
-						timestamp, event_index
+						timestamp, event_index, terminal, process_id
 					FROM old_db.tool_result_events WHERE session_id = current.id
 					EXCEPT
 					SELECT tool_call_message_ordinal, call_index, tool_use_id,
 						agent_id, subagent_session_id, source, status, content,
-						timestamp, event_index
+						timestamp, event_index, terminal, process_id
 					FROM main.tool_result_events WHERE session_id = current.id
 				)
 			THEN old.transcript_revision
@@ -2783,7 +2789,7 @@ func reconcileTranscriptRevisionsTx(
 		)
 		WHERE EXISTS (
 			SELECT 1 FROM old_db.sessions AS old WHERE old.id = current.id
-		)`, oldReasoningEffort, oldModelSource, oldReasoningEffort, oldModelSource, oldStartedAt, oldStartedAt))
+		)`, oldExecutionEvidence, oldReasoningEffort, oldModelSource, oldReasoningEffort, oldModelSource, oldStartedAt, oldStartedAt))
 	return err
 }
 
@@ -3085,7 +3091,7 @@ FROM old_db.branch_pushes p JOIN `+tempIDsTable+` copied ON copied.source_id=p.s
 
 	if oldDBHasTable(ctx, tx, "tool_result_events") {
 		var metadataColumns []string
-		for _, column := range []string{"raw_content_digest", "summary_participates"} {
+		for _, column := range []string{"raw_content_digest", "summary_participates", "terminal", "process_id"} {
 			if oldDBHasColumn(ctx, tx, "tool_result_events", column) {
 				metadataColumns = append(metadataColumns, column)
 			}

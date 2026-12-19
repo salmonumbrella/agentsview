@@ -126,6 +126,9 @@ func parsePiLikeSessionContext(
 		return visibleAncestorByID[id]
 	}
 
+	gaps := executionGaps{}
+	malformed := 0
+
 	for {
 		line, ok := lr.next()
 		if !ok {
@@ -133,8 +136,13 @@ func parsePiLikeSessionContext(
 		}
 
 		if !gjson.Valid(line) {
+			if lr.terminated {
+				malformed++
+				gaps.lost()
+			}
 			continue
 		}
+		gaps.timestamp(piTimestamp(line))
 
 		entryType := gjson.Get(line, "type").Str
 		if entryType == "" {
@@ -343,20 +351,24 @@ func parsePiLikeSessionContext(
 		}
 	}
 
+	if lr.SkippedLines() > 0 {
+		gaps.evidence = append(gaps.evidence, ExecutionEvidence{Kind: "gap", Reason: "skipped_record"})
+	}
 	sess := &ParsedSession{
-		MalformedLines:   lr.SkippedLines(),
-		ID:               idPrefix + sessionID,
-		Project:          project,
-		Machine:          machine,
-		Agent:            agent,
-		ParentSessionID:  parentSessionID,
-		Cwd:              cwd,
-		FirstMessage:     firstMessage,
-		SessionName:      sessionName,
-		StartedAt:        startedAt,
-		EndedAt:          endedAt,
-		MessageCount:     len(messages),
-		UserMessageCount: userCount,
+		MalformedLines:    malformed + lr.SkippedLines(),
+		ExecutionEvidence: gaps.evidence,
+		ID:                idPrefix + sessionID,
+		Project:           project,
+		Machine:           machine,
+		Agent:             agent,
+		ParentSessionID:   parentSessionID,
+		Cwd:               cwd,
+		FirstMessage:      firstMessage,
+		SessionName:       sessionName,
+		StartedAt:         startedAt,
+		EndedAt:           endedAt,
+		MessageCount:      len(messages),
+		UserMessageCount:  userCount,
 		File: FileInfo{
 			Path:  path,
 			Size:  info.Size(),
@@ -376,6 +388,7 @@ func parsePiLikeSessionContext(
 
 	accumulateMessageTokenUsage(sess, messages)
 
+	markExecutionResults(messages, false)
 	return sess, messages, nil
 }
 
@@ -776,6 +789,8 @@ func parsePiToolResultMessage(
 		ToolResults: []ParsedToolResult{
 			{
 				ToolUseID:     toolUseID,
+				Terminal:      gjson.Get(line, "message.details.async.state").Str != "running" || gjson.Get(line, "message.details.exitCode").Exists(),
+				ProcessID:     strings.Clone(gjson.Get(line, "message.details.async.jobId").Str),
 				Source:        "tool_result",
 				ContentLength: contentLen,
 				ContentRaw:    content.Raw,

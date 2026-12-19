@@ -262,7 +262,9 @@ CREATE TABLE stage_events (
     timestamp TEXT NOT NULL DEFAULT '',
     blanked INTEGER NOT NULL DEFAULT 0,
     summary_participates INTEGER DEFAULT 0,
-    summary_effective INTEGER NOT NULL DEFAULT 0
+    summary_effective INTEGER NOT NULL DEFAULT 0,
+    terminal INTEGER NOT NULL DEFAULT 0,
+    process_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_stage_events_call ON stage_events(call_key, seq);
 CREATE INDEX idx_stage_events_identity
@@ -472,6 +474,7 @@ func (s *codexStagingSink) AppendToolResultEvent(ctx context.Context,
 	ev.SubagentSessionID = strings.Clone(ev.SubagentSessionID)
 	ev.Status = strings.Clone(ev.Status)
 	ev.Source = strings.Clone(ev.Source)
+	ev.ProcessID = strings.Clone(ev.ProcessID)
 	// The legacy write path normalizes event timestamps through
 	// timeutil.Format before storing them; the staged rows must store the
 	// same normalized form so stored projections match byte for byte.
@@ -575,11 +578,11 @@ func (s *codexStagingSink) AppendToolResultEvent(ctx context.Context,
 		`INSERT INTO stage_events (
 		     seq, call_key, tool_use_id, agent_id, subagent_session_id,
 		     source, status, content, raw_content_digest, content_length,
-		     timestamp, blanked, summary_participates
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     timestamp, blanked, summary_participates, terminal, process_id
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		seq, stageKey, callID, ev.AgentID, subagent, ev.Source, ev.Status,
 		ev.Content, rawContentDigest, contentLength, tsStr, blanked,
-		summaryParticipates,
+		summaryParticipates, ev.Terminal, ev.ProcessID,
 	); err != nil {
 		s.fail(err)
 		return
@@ -830,7 +833,7 @@ func (s *codexStagingSink) Findings(
 // Healthy full parses continue publishing directly from scratch.
 func (s *codexStagingSink) forkResultEvents(ctx context.Context, key string) ([]db.ToolResultEvent, error) {
 	rows, err := s.scratch.QueryContext(ctx, `SELECT tool_use_id, agent_id, subagent_session_id,
- source, status, content, content_length, timestamp, raw_content_digest, summary_participates
+ source, status, content, content_length, timestamp, raw_content_digest, summary_participates, terminal, process_id
  FROM stage_events WHERE call_key=? ORDER BY seq`, key)
 	if err != nil {
 		return nil, err
@@ -841,7 +844,7 @@ func (s *codexStagingSink) forkResultEvents(ctx context.Context, key string) ([]
 		var event db.ToolResultEvent
 		if err := rows.Scan(&event.ToolUseID, &event.AgentID, &event.SubagentSessionID,
 			&event.Source, &event.Status, &event.Content, &event.ContentLength, &event.Timestamp,
-			&event.RawContentDigest, &event.SummaryParticipates); err != nil {
+			&event.RawContentDigest, &event.SummaryParticipates, &event.Terminal, &event.ProcessID); err != nil {
 			return nil, err
 		}
 		event.SubagentSessionID = applyIDPrefixToID(s.idPrefix, event.SubagentSessionID)
@@ -898,10 +901,10 @@ func (s *codexStagingSink) stageForkCall(ctx context.Context, key string, call *
 		s.eventSeq++
 		if _, err := s.scratch.ExecContext(ctx, `INSERT INTO stage_events
  (seq,call_key,tool_use_id,agent_id,subagent_session_id,source,status,content,
- raw_content_digest,content_length,timestamp,blanked,summary_participates,summary_effective)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.eventSeq, key, event.ToolUseID,
+ raw_content_digest,content_length,timestamp,blanked,summary_participates,summary_effective,terminal,process_id)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.eventSeq, key, event.ToolUseID,
 			event.AgentID, event.SubagentSessionID, event.Source, event.Status, content,
-			event.RawContentDigest, event.ContentLength, event.Timestamp, blanked, event.SummaryParticipates, participates); err != nil {
+			event.RawContentDigest, event.ContentLength, event.Timestamp, blanked, event.SummaryParticipates, participates, event.Terminal, event.ProcessID); err != nil {
 			return err
 		}
 		s.statusByCallKey[key] = event.Status
@@ -965,7 +968,7 @@ func (s *codexStagingSink) InsertEventsTx(
 				session_id, tool_call_message_ordinal, call_index,
 				tool_use_id, agent_id, subagent_session_id,
 				source, status, content, content_length,
-				timestamp, event_index, raw_content_digest, summary_participates
+				timestamp, event_index, raw_content_digest, summary_participates, terminal, process_id
 			)
 			SELECT ?, ?, ?, tool_use_id,
 			       CASE WHEN agent_id = '' THEN NULL ELSE agent_id END,
@@ -980,7 +983,7 @@ func (s *codexStagingSink) InsertEventsTx(
 			       content_length,
 			       CASE WHEN timestamp = '' THEN NULL ELSE timestamp END,
 			       row_number() OVER (ORDER BY seq) - 1,
-			       raw_content_digest, summary_participates
+			       raw_content_digest, summary_participates, terminal, process_id
 			FROM codex_staging.stage_events
 			WHERE call_key = ?
 			ORDER BY seq`,

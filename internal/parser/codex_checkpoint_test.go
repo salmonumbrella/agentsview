@@ -288,7 +288,7 @@ func TestCodexCheckpointRecoversAfterPendingCallBurst(t *testing.T) {
 				lines = append(lines, testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", strconv.Itoa(i), nil, tsEarlyS5))
 			}
 			for i := range outputs {
-				lines = append(lines, testjsonl.CodexFunctionCallOutputJSON(strconv.Itoa(i), "done", tsLate))
+				lines = append(lines, testjsonl.CodexFunctionCallOutputJSON(strconv.Itoa(i), "Process exited with code 0\ndone", tsLate))
 			}
 			content := testjsonl.JoinJSONL(lines...)
 			root := t.TempDir()
@@ -307,7 +307,7 @@ func TestCodexCheckpointRecoversAfterPendingCallBurst(t *testing.T) {
 			for _, msg := range result.Messages[1 : outputs+1] {
 				require.Len(t, msg.ToolCalls, 1)
 				require.Len(t, msg.ToolCalls[0].ResultEvents, 1)
-				assert.Equal(t, "done", msg.ToolCalls[0].ResultEvents[0].Content)
+				assert.Equal(t, "Process exited with code 0\ndone", msg.ToolCalls[0].ResultEvents[0].Content)
 			}
 			if outputs == 0 {
 				assert.Empty(t, result.Checkpoint)
@@ -315,7 +315,7 @@ func TestCodexCheckpointRecoversAfterPendingCallBurst(t *testing.T) {
 			}
 			require.NotEmpty(t, result.Checkpoint)
 			if outputs == 8 {
-				appendCodexProviderContent(t, path, testjsonl.JoinJSONL(testjsonl.CodexFunctionCallOutputJSON("8", "last result", tsLateS5)))
+				appendCodexProviderContent(t, path, testjsonl.JoinJSONL(testjsonl.CodexFunctionCallOutputJSON("8", "Process exited with code 0\nlast result", tsLateS5)))
 				fingerprint, err := provider.Fingerprint(ctx, source)
 				require.NoError(t, err)
 				tail, status, err := provider.ParseIncremental(ctx, IncrementalRequest{
@@ -327,7 +327,7 @@ func TestCodexCheckpointRecoversAfterPendingCallBurst(t *testing.T) {
 				require.Len(t, tail.ToolCallUpdates, 1)
 				assert.Equal(t, 9, tail.ToolCallUpdates[0].MessageOrdinal)
 				require.Len(t, tail.ToolCallUpdates[0].ResultEvents, 1)
-				assert.Equal(t, "last result", tail.ToolCallUpdates[0].ResultEvents[0].Content)
+				assert.Equal(t, "Process exited with code 0\nlast result", tail.ToolCallUpdates[0].ResultEvents[0].Content)
 			}
 		})
 	}

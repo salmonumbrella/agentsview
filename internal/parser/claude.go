@@ -203,6 +203,7 @@ func claudeParseFile(
 		lineIndex        int
 		uuidLineOrdinal  int
 		malformedLines   int
+		gaps             executionGaps
 		lastLineHasData  bool
 		lastLineValid    bool
 		subagentMap      = map[string]string{}
@@ -245,7 +246,11 @@ func claudeParseFile(
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		skippedBefore := lr.SkippedLines()
 		lineBytes, ok := lr.nextBytes()
+		if lr.SkippedLines() > skippedBefore {
+			gaps.lost()
+		}
 		if !ok {
 			break
 		}
@@ -253,10 +258,14 @@ func claudeParseFile(
 		lastLineValid = gjson.ValidBytes(lineBytes)
 		if !lastLineValid {
 			malformedLines++
+			if lr.terminated {
+				gaps.lost()
+			}
 			lastLineFailed = true
 			continue
 		}
 		lastLineFailed = false
+		gaps.timestamp(extractTimestamp(string(lineBytes)))
 
 		entryType := gjson.GetBytes(lineBytes, "type").Str
 		// kept marks copied ancestry retained as hidden structure only: it
@@ -583,6 +592,7 @@ func claudeParseFile(
 		sessionKind:     sessionKind,
 		prLinks:         prLinks.result(),
 		malformedLines:  malformedLines + lr.SkippedLines(),
+		evidence:        gaps.evidence,
 		isTruncated:     isTruncated,
 	}
 
@@ -763,7 +773,7 @@ type claudeCompactEntry struct {
 	top           [11]claudeCompactField
 	snapshot      [1]claudeCompactField
 	message       [5]claudeCompactField
-	toolUseResult [3]claudeCompactField
+	toolUseResult [4]claudeCompactField
 	origin        [1]claudeCompactField
 
 	// Only the first occurrence of a nested object is read.
@@ -797,6 +807,7 @@ func newClaudeCompactEntry() claudeCompactEntry {
 		// WebSearch tool result performed; it is the only surviving record
 		// of them in a Claude Code transcript.
 		toolUseResult: [...]claudeCompactField{
+			{name: "backgroundTaskId"},
 			{name: "agentId"},
 			{name: "persistedOutputPath"},
 			{name: "searchCount"},
@@ -1047,6 +1058,7 @@ var ErrDAGDetected = errors.New("incremental parse: DAG uuid detected")
 var ErrClaudeIncrementalNeedsFullParse = errors.New("incremental parse: appended Claude lines require full parse")
 
 type ClaudeSubagentLink struct {
+	ProcessID         string
 	ToolUseID         string
 	SubagentSessionID string
 	ResultContentRaw  string
@@ -1073,6 +1085,7 @@ type claudeStoredIdentity struct {
 // claudeIncrementalScan carries the per-session stored state an
 // incremental parse needs beyond the file path and byte offset.
 type claudeIncrementalScan struct {
+	evidence      *[]ExecutionEvidence
 	limit         int64
 	startOrdinal  int
 	lastEntryUUID string
@@ -1137,7 +1150,8 @@ func claudeParseSessionFrom(
 		sawCostState           bool
 	)
 
-	consumed, _, err := readJSONLFromCounting(
+	gaps := executionGaps{previous: scan.storedTailTimestamp}
+	consumed, skipped, err := readJSONLFromCounting(
 		ctx, path, offset, scan.limit, func(line string) {
 			// Its only error is cancellation, which the later
 			// context-aware passes report.
@@ -1254,7 +1268,7 @@ func claudeParseSessionFrom(
 				outputs:    savedOutputs,
 			})
 			lineIndex++
-		},
+		}, &gaps,
 	)
 	if err != nil {
 		return nil, nil, time.Time{}, 0, fmt.Errorf(
@@ -1282,6 +1296,10 @@ func claudeParseSessionFrom(
 	// A rename-only append produces no entries and no queued commands, so
 	// the empty-entries early return below would silently succeed. Check
 	// first and force a full parse so the display name is persisted.
+	if scan.evidence != nil && skipped > 0 {
+		*scan.evidence = gaps.evidence
+	}
+
 	if sawRename {
 		return nil, nil, time.Time{}, 0, needsFullParse(ErrClaudeIncrementalNeedsFullParse, "renamed")
 	}
@@ -1550,6 +1568,7 @@ func collectClaudeUnmatchedToolResults(
 				return true
 			}
 			out = append(out, ClaudeSubagentLink{
+				ProcessID:         claudeBackgroundTask(e.line),
 				ToolUseID:         result.ToolUseID,
 				ResultContentRaw:  result.ContentRaw,
 				ResultContentText: result.ContentText,
@@ -1854,6 +1873,7 @@ func extractMessagesFrom(
 	); err != nil {
 		return nil, time.Time{}, time.Time{}, err
 	}
+	markClaudeExecutionResults(messages, entries)
 	return messages, startedAt, endedAt, nil
 }
 
@@ -1870,6 +1890,7 @@ type claudeSessionMeta struct {
 	sessionKind     string
 	prLinks         []PRLink
 	malformedLines  int
+	evidence        []ExecutionEvidence
 	isTruncated     bool
 }
 
@@ -1885,6 +1906,7 @@ func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
 	sess.SessionKind = m.sessionKind
 	sess.PRLinks = slices.Clone(m.prLinks)
 	sess.MalformedLines = m.malformedLines
+	sess.ExecutionEvidence = append(sess.ExecutionEvidence, m.evidence...)
 	sess.IsTruncated = m.isTruncated
 }
 
@@ -2009,6 +2031,7 @@ func parseDAG(
 	}
 
 	var branches []branch
+	dropped := map[string][]int{}
 
 	// walkBranch follows the DAG from a starting index, collecting
 	// all entries on the chosen path. At fork points, it either
@@ -2047,6 +2070,19 @@ func parseDAG(
 			}
 			firstChildTurns, channelTurns := subtreeTurns[kids[0]], subtreeChannel[kids[0]]
 			if firstChildTurns <= forkThreshold {
+				// Retain executions on retry branches without making them writes.
+				for _, kid := range kids[:len(kids)-1] {
+					stack := []int{kid}
+					for len(stack) > 0 {
+						if err := ctx.Err(); err != nil {
+							return nil, err
+						}
+						idx := stack[len(stack)-1]
+						stack = stack[:len(stack)-1]
+						dropped[ownerID] = append(dropped[ownerID], idx)
+						stack = append(stack, children[entries[idx].uuid]...)
+					}
+				}
 				// Small-gap retry: follow the last child.
 				current = kids[len(kids)-1]
 			} else {
@@ -2167,6 +2203,60 @@ func parseDAG(
 			ClaudeLinearParse: &linear,
 		}
 		meta.applyTo(&sess)
+		if indices := dropped[sid]; len(indices) > 0 {
+			slices.Sort(indices)
+			branch := make([]dagEntry, 0, len(indices))
+			for _, index := range indices {
+				branch = append(branch, entries[index])
+			}
+			{
+				messages, _, _, err := extractMessagesContext(ctx, branch)
+				if err != nil {
+					return nil, nil, err
+				}
+				groups := ResultOccurrenceGroups[*ParsedToolCall]{}
+				for i := range messages {
+					for j := range messages[i].ToolCalls {
+						call := &messages[i].ToolCalls[j]
+						groups.Add(call.ToolUseID, call, !call.StartedAt.IsZero())
+					}
+				}
+				for _, message := range messages {
+					for j := range message.ToolCalls {
+						call := &message.ToolCalls[j]
+						groups.See(call.ToolUseID, call)
+					}
+					for _, result := range message.ToolResults {
+						if group := groups[result.ToolUseID]; group != nil {
+							call, resolved := group.Choose(result.Terminal)
+							if call == nil {
+								continue
+							}
+							call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{Terminal: result.Terminal && resolved, Timestamp: message.Timestamp})
+						}
+					}
+				}
+				for _, message := range messages {
+					for _, call := range message.ToolCalls {
+						mode := ExecutionMode(call.ToolName, call.Category, call.InputJSON)
+						if mode == "" {
+							continue
+						}
+						if call.StartedAt.IsZero() {
+							sess.ExecutionEvidence = append(sess.ExecutionEvidence, ExecutionEvidence{Kind: "gap", Reason: "dropped_branch"})
+							continue
+						}
+						evidence := ExecutionEvidence{Kind: "call", Start: call.StartedAt, Mode: mode, Model: strings.Clone(message.Model), Reason: "dropped_branch"}
+						for _, event := range call.ResultEvents {
+							if event.Terminal && (evidence.End.IsZero() || event.Timestamp.Before(evidence.End)) {
+								evidence.End = event.Timestamp
+							}
+						}
+						sess.ExecutionEvidence = append(sess.ExecutionEvidence, evidence)
+					}
+				}
+			}
+		}
 		sess.LaunchedRuns = launchedRuns(messages)
 		sess.StartCwd = firstOwnCwd(branchEntries)
 		if err := accumulateMessageTokenUsageContext(
@@ -2234,6 +2324,7 @@ func extractToolResultAgentIDLink(
 		return ClaudeSubagentLink{}, false
 	}
 	return ClaudeSubagentLink{
+		ProcessID:         claudeBackgroundTask(line),
 		ToolUseID:         toolResult.ToolUseID,
 		SubagentSessionID: sessionID,
 		ResultContentRaw:  toolResult.ContentRaw,
@@ -3392,6 +3483,7 @@ func extractMessagesContext(
 	); err != nil {
 		return nil, time.Time{}, time.Time{}, err
 	}
+	markClaudeExecutionResults(messages, entries)
 	return messages, startedAt, endedAt, nil
 }
 
@@ -4075,4 +4167,27 @@ func isClaudeSystemMessage(content string) bool {
 		return true
 	}
 	return strings.HasPrefix(trimmed, "<local-command-")
+}
+
+func claudeBackgroundTask(line string) string {
+	return strings.Clone(gjson.Get(line, "toolUseResult.backgroundTaskId").Str)
+}
+
+// markClaudeExecutionResults keeps background task metadata separate from stdout.
+func markClaudeExecutionResults(messages []ParsedMessage, entries []dagEntry) {
+	markExecutionResults(messages, true)
+	running := make(map[string]string)
+	for _, entry := range entries {
+		if id := claudeBackgroundTask(entry.line); id != "" {
+			running[entry.uuid] = id
+		}
+	}
+	for i := range messages {
+		if id := running[messages[i].SourceUUID]; id != "" {
+			for j := range messages[i].ToolResults {
+				messages[i].ToolResults[j].Terminal = false
+				messages[i].ToolResults[j].ProcessID = id
+			}
+		}
+	}
 }

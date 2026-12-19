@@ -134,7 +134,7 @@ func (s sessionsSQL) ToolResultEventsSQL(ordinals int) string {
 	return `
 		SELECT tool_call_message_ordinal, call_index,
 			tool_use_id, agent_id, subagent_session_id, source, status,
-			content, content_length, timestamp, event_index
+			content, content_length, timestamp, event_index, terminal, process_id
 		FROM tool_result_events
 		WHERE session_id = ?` + filter + `
 		ORDER BY tool_call_message_ordinal, call_index, event_index`

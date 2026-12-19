@@ -19,6 +19,7 @@ import (
 // incremental JSONL parse, used to partially update the
 // session row without overwriting unrelated columns.
 type incrementalUpdate struct {
+	executionEvidence   []parser.ExecutionEvidence
 	agent               parser.AgentType
 	sessionID           string
 	project             string
@@ -196,6 +197,7 @@ func (e *Engine) tryProviderIncrementalAppend(
 	}
 	var prefixReserved, prefixNeeded bool
 	var sidecarSizes map[string]int64
+	var evidence []parser.ExecutionEvidence
 	parseFn := func(
 		_ string, inc *db.IncrementalInfo,
 	) ([]parser.ParsedMessage, []parser.ClaudeSubagentLink, []parser.ParsedToolCallUpdate, []parser.ParsedMessageTokenUsageUpdate, time.Time, int64, *string, []byte, error) {
@@ -241,6 +243,12 @@ func (e *Engine) tryProviderIncrementalAppend(
 			return nil, nil, nil, nil, time.Time{}, 0, nil, nil, perr
 		}
 
+		evidence = outcome.ExecutionEvidence
+		// A result may be folded into an earlier message, so the stored
+		// message timestamp cannot bound a gap across the append boundary.
+		if stored.needsGapReparse(inc, outcome) {
+			return nil, nil, nil, nil, time.Time{}, 0, nil, nil, parser.IncrementalFullParse("execution gap at append boundary")
+		}
 		switch status {
 		case parser.IncrementalNeedsFullParse:
 			if outcome.ForceReplace {
@@ -279,10 +287,14 @@ func (e *Engine) tryProviderIncrementalAppend(
 		currentHash = fingerprint.Hash
 	}
 	run := func() (processResult, bool) {
-		return e.tryIncrementalJSONL(
+		result, ok := e.tryIncrementalJSONL(
 			ctx, file, info, fingerprint.Size, file.Agent, parseFn,
-			checkpoint, fullHash, hashState, currentHash, metaTitleChanged, prefixReserved, &sidecarSizes,
+			checkpoint, fullHash, hashState, currentHash, metaTitleChanged, prefixReserved, &sidecarSizes, &evidence,
 		)
+		if result.incremental != nil {
+			result.incremental.executionEvidence = evidence
+		}
+		return result, ok
 	}
 	// A cursor-cache miss is reported before any prefix read, so the small
 	// tail lease is released and the retry reserves for the rescan.
@@ -323,10 +335,37 @@ func (e *Engine) sourceOnlyTouched(
 
 // claudeAppendState is the stored Claude session state an append parse needs.
 type claudeAppendState struct {
-	lastMessageID *string
-	tailTimestamp time.Time
-	sessionName   *string
-	prLinks       map[string]struct{}
+	lastMessageID      *string
+	tailTimestamp      time.Time
+	tailDiffersFromEnd bool
+	sessionName        *string
+	prLinks            map[string]struct{}
+}
+
+func (s claudeAppendState) needsGapReparse(inc *db.IncrementalInfo, outcome parser.IncrementalOutcome) bool {
+	if inc.OpenExecutionGap && outcome.ConsumedBytes > 0 {
+		return true
+	}
+	gaps := outcome.ExecutionEvidence
+	return s.tailDiffersFromEnd && len(gaps) > 0 && gaps[0].Start.Equal(s.tailTimestamp)
+}
+
+func (e *Engine) readClaudeAppendTail(ctx context.Context, inc *db.IncrementalInfo, state *claudeAppendState) error {
+	var tailTimestamp, endedAt string
+	terr := e.db.Reader().QueryRow(ctx, `
+		SELECT COALESCE(ended_at, ''),
+		       COALESCE(CASE WHEN ? THEN NULLIF(ended_at, '') END,
+		           (SELECT timestamp FROM messages WHERE session_id = sessions.id AND ordinal < ? ORDER BY ordinal DESC LIMIT 1), '')
+		FROM sessions WHERE id = ?`,
+		e.db.ArchiveContent().UsageOnly(), inc.NextOrdinal, inc.ID).Scan(
+		&endedAt, &tailTimestamp)
+	if terr != nil && !errors.Is(terr, sql.ErrNoRows) {
+		return parser.IncrementalFullParse("cannot read stored tail timestamp")
+	}
+	state.tailTimestamp, _ = db.ParseStoredTimestamp(tailTimestamp)
+	end, _ := db.ParseStoredTimestamp(endedAt)
+	state.tailDiffersFromEnd = !end.Equal(state.tailTimestamp)
+	return nil
 }
 
 // claudeStoredAppendState reads the stored tail message ID for split
@@ -337,15 +376,9 @@ func (e *Engine) claudeStoredAppendState(
 ) (claudeAppendState, error) {
 	id := e.db.LastClaudeMessageID(ctx, inc.ID)
 	state := claudeAppendState{lastMessageID: &id}
-	var tailTimestamp string
-	terr := e.db.Reader().QueryRow(ctx, `
-		SELECT COALESCE((SELECT NULLIF(ended_at, '') FROM sessions WHERE id = ? AND ?),
-		 (SELECT timestamp FROM messages WHERE session_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT 1), '')`,
-		inc.ID, e.db.ArchiveContent().UsageOnly(), inc.ID, inc.NextOrdinal).Scan(&tailTimestamp)
-	if terr != nil && !errors.Is(terr, sql.ErrNoRows) {
-		return state, parser.IncrementalFullParse("cannot read stored tail timestamp")
+	if err := e.readClaudeAppendTail(ctx, inc, &state); err != nil {
+		return state, err
 	}
-	state.tailTimestamp, _ = db.ParseStoredTimestamp(tailTimestamp)
 	links, lerr := e.db.GetSessionPRLinkURLs(ctx, inc.ID)
 	if lerr != nil {
 		return state, fmt.Errorf("read stored Claude pr links: %w", lerr)
@@ -442,6 +475,7 @@ func (e *Engine) tryIncrementalJSONL(
 	metaTitleChanged bool,
 	rebuildsPrefix bool,
 	sidecarSizes *map[string]int64,
+	evidence *[]parser.ExecutionEvidence,
 ) (processResult, bool) {
 	if e.forceParse || e.forceFullParse || file.ForceFullParse {
 		// Parse-diff and explicit full imports never produce append deltas.
@@ -864,9 +898,10 @@ func (e *Engine) tryIncrementalJSONL(
 		// so they aren't re-read on every sync. Carry
 		// endedAt forward so session bounds stay current
 		// with non-message timestamps (e.g. progress).
-		if consumed > 0 {
+		if consumed > 0 || evidence != nil && len(*evidence) > 0 {
 			return processResult{
 				sourceBytes: sourceBytes,
+				noCacheSkip: consumed == 0,
 				incremental: &incrementalUpdate{
 					agent:                agent,
 					sessionID:            inc.ID,

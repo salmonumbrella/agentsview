@@ -7763,6 +7763,27 @@ schemas keep their existing ordering behavior.
   defers parsing and makes discovery nonauthoritative until the rewrite
   completes.
 
+### Shell result completion evidence
+
+Codex corpus records under `internal/parser/testdata/data-version-corpus/codex/`
+pin `Process exited with code 0` (the September 2 rollout) and
+`Script completed` (the December 13 rollout). Results without protocol evidence of a running process are terminal.
+An exit marker overrides running text printed by the command. Codex `shell`
+and `shell_command` also use `Exit code: N` and JSON `metadata.exit_code`.
+Running session and cell markers retain their IDs.
+Claude calls launched in the background and OMP calls launched with `async`
+remain open; a launch acknowledgement does not prove the process stopped.
+
+OMP's [Bash result builder](https://github.com/can1357/oh-my-pi/blob/e685ac70ca400aa0817e881a554ef27554fb690b/packages/coding-agent/src/tools/bash.ts)
+records `details.async.state: "running"` and `jobId` when returning a running
+job, then `completed`, `cancelled` or `failed` on settlement. These protocol
+fields are separate from command stdout; `details.exitCode` records an exit.
+
+A [recorded Claude 2.1.6 Bash result](https://gist.github.com/phact/442c90987ba7736c4482464485209730)
+records `toolUseResult.backgroundTaskId` outside command stdout. Retaining this
+field keeps automatically backgrounded results nonterminal without matching
+text the command printed. Fixtures use synthetic identifiers and content.
+
 [evener-source-1]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/transcript/transcript.go
 [evener-source-2]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/schema/turn.go
 [evener-source-3]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/llm/types.go

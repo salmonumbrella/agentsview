@@ -497,6 +497,7 @@ func (p *claudeProvider) joinClaudeSubagentContinuations(
 	joined.Session.MessageCount = 0
 	joined.Session.UserMessageCount = 0
 	joined.Session.MalformedLines = 0
+	joined.Session.ExecutionEvidence = nil
 	joined.Session.TotalOutputTokens = 0
 	joined.Session.PeakContextTokens = 0
 	joined.Session.HasTotalOutputTokens = false
@@ -574,6 +575,7 @@ func (p *claudeProvider) joinClaudeSubagentContinuations(
 		joined.Session.MessageCount += member.result.Session.MessageCount
 		joined.Session.UserMessageCount += member.result.Session.UserMessageCount
 		joined.Session.MalformedLines += member.result.Session.MalformedLines
+		joined.Session.ExecutionEvidence = append(joined.Session.ExecutionEvidence, member.result.Session.ExecutionEvidence...)
 		joined.Session.TotalOutputTokens += member.result.Session.TotalOutputTokens
 		if member.result.Session.PeakContextTokens >
 			joined.Session.PeakContextTokens {

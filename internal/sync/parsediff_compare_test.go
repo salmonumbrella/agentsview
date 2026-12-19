@@ -2720,3 +2720,45 @@ func TestCompareStoredSessionDetectsStoredStartTimeDrift(t *testing.T) {
 	assert.Equal(t, FieldToolCalls, diffs[0].Field)
 	assert.Contains(t, diffs[0].Detail, "started_at")
 }
+
+func TestCompareSessionExecutionEvidence(t *testing.T) {
+	stored := pdBaseSession()
+	prepared := stored
+	prepared.ExecutionEvidenceJSON = `[{"kind":"gap","reason":"malformed_record"}]`
+	diffs := compareSessionFields(&stored, prepared)
+	require.Len(t, diffs, 1)
+	assert.Equal(t, "execution_evidence", diffs[0].Field)
+}
+
+func TestCompareStoredSessionResultStateDrift(t *testing.T) {
+	for _, column := range []string{"terminal", "process_id"} {
+		t.Run(column, func(t *testing.T) {
+			d := openTestDB(t)
+			e := NewEngine(t.Context(), d, EngineConfig{Machine: "test-machine"})
+			pw := pdToolSession("pd-result-state")
+			pw.msgs[1].ToolCalls[0].ResultEvents = []parser.ParsedToolResultEvent{{Source: "function_call_output", Content: "done"}}
+			written, _, failed, _ := e.writeBatch([]pendingWrite{pw}, syncWriteBulk, false)
+			require.Equal(t, 1, written)
+			require.Zero(t, failed)
+			conn, err := sql.Open("sqlite3", d.Path())
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
+			value := "1"
+			if column == "process_id" {
+				value = "'process-changed'"
+			}
+			result, err := conn.ExecContext(t.Context(), "UPDATE tool_result_events SET "+column+" = "+value)
+			require.NoError(t, err)
+			count, err := result.RowsAffected()
+			require.NoError(t, err)
+			require.Positive(t, count)
+			prepared, msgs, verdict := e.prepareSessionWrite(pw, nil)
+			require.Equal(t, sessionWriteOK, verdict)
+			stored := pdFetchStored(t, d, prepared.ID)
+			diffs, err := e.compareStoredSession(t.Context(), stored, prepared, msgs, nil)
+			require.NoError(t, err)
+			require.NotEmpty(t, diffs)
+			assert.Contains(t, diffs[0].Detail, column)
+		})
+	}
+}

@@ -15,6 +15,7 @@ func TestIntervalOccurrencePairing(t *testing.T) {
 		name, sequence string
 		results        []string
 	}{
+		{"running reuse", "cwcr", []string{"1", "3"}},
 		{"sequential", "crcr", []string{"1", "3"}},
 		{"overlap", "ccr", []string{"", "2"}},
 		{"overlap answered", "ccrr", []string{"3", "2"}},
@@ -27,13 +28,22 @@ func TestIntervalOccurrencePairing(t *testing.T) {
 			for i, kind := range tc.sequence {
 				m := db.Message{}
 				if kind == 'c' {
-					m.ToolCalls = []db.ToolCall{{ToolUseID: "x", StartedAt: "2026-01-01T00:00:00.123Z"}}
+					m.ToolCalls = []db.ToolCall{{ToolName: "Bash", Category: "Bash", ToolUseID: "x", StartedAt: "2026-01-01T00:00:00.123Z"}}
 				} else {
-					m.ToolResults = []db.ToolResult{{ToolUseID: "x", ContentText: string(rune('0' + i))}}
+					m.ToolResults = []db.ToolResult{{ToolUseID: "x", Terminal: kind == 'r', ContentText: string(rune('0' + i))}}
 				}
 				messages = append(messages, m)
 			}
 			require.NoError(t, ingest.PairToolResultsContext(t.Context(), messages, nil))
+			var calls []db.ToolCall
+			for _, m := range messages {
+				calls = append(calls, m.ToolCalls...)
+			}
+			if len(calls) > 1 {
+				for _, state := range db.ShellCallStates(calls) {
+					require.Equal(t, db.ShellUnusable, state.State)
+				}
+			}
 			n := 0
 			for _, m := range messages {
 				for _, c := range m.ToolCalls {
@@ -46,18 +56,22 @@ func TestIntervalOccurrencePairing(t *testing.T) {
 }
 
 func TestIntervalPiResultEventsByOccurrence(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 123000000, time.UTC)
-	var parsed []parser.ParsedMessage
-	for i, output := range []string{"", "done"} {
-		parsed = append(parsed, parser.ParsedMessage{Role: "assistant", Timestamp: start.Add(time.Duration(2*i) * time.Second), ToolCalls: []parser.ParsedToolCall{{ToolUseID: "x", StartedAt: start.Add(time.Duration(2*i) * time.Second)}}}, parser.ParsedMessage{Role: "user", Timestamp: start.Add(time.Duration(2*i+1) * time.Second), ToolResults: []parser.ParsedToolResult{{ToolUseID: "x", Source: "tool_result", ContentText: output, ContentLength: len(output)}}})
-	}
-	msgs, err := ingest.ConvertMessagesContext(t.Context(), "interval", parser.AgentPi, parsed, nil)
-	require.NoError(t, err)
-	require.Len(t, msgs, 2)
-	for i, m := range msgs {
-		require.Len(t, m.ToolCalls[0].ResultEvents, 1)
-		require.Equal(t, start.Add(time.Duration(2*i)*time.Second).Format(time.RFC3339Nano), m.ToolCalls[0].StartedAt)
-		require.Equal(t, start.Add(time.Duration(2*i+1)*time.Second).Format(time.RFC3339Nano), m.ToolCalls[0].ResultEvents[0].Timestamp)
+	for _, agent := range []parser.AgentType{parser.AgentPi, parser.AgentOMP} {
+		t.Run(string(agent), func(t *testing.T) {
+			start := time.Date(2026, 1, 1, 0, 0, 0, 123000000, time.UTC)
+			var parsed []parser.ParsedMessage
+			for i, output := range []string{"", "done"} {
+				parsed = append(parsed, parser.ParsedMessage{Role: "assistant", Timestamp: start.Add(time.Duration(2*i) * time.Second), ToolCalls: []parser.ParsedToolCall{{ToolUseID: "x", StartedAt: start.Add(time.Duration(2*i) * time.Second)}}}, parser.ParsedMessage{Role: "user", Timestamp: start.Add(time.Duration(2*i+1) * time.Second), ToolResults: []parser.ParsedToolResult{{ToolUseID: "x", Source: "tool_result", Terminal: true, ContentText: output, ContentLength: len(output)}}})
+			}
+			msgs, err := ingest.ConvertMessagesContext(t.Context(), "interval", agent, parsed, nil)
+			require.NoError(t, err)
+			require.Len(t, msgs, 2)
+			for i, m := range msgs {
+				require.Len(t, m.ToolCalls[0].ResultEvents, 1)
+				require.Equal(t, start.Add(time.Duration(2*i)*time.Second).Format(time.RFC3339Nano), m.ToolCalls[0].StartedAt)
+				require.Equal(t, start.Add(time.Duration(2*i+1)*time.Second).Format(time.RFC3339Nano), m.ToolCalls[0].ResultEvents[0].Timestamp)
+			}
+		})
 	}
 }
 

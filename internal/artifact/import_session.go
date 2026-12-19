@@ -76,7 +76,6 @@ func loadImportedSession(
 			ctx, store, manifestRef, "invalid import manifest",
 		)
 	}
-
 	messages := make([]db.Message, 0, min(limits.sessionMessages, 64))
 	var decodedBytes int64
 	nested := nestedCollectionCounts{}
@@ -345,8 +344,10 @@ func rewriteManifestForImport(
 		PlanUsage:         importedPlanUsage(m),
 		CodexCloudAccount: m.CodexCloudAccount,
 		Signals:           signals,
-		DataVersion:       m.DataVersion,
-		ReplaceMessages:   true,
+		// The exporter always records the parser version. Wire versions
+		// only gate optional fields and are checked during decoding.
+		DataVersion:     m.DataVersion,
+		ReplaceMessages: true,
 	}
 }
 

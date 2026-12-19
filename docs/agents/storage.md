@@ -2093,13 +2093,43 @@ Pi-family, and Codex function and custom-tool calls other than `apply_patch`;
 image generation, Codex cloud, other and legacy calls keep NULL. Result events
 retain the first result observation from
 `tool_result`, `function_call_output`, or `custom_tool_call_output`, which
-can precede command completion for background calls. Terminal ends come with
-the next change. A later lookup will require fractional timestamps in
-chronological order and resolved pairing; this change stores evidence without
-enforcing those interval eligibility rules.
+can precede command completion for background calls. Terminal result events
+identify command completion. `ShellCallStates` requires fractional timestamps in
+chronological order and resolved pairing.
 A call whose ID occurs more than once among its session's calls is treated as
 having unresolved pairing by the later lookup; incremental Claude appends that
 reuse a stored call ID fall back to a replacing full parse to preserve occurrence
 pairing.
-A timestamp with a zero fraction is stored without the fraction, so the later
+A timestamp ending in `.000Z` is stored without the fraction, so interval
 lookup treats such a stamp as whole-second and fails closed.
+
+`tool_result_events.terminal` retains completion evidence and `process_id`
+retains the running process or code cell. Foreground shell results are terminal
+unless the tool protocol says they are still running. Detached calls remain open;
+a later unambiguous terminal poll can close a foreground call.
+
+Parser data version 237 reparses the interval providers in place. Claude
+background and OMP asynchronous calls remain open; launch acknowledgements
+do not establish that the process stopped. `sessions.execution_evidence` retains gaps for
+skipped records and execution-only calls from discarded retry branches. Claude,
+Codex and Pi malformed records use neighboring transcript timestamps. Claude and
+Codex also bound oversized records this way; absent or reversed bounds remain
+unknown. Retry calls never become transcript calls or write candidates.
+Joined Claude continuation files retain each member's evidence.
+
+Full parses replace execution evidence, including clearing old gaps. Claude,
+Pi and Codex treat an unfinished final record as a possible write in progress
+and record no gap for it. Claude incremental reads retain gaps for terminated
+malformed records. An append after an open skipped-record gap triggers a
+replacing parse to recover the neighboring timestamps. Codex requests a full
+parse when a tail loses a complete record. Pi always parses in full.
+
+Execution evidence must decode successfully and come from a known parser
+version starting at 237 and a provider in the version-237 reparse scope.
+An imported session keeps the exported parser version. Manifest v10 and
+segment v9 are required only when their respective evidence fields are present.
+
+A session with a detached Codex call is reparsed in full on append because the
+cursor retains no command input from which to recover detachment.
+Claude background shells stay open until completion evidence for the background
+task is recorded; current shell fixtures do not establish that evidence shape.

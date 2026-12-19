@@ -28,7 +28,7 @@ func TestSnapshotFingerprintTracksPlanUsage(t *testing.T) {
 
 	// Fingerprint this session had before session_plan_usage existed; sessions
 	// without plan usage must keep it.
-	const withoutPlanUsage = "e5a5f3f0f630d23945a9193394aa275b73161fdef2149e0d63cae384c72d2afa"
+	const withoutPlanUsage = "42b9b5a3131ebfeda9940c53378fdb112f2baa11847184f1cee959e05b436541"
 	assert.Equal(t, withoutPlanUsage, fingerprint())
 
 	snapshot.PlanUsage = &db.SessionPlanUsage{HasPlanUsage: true, WeeklyPercent: new(1.0)}

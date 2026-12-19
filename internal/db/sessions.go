@@ -80,7 +80,7 @@ const sessionBaseCols = `id, project, machine, agent,
 		SELECT 1 FROM session_project_assignments spa
 		WHERE spa.session_id = sessions.id
 	) AS project_assigned,
-	pr_links, ` + sessionLabelsSelectSQL + `,
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL + `,
 	spawn_linked`
 
 // sessionLabelsSelectSQL reads a session's labels as a sorted JSON array.
@@ -124,7 +124,7 @@ const sessionPruneCols = `id, project, machine, agent,
 	parser_malformed_lines, is_truncated,
 	deleted_at, termination_status, transcript_revision,
 	file_path, file_size, created_at,
-	pr_links, ` + sessionLabelsSelectSQL
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL
 
 // sessionFullCols includes all columns for a complete session record.
 const sessionFullCols = sessionFullColsBeforeParent + "parent_session_id" + sessionFullColsAfterParent
@@ -171,7 +171,7 @@ const sessionFullColsAfterRelationship = `,
 		SELECT 1 FROM session_project_assignments spa
 		WHERE spa.session_id = sessions.id
 	) AS project_assigned,
-	pr_links, ` + sessionLabelsSelectSQL + `,
+	execution_evidence, pr_links, ` + sessionLabelsSelectSQL + `,
 	parser_relationship_type, relationship_inferred, spawn_linked`
 
 const (
@@ -228,6 +228,7 @@ func scanSessionRowWithSource(rs rowScanner, includeSource bool) (Session, error
 		&s.ParserMalformedLines, &s.IsTruncated,
 		&s.DeletedAt, &s.TerminationStatus,
 		&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
+		&s.ExecutionEvidenceJSON,
 		prLinksColumn{&s.PRLinks},
 		labelsColumn{&s.Labels},
 		&s.spawnLinked,
@@ -340,7 +341,8 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 //
 //nolint:recvcheck // Value encoding and pointer decoding intentionally implement distinct interfaces.
 type Session struct {
-	RecordedProject bool `json:"-"`
+	ExecutionEvidenceJSON string `json:"-"`
+	RecordedProject       bool   `json:"-"`
 	// WebURL is a client-derived browser link, never persisted.
 	WebURL  string `json:"web_url,omitempty"`
 	ID      string `json:"id"`
@@ -1523,7 +1525,7 @@ func scanSessionFullRow(row interface{ Scan(...any) error }, id string) (*Sessio
 		&s.FileInode, &s.FileDevice,
 		&s.FileHash, &s.LocalModifiedAt,
 		&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-		prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+		&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 		&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1867,8 +1869,8 @@ const insertSessionSQL = `
 			next_ordinal, last_entry_uuid, claude_linear_parse,
 			file_inode, file_device, file_hash,
 			pr_links, structured_pr_links, parser_relationship_type,
-			relationship_inferred
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			relationship_inferred, execution_evidence
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // insertSessionIfAbsentSQL inserts a session only when its id does not already
 // exist, leaving an existing row untouched.
@@ -1943,7 +1945,15 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			file_hash = excluded.file_hash,
 			structured_pr_links = excluded.structured_pr_links`
 
+// A pending content write has a complete parse, even when it found no gaps.
+const upsertPendingContentSQL = upsertSessionBaseSQL + `,
+			execution_evidence = excluded.execution_evidence`
+
+// A bare metadata upsert can omit evidence. Batch replacements clear it
+// alongside the message replacement in the same transaction.
 const upsertSessionSQL = upsertSessionBaseSQL + `,
+			execution_evidence = CASE WHEN excluded.execution_evidence != ''
+				THEN excluded.execution_evidence ELSE sessions.execution_evidence END,
 			source_missing_at = NULL`
 
 // GrokLegacyTurns is SQLite-only import state. Keep it out of the
@@ -2040,7 +2050,7 @@ func upsertSessionArgs(s Session) []any {
 		EncodePRLinks(s.PRLinks),
 		EncodePRLinks(s.PRLinks),
 		parserRel,
-		inferred,
+		inferred, s.ExecutionEvidenceJSON,
 	}
 }
 
@@ -2293,7 +2303,7 @@ func upsertSessionExec(
 	// up-to-date and starve the rewrite on the next sync.
 	// New rows are seeded with 0 (the default) and bumped to
 	// the current version once their messages land.
-	query := upsertSessionBaseSQL
+	query := upsertPendingContentSQL
 	if reviveSourceMissing {
 		query = upsertSessionSQL
 	}
@@ -3706,6 +3716,7 @@ func (db *DB) GetSessionVersion(ctx context.Context, id string) (int, int64, boo
 // decide whether the Claude parser's skip-command path has left
 // the preview empty and a full parse should be forced.
 type IncrementalInfo struct {
+	OpenExecutionGap     bool
 	ID                   string
 	Project              string
 	SourceProject        string
@@ -3751,6 +3762,7 @@ type MessageTokenUsageUpdate struct {
 }
 
 type IncrementalSessionUpdate struct {
+	ExecutionEvidence        []parser.ExecutionEvidence
 	EndedAt                  *string
 	TerminationStatus        *string
 	MsgCount                 int
@@ -3818,8 +3830,6 @@ type ToolCallResultUpdate struct {
 func (db *DB) GetSessionForIncremental(ctx context.Context,
 	path, agent string,
 ) (*IncrementalInfo, bool) {
-	// Bail out if the file maps to more than one session
-	// (Claude fork/subagent splits).
 	var count int
 	err := db.getReader().QueryRow(ctx,
 		`SELECT COUNT(*) FROM sessions
@@ -3836,6 +3846,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 	var info IncrementalInfo
 	var fs, fm, fi, fd, pendingUsageOrdinal, reasoningOrdinal sql.NullInt64
 	var firstMsg, lastEntryUUID sql.NullString
+	var evidence string
 	var linearParse sql.NullBool
 	var storedDataVersion int
 	err = db.getReader().QueryRow(ctx,
@@ -3854,7 +3865,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 			message_count, user_message_count,
 			first_message,
 			total_output_tokens, peak_context_tokens,
-			has_total_output_tokens, has_peak_context_tokens, s.is_truncated, s.data_version,
+			has_total_output_tokens, has_peak_context_tokens, s.is_truncated, s.data_version, s.execution_evidence,
 			(SELECT m.ordinal
 			 FROM messages m
 			 WHERE m.session_id = s.id
@@ -3892,12 +3903,13 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 		&info.MsgCount, &info.UserMsgCount,
 		&firstMsg,
 		&info.TotalOutputTokens, &info.PeakContextTokens,
-		&info.HasTotalOutputTokens, &info.HasPeakContextTokens, &info.IsTruncated, &storedDataVersion,
+		&info.HasTotalOutputTokens, &info.HasPeakContextTokens, &info.IsTruncated, &storedDataVersion, &evidence,
 		&pendingUsageOrdinal, &reasoningOrdinal,
 	)
 	if err != nil {
 		return nil, false
 	}
+	info.OpenExecutionGap = hasOpenExecutionGap(agent, storedDataVersion, evidence)
 	if firstMsg.Valid {
 		info.FirstMessage = firstMsg.String
 	}
@@ -7121,7 +7133,7 @@ func (db *DB) FindPruneCandidates(ctx context.Context,
 			&s.ParserMalformedLines, &s.IsTruncated,
 			&s.DeletedAt, &s.TerminationStatus, &s.TranscriptRevision,
 			&s.FilePath, &s.FileSize, &s.CreatedAt,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 		)
 		if err != nil {
 			return nil, fmt.Errorf("scanning prune candidate: %w", err)
@@ -7523,7 +7535,7 @@ func (db *DB) ListSessionsModifiedBetween(
 			&s.FileInode, &s.FileDevice,
 			&s.FileHash, &s.LocalModifiedAt,
 			&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 			&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 		)
 		if err != nil {
@@ -7732,7 +7744,7 @@ func (db *DB) ListSessionsForMirrorWindow(
 			&s.FileInode, &s.FileDevice,
 			&s.FileHash, &s.LocalModifiedAt,
 			&s.TranscriptRevision, &s.CreatedAt, &s.ProjectAssigned,
-			prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
+			&s.ExecutionEvidenceJSON, prLinksColumn{&s.PRLinks}, labelsColumn{&s.Labels},
 			&s.storedParserRelationshipType, &s.relationshipInferred, &s.spawnLinked,
 		)
 		if err != nil {

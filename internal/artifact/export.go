@@ -588,7 +588,10 @@ func exportLoadedSessionToStore(
 		version = manifestCodexCloudVersion
 	}
 	if wireSession.ForkedFromSessionID != "" {
-		version = manifestFormatVersion
+		version = manifestForkSourceVersion
+	}
+	if wireSession.ExecutionEvidenceJSON != "" {
+		version = manifestExecutionEvidenceVersion
 	}
 	m := manifest{
 		Version: version, Origin: origin, NativeSessionID: sess.ID,
@@ -819,8 +822,11 @@ func exportMessageSegmentsToStore(
 		if messageHasRepositoryTouch(message) {
 			segmentVersion = max(segmentVersion, messageSegmentRepositoryVersion)
 		}
+		if messageHasTerminalEvidence(message) {
+			segmentVersion = max(segmentVersion, messageSegmentTerminalVersion)
+		}
 		if messageHasIntervalCall(message) {
-			segmentVersion = max(segmentVersion, messageSegmentFormatVersion)
+			segmentVersion = max(segmentVersion, messageSegmentIntervalVersion)
 		}
 		if _, err := io.MultiWriter(spool, hasher).Write(data); err != nil {
 			return nil, fmt.Errorf("writing artifact segment spool: %w", err)

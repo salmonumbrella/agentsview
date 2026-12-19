@@ -810,13 +810,15 @@ func TestExportSkipsPushedSessionWithLocalMachine(t *testing.T) {
 func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 	links := []db.PRLink{{URL: "https://github.com/owner/repo/pull/7", Host: "github.com", Repository: "owner/repo", Number: 7}}
 	for _, tt := range []struct {
-		links      []db.PRLink
-		forkedFrom string
-		version    int
-	}{{version: 5}, {links: links, version: 6}, {forkedFrom: "original", version: 9}} {
+		executionEvidence string
+		links             []db.PRLink
+		forkedFrom        string
+		version           int
+	}{{version: 5}, {links: links, version: 6}, {forkedFrom: "original", version: 9}, {executionEvidence: `[{"kind":"gap","reason":"skipped_record"}]`, version: 10}} {
 		database := testExportDB(t)
 		store := newTestArtifactStore(t)
 		seedSession(t, database, "sess-1", "alpha", func(sess *db.Session) {
+			sess.ExecutionEvidenceJSON = tt.executionEvidence
 			sess.PRLinks = tt.links
 			sess.ForkedFromSessionID = tt.forkedFrom
 		})
@@ -830,6 +832,7 @@ func TestExportManifestVersionTracksOptionalFields(t *testing.T) {
 		published, err := decodeManifestWithLimits(data, productionArtifactLimits())
 		require.NoError(t, err)
 		assert.Equal(t, tt.version, published.Version)
+		assert.Equal(t, tt.executionEvidence, published.Session.ExecutionEvidenceJSON)
 		assert.Equal(t, tt.forkedFrom, published.Session.ForkedFromSessionID)
 		if len(tt.links) == 0 {
 			assert.NotContains(t, string(data), `"pr_links"`)

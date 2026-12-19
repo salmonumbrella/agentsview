@@ -816,7 +816,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (236: retain tool call timestamps and unresolved pairing.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 236
+	dataVersion                         = 237
 )
 
 const archiveOnlyVersionBase = 1 << 20
@@ -3047,6 +3047,7 @@ type schemaColumnMigration struct {
 // that must exist before db.init executes schema.sql.
 func legacySchemaColumnMigrations() []schemaColumnMigration {
 	return []schemaColumnMigration{
+		{"sessions", "execution_evidence", "ALTER TABLE sessions ADD COLUMN execution_evidence TEXT NOT NULL DEFAULT ''"},
 		{
 			"tool_result_events", "raw_content_digest",
 			"ALTER TABLE tool_result_events ADD COLUMN raw_content_digest BLOB",
@@ -3055,6 +3056,8 @@ func legacySchemaColumnMigrations() []schemaColumnMigration {
 			"tool_result_events", "summary_participates",
 			"ALTER TABLE tool_result_events ADD COLUMN summary_participates INTEGER",
 		},
+		{"tool_result_events", "terminal", "ALTER TABLE tool_result_events ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0"},
+		{"tool_result_events", "process_id", "ALTER TABLE tool_result_events ADD COLUMN process_id TEXT NOT NULL DEFAULT ''"},
 		{
 			"sessions", "parent_session_id",
 			"ALTER TABLE sessions ADD COLUMN parent_session_id TEXT",
@@ -4090,6 +4093,7 @@ WHEN (
     OLD.cwd IS NOT NEW.cwd OR
     OLD.git_branch IS NOT NEW.git_branch OR
     OLD.structured_pr_links IS NOT NEW.structured_pr_links OR
+    OLD.execution_evidence IS NOT NEW.execution_evidence OR
     OLD.source_session_id IS NOT NEW.source_session_id OR
     OLD.source_version IS NOT NEW.source_version OR
     OLD.group_key IS NOT NEW.group_key OR

@@ -66,6 +66,7 @@ type codexSessionIndexEntry struct {
 // codexSessionBuilder accumulates state while scanning a Codex
 // JSONL session file line by line.
 type codexSessionBuilder struct {
+	detachedCalls      map[string]bool
 	sourceLine         int
 	sourceTurnID       string
 	sourceInTurn       bool
@@ -345,7 +346,7 @@ func (b *codexSessionBuilder) rememberToolCall(
 	return true
 }
 
-// retainedToolCall returns only calls that have not received output.
+// retainedToolCall returns calls that have not received their first output.
 func (b *codexSessionBuilder) retainedToolCall(id string) (*codexPendingToolCall, bool) {
 	for i := range b.pendingCallCount {
 		if b.pendingCalls[i].id == id {
@@ -1201,6 +1202,16 @@ func (b *codexSessionBuilder) handleFunctionCall(
 			MessageOrdinal: messageOrdinal,
 			CallIndex:      0,
 		}
+		if DetachedCommand(call.InputJSON) {
+			if b.detachedCalls == nil {
+				b.detachedCalls = make(map[string]bool)
+			}
+			b.detachedCalls[callID] = true
+			// The cursor does not persist detached execution state. Reparse on append.
+			b.checkpointUnsafe = true
+		} else {
+			delete(b.detachedCalls, callID)
+		}
 		if !b.rememberToolCall(callID, outputName, position) {
 			b.checkpointUnsafe = true
 		}
@@ -1279,15 +1290,17 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 	if callID == "" {
 		return
 	}
+	output, raw := parseCodexFunctionOutput(payload, b.agent)
 	if pending, ok := b.retainedToolCall(callID); ok {
 		if b.answeredCalls == nil {
 			b.answeredCalls = make(map[string]codexPendingToolCall)
 		}
 		b.answeredCalls[callID] = *pending
 	}
+	// Keep answered calls in parse memory for later outputs without consuming
+	// the bounded pending slots serialized into resume checkpoints.
 	defer b.forgetToolCall(callID)
 
-	output, raw := parseCodexFunctionOutput(payload, b.agent)
 	// A call can report several results; its launch is judged on all of them.
 	if call := b.launchedCalls[callID]; call != nil {
 		call.output += codexOutputText(output, raw) + "\n"
@@ -1342,11 +1355,14 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 					status = "completed"
 				}
 			}
+			processID, terminal := shellResultEvidence(text)
 			b.appendToolResultEvent(ctx, callID, ParsedToolResultEvent{
 				ToolUseID: callID,
 				Source:    source,
 				Status:    status,
 				Content:   text,
+				Terminal:  terminal && !b.detachedCalls[callID] && b.toolCallNameForOutput(callID) != "execute_code",
+				ProcessID: processID,
 				Timestamp: ts,
 			})
 		}
@@ -2578,12 +2594,17 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		p.spec.agent, includeExec, p.parentTurnResolver(ctx, path), sink,
 	)
 	malformedLines := 0
+	var gaps executionGaps
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, codexCursorState{}, false, nil, "", "", err
 		}
+		skippedBefore := lr.SkippedLines()
 		line, ok := lr.next()
+		if lr.SkippedLines() > skippedBefore {
+			gaps.lost()
+		}
 		if !ok {
 			break
 		}
@@ -2593,9 +2614,13 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 			// unterminated tail only when the caller owns a stable snapshot.
 			if lr.terminated || p.Config.StableSourceSnapshots {
 				malformedLines++
+				if lr.terminated {
+					gaps.lost()
+				}
 			}
 			continue
 		}
+		gaps.timestamp(extractTimestamp(line))
 		skip, err := b.processLine(ctx, line)
 		if err != nil {
 			return nil, nil, codexCursorState{}, false, nil, "", "", err
@@ -2726,6 +2751,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		SessionName:        sessionName,
 		SessionNamePresent: sessionNamePresent,
 		MalformedLines:     malformedLines + lr.SkippedLines(),
+		ExecutionEvidence:  gaps.evidence,
 		StartedAt:          b.startedAt,
 		EndedAt:            b.endedAt,
 		MessageCount:       len(msgs),
@@ -3171,10 +3197,14 @@ func readCodexJSONLReaderContext(
 			}
 			break
 		}
-		if gjson.Valid(line) {
-			fn(line)
-			consumed = lr.bytesRead
+		if !gjson.Valid(line) {
+			return consumed, needsFullParse(errCodexIncrementalNeedsFullParse, "malformed record")
 		}
+		fn(line)
+		consumed = lr.bytesRead
+	}
+	if lr.SkippedLines() > 0 {
+		return consumed, needsFullParse(errCodexIncrementalNeedsFullParse, "skipped record")
 	}
 	return consumed, lr.Err()
 }

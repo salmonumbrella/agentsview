@@ -197,6 +197,21 @@ func TestRawContentRevisionRetainsHiddenSemanticFields(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEqual(t, digest, got)
 	})
+	terminal := clone()
+	terminal.Messages[0].ToolCalls[0].ResultEvents[0].Terminal = true
+	terminalDigest, err := rawContentRevision(terminal)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, terminalDigest)
+	process := clone()
+	process.Messages[0].ToolCalls[0].ResultEvents[0].ProcessID = "7"
+	processDigest, err := rawContentRevision(process)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, processDigest)
+	evidence := clone()
+	evidence.Session.ExecutionEvidenceJSON = `[{"kind":"gap","reason":"skipped_record"}]`
+	evidenceDigest, err := rawContentRevision(evidence)
+	require.NoError(t, err)
+	assert.NotEqual(t, digest, evidenceDigest)
 	t.Run("pull request links", func(t *testing.T) {
 		p := clone()
 		p.Session.PRLinks = []db.PRLink{{
@@ -361,6 +376,19 @@ func TestRawContentRevisionJSONRepresentation(t *testing.T) {
 	assert.Equal(t, key, intervalKey, "adding start times preserves pins")
 	assert.Equal(t, "2026-01-01T00:00:00.123Z", call.StartedAt, "key hashing preserves caller timing")
 	call.StartedAt = ""
+}
+
+func TestRawMessageKeyTerminalEvidence(t *testing.T) {
+	m := db.Message{ToolCalls: []db.ToolCall{{ToolUseID: "x", ResultEvents: []db.ToolResultEvent{{Source: "function_call_output", Content: "done"}}}}}
+	key, err := rawMessageKey(m)
+	require.NoError(t, err)
+	m.ToolCalls[0].ResultEvents[0].Terminal = true
+	m.ToolCalls[0].ResultEvents[0].ProcessID = "7"
+	derived, err := rawMessageKey(m)
+	require.NoError(t, err)
+	assert.Equal(t, key, derived)
+	assert.True(t, m.ToolCalls[0].ResultEvents[0].Terminal)
+	assert.Equal(t, "7", m.ToolCalls[0].ResultEvents[0].ProcessID)
 }
 
 func TestRawPayloadOmitsStartCwd(t *testing.T) {

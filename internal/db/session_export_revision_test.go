@@ -225,3 +225,22 @@ func TestToolCallStartedAtRevisionSurvivesResync(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionEvidenceRevisionSurvivesResync(t *testing.T) {
+	source := testDB(t)
+	session := Session{ID: "evidence-revision", Project: "project-a"}
+	insertExportSession(t, source, session)
+	_, err := source.getWriter().Exec(t.Context(), `UPDATE sessions SET transcript_revision = '7'`)
+	require.NoError(t, err)
+	require.NoError(t, source.CloseConnections(t.Context()))
+	rebuilt := testDB(t)
+	require.NoError(t, rebuilt.CopyArchiveIdentityFrom(t.Context(), source.Path()))
+	session.ExecutionEvidenceJSON = `[{"kind":"gap","reason":"malformed_record"}]`
+	insertExportSession(t, rebuilt, session)
+	_, err = rebuilt.CopyOrphanedDataFrom(t.Context(), source.Path())
+	require.NoError(t, err)
+	require.NoError(t, rebuilt.CopySessionMetadataFrom(t.Context(), source.Path()))
+	revision, err := rebuilt.TranscriptRevision(t.Context(), session.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "8", revision)
+}

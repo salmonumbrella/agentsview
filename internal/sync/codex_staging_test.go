@@ -1201,3 +1201,32 @@ func newCodexTestProvider(tb testing.TB, cfg parser.ProviderConfig) parser.Provi
 	require.True(tb, ok)
 	return provider
 }
+
+func TestCodexStagedTerminalEvidence(t *testing.T) {
+	const uuid = "019eb791-cf7d-75c1-8439-9ed74c122d02"
+	lines := []string{
+		testjsonl.CodexSessionMetaJSON(uuid, "/workspace/project-a", "codex_cli_rs", "2026-07-10T07:00:00Z"),
+		testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", "call_a", nil, "2026-07-10T07:00:02.123Z"),
+		testjsonl.CodexFunctionCallOutputJSON("call_a", "Process running with session ID 7", "2026-07-10T07:00:03.123Z"),
+		testjsonl.CodexFunctionCallOutputJSON("call_a", "Process exited with code 0", "2026-07-10T07:00:04.123Z"),
+	}
+	database := openTestDB(t)
+	syncCodexParityEngine(t, database, writeCodexTranscriptRoot(t, uuid, testjsonl.JoinJSONL(lines...)), 1)
+	rows, err := database.Reader().Query(t.Context(), `SELECT terminal,process_id FROM tool_result_events WHERE session_id=? ORDER BY event_index`, "codex:"+uuid)
+	require.NoError(t, err)
+	defer rows.Close()
+	for i := range 2 {
+		require.True(t, rows.Next())
+		var terminal bool
+		var process string
+		require.NoError(t, rows.Scan(&terminal, &process))
+		require.Equal(t, i == 1, terminal)
+		if i == 0 {
+			require.Equal(t, "7", process)
+		} else {
+			require.Empty(t, process)
+		}
+	}
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
+}

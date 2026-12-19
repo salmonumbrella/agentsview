@@ -279,7 +279,7 @@ func stagedSessionContentDigestTx(ctx context.Context,
 		       COALESCE(subagent_session_id, ''), source, status, content,
 		       content_length, COALESCE(timestamp, ''), event_index,
 		       COALESCE(raw_content_digest, X''),
-		       COALESCE(summary_participates, -1)
+		       COALESCE(summary_participates, -1), terminal, process_id
 		FROM tool_result_events WHERE session_id = ?
 		ORDER BY tool_call_message_ordinal, call_index, event_index, id`, sessionID)
 	if err != nil {
@@ -288,12 +288,14 @@ func stagedSessionContentDigestTx(ctx context.Context,
 	defer rows.Close()
 	for rows.Next() {
 		var ordinal, callIndex, contentLength, eventIndex, summaryParticipates int64
+		var terminal int64
+		var processID string
 		var rawContentDigest []byte
 		var toolUseID, agentID, subagentID, source, status, content, timestamp string
 		if err := rows.Scan(
 			&ordinal, &callIndex, &toolUseID, &agentID, &subagentID,
 			&source, &status, &content, &contentLength, &timestamp, &eventIndex,
-			&rawContentDigest, &summaryParticipates,
+			&rawContentDigest, &summaryParticipates, &terminal, &processID,
 		); err != nil {
 			rows.Close()
 			return [sha256.Size]byte{}, err
@@ -304,6 +306,8 @@ func stagedSessionContentDigestTx(ctx context.Context,
 		writeStagedDigestInt(h, contentLength)
 		writeStagedDigestInt(h, eventIndex)
 		writeStagedDigestInt(h, summaryParticipates)
+		writeStagedDigestInt(h, terminal)
+		writeStagedDigestString(h, processID)
 		writeStagedDigestString(h, string(rawContentDigest))
 		for _, value := range []string{
 			toolUseID, agentID, subagentID, source, status, content, timestamp,
@@ -808,6 +812,9 @@ func (db *DB) publishStagedSessionMetadataTx(ctx context.Context, tx *sql.Tx, se
 		return err
 	}
 	queries := contextTransaction{ctx: ctx, tx: tx}
+	if _, err := queries.Exec("UPDATE sessions SET execution_evidence=? WHERE id=?", write.Session.ExecutionEvidenceJSON, write.Session.ID); err != nil {
+		return err
+	}
 	if err := db.writeSessionBatchMetadataTx(ctx, tx, queries, *write, result); err != nil {
 		return err
 	}

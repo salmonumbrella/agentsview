@@ -23,7 +23,8 @@ import (
 // typePricingTimes). Version 13 records launcher-link provenance. Version 14
 // adds the fork source of a session. Version 15 adds message model provenance.
 // Version 16 adds transcript call starts and pairing confidence.
-const SchemaVersion = 16
+// Version 17 adds terminal-result and running-process evidence.
+const SchemaVersion = 17
 
 // Metadata keys shared by every archive that pushes into the mirror.
 const (
@@ -289,7 +290,7 @@ var mirrorTables = []tableSpec{
 			col("secrets_rules_version", tString),
 			// pr_links holds db.EncodePRLinks text ('' when none), the same
 			// form SQLite stores, so the shared PR filter reads one shape.
-			col("pr_links", tString),
+			col("execution_evidence", tString), col("pr_links", tString),
 			// labels mirrors the SQLite session_labels rows, sorted.
 			col("labels", tStringArray),
 			col("last_message_at", tNullTime),
@@ -644,6 +645,8 @@ var mirrorTables = []tableSpec{
 			col("content_length", tInt),
 			col("timestamp", tNullTime),
 			col("event_index", tInt),
+			col("terminal", tBool),
+			col("process_id", tString),
 		},
 		orderBy: []string{"session_id", "tool_call_message_ordinal", "call_index", "event_index"},
 	},

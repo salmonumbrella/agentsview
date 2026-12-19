@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     session_name TEXT,
     started_at  TEXT,
     ended_at    TEXT,
+    execution_evidence TEXT NOT NULL DEFAULT '',
     message_count INTEGER NOT NULL DEFAULT 0,
     user_message_count INTEGER NOT NULL DEFAULT 0,
     file_path   TEXT,
@@ -465,7 +466,9 @@ CREATE TABLE IF NOT EXISTS tool_result_events (
     timestamp                TEXT,
     event_index              INTEGER NOT NULL DEFAULT 0,
     raw_content_digest       BLOB,
-    summary_participates     INTEGER
+    summary_participates     INTEGER,
+    terminal                 INTEGER NOT NULL DEFAULT 0,
+    process_id               TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_tool_result_events_session

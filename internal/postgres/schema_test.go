@@ -1215,7 +1215,7 @@ func TestEnsureSchemaGroupsMissingColumnMigrationsByTable(t *testing.T) {
 
 	require.NoError(t, EnsureSchema(t.Context(), db, "agentsview"))
 
-	// Eleven tables have missing columns (commit_links: origin;
+	// Twelve tables have missing columns (commit_links: origin;
 	// retained_commit_links: origin; source_worktree_project_mappings:
 	// pattern; sessions: termination_status; friction_findings: error_group_key;
 	// messages: source_parent_uuid, is_sidechain, is_compact_boundary,
@@ -1223,9 +1223,9 @@ func TestEnsureSchemaGroupsMissingColumnMigrationsByTable(t *testing.T) {
 	// cursor_usage_events: agent;
 	// source_project_identity_observations: repository/worktree/checkout/remote
 	// context; excluded_sessions: include_codex_pages; tool_calls: the tool
-	// observation columns). Per-table batching means one ALTER each.
+	// observation columns; tool_result_events: terminal and process_id). Per-table batching means one ALTER each.
 	// Already-present raw job columns are probed without issuing a redundant ALTER.
-	assert.Equal(t, 11, state.alterTableExecCount(), "ALTER TABLE execs")
+	assert.Equal(t, 12, state.alterTableExecCount(), "ALTER TABLE execs")
 	assert.Contains(t, state.alterTableSQL(), "ADD COLUMN IF NOT EXISTS dialogue_text TEXT, ADD COLUMN IF NOT EXISTS dialogue_is_content BOOLEAN NOT NULL DEFAULT FALSE")
 	assert.Contains(t, state.alterTableSQL(), "ADD COLUMN IF NOT EXISTS observed_outcome TEXT, ADD COLUMN IF NOT EXISTS observed_repeat TEXT, ADD COLUMN IF NOT EXISTS sequence_ending TEXT")
 }

@@ -2812,6 +2812,7 @@ func sessionPushFingerprint(
 		sess.AgentLabel,
 		sess.Entrypoint,
 		sess.SessionKind,
+		sess.ExecutionEvidenceJSON,
 		db.EncodePRLinks(sess.PRLinks),
 		strconv.Itoa(len(sess.Labels)),
 		stringValue(sess.FirstMessage),
@@ -3116,7 +3117,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			pr_links, labels,
 			friction_count, friction_rules_version, friction_hash,
 			parser_relationship_type, relationship_inferred, spawn_linked, received_by_push,
-			forked_from_session_id,
+			forked_from_session_id, execution_evidence,
 			updated_at
 			)
 			SELECT
@@ -3137,7 +3138,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 				$52, $53, $54, $55, $56, $57, $58, $59, $60, $61,
 				$62, $63, $64, $65, $66, $67, $68,
 				$70, $71, $72, $72, $73, $74::text[], $75, $76, $77,
-				$80, $81, $82, $83, $84, NOW()
+				$80, $81, $82, $83, $84, $85, NOW()
 			WHERE NOT EXISTS (
 				SELECT 1 FROM excluded_session
 			)
@@ -3149,6 +3150,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			agent_label = EXCLUDED.agent_label,
 			entrypoint = EXCLUDED.entrypoint,
 			session_kind = EXCLUDED.session_kind,
+			execution_evidence = EXCLUDED.execution_evidence,
 			pr_links = EXCLUDED.pr_links,
 			labels = EXCLUDED.labels,
 			source_archive_id = EXCLUDED.source_archive_id,
@@ -3272,6 +3274,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			OR sessions.agent_label IS DISTINCT FROM EXCLUDED.agent_label
 			OR sessions.entrypoint IS DISTINCT FROM EXCLUDED.entrypoint
 			OR sessions.session_kind IS DISTINCT FROM EXCLUDED.session_kind
+			OR sessions.execution_evidence IS DISTINCT FROM EXCLUDED.execution_evidence
 			OR sessions.pr_links IS DISTINCT FROM EXCLUDED.pr_links
 			OR sessions.labels IS DISTINCT FROM EXCLUDED.labels
 			OR sessions.source_archive_id IS DISTINCT FROM EXCLUDED.source_archive_id
@@ -3412,7 +3415,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 		options.InsertOnly,
 		parserRelationship, relationshipInferred, sess.SpawnLinked(),
 		options.ReceivedByPush,
-		sanitizePG(sess.ForkedFromSessionID),
+		sanitizePG(sess.ForkedFromSessionID), sess.ExecutionEvidenceJSON,
 	}
 	return query, args, nil
 }
@@ -4565,18 +4568,19 @@ func bulkInsertToolResultEvents(
 			session_id, tool_call_message_ordinal, call_index,
 			tool_use_id, agent_id, subagent_session_id,
 			source, status, content, content_length,
-			timestamp, event_index) VALUES `)
-		args := make([]any, 0, len(batch)*12)
+			timestamp, event_index, terminal, process_id) VALUES `)
+		args := make([]any, 0, len(batch)*14)
 		for j, r := range batch {
 			if j > 0 {
 				b.WriteByte(',')
 			}
-			p := j*12 + 1
-			fmt.Fprintf(&b,
+			p := j*14 + 1
+			fmt.Fprintf(
+				&b,
 				"($%d,$%d,$%d,$%d,$%d,$%d,"+
-					"$%d,$%d,$%d,$%d,$%d,$%d)",
+					"$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
 				p, p+1, p+2, p+3, p+4, p+5,
-				p+6, p+7, p+8, p+9, p+10, p+11,
+				p+6, p+7, p+8, p+9, p+10, p+11, p+12, p+13,
 			)
 			ts, err := optionalSQLiteTimestamp(r.ev.Timestamp)
 			if err != nil {
@@ -4598,6 +4602,8 @@ func bulkInsertToolResultEvents(
 				r.ev.ContentLength,
 				ts,
 				r.ev.EventIndex,
+				r.ev.Terminal,
+				r.ev.ProcessID,
 			)
 		}
 		if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {

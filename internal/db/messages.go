@@ -80,7 +80,7 @@ const (
 	messageInsertParamsPerRow        = 33
 	messageInsertRowsPerStmt         = 999 / messageInsertParamsPerRow
 	toolCallInsertRowsPerStmt        = 55  // 18 params per row
-	toolResultEventInsertRowsPerStmt = 70  // 14 params per row
+	toolResultEventInsertRowsPerStmt = 62  // 16 params per row
 	toolCallAgentStateRowsPerStmt    = 142 // 7 params per row
 )
 
@@ -130,6 +130,8 @@ func (c ToolCall) MarshalJSON() ([]byte, error) {
 
 // ToolResult holds a tool_result content block for pairing.
 type ToolResult struct {
+	Terminal      bool
+	ProcessID     string
 	ToolUseID     string
 	Source        string
 	Status        string
@@ -147,6 +149,8 @@ func (r ToolResult) DecodedContent() string {
 
 // ToolResultEvent represents a canonical chronological result update.
 type ToolResultEvent struct {
+	Terminal          bool   `json:"-"`
+	ProcessID         string `json:"-"`
 	ToolUseID         string `json:"tool_use_id,omitempty"`
 	AgentID           string `json:"agent_id,omitempty"`
 	SubagentSessionID string `json:"subagent_session_id,omitempty"`
@@ -1539,7 +1543,7 @@ func FindToolCallByIndex(calls []ToolCall, callIndex int) *ToolCall {
 func insertToolResultEventsChunkTx(
 	tx transactionQueries, rows []toolResultEventRow,
 ) error {
-	args := make([]any, 0, len(rows)*14)
+	args := make([]any, 0, len(rows)*16)
 	for _, r := range rows {
 		args = append(args,
 			r.SessionID, r.MessageOrdinal, r.CallIndex,
@@ -1551,7 +1555,7 @@ func insertToolResultEventsChunkTx(
 			r.Event.ContentLength,
 			nilIfEmpty(r.Event.Timestamp),
 			r.Event.EventIndex,
-			r.Event.RawContentDigest, r.Event.SummaryParticipates,
+			r.Event.RawContentDigest, r.Event.SummaryParticipates, r.Event.Terminal, r.Event.ProcessID,
 		)
 	}
 	query := `
@@ -1559,8 +1563,8 @@ func insertToolResultEventsChunkTx(
 			(session_id, tool_call_message_ordinal, call_index,
 			 tool_use_id, agent_id, subagent_session_id,
 			 source, status, content, content_length,
-			 timestamp, event_index, raw_content_digest, summary_participates)
-		VALUES ` + multiRowPlaceholders(len(rows), 14)
+			 timestamp, event_index, raw_content_digest, summary_participates, terminal, process_id)
+		VALUES ` + multiRowPlaceholders(len(rows), 16)
 	if _, err := tx.Exec(query, args...); err != nil {
 		return fmt.Errorf(
 			"inserting tool_result_events batch (%d rows): %w",
@@ -2013,6 +2017,27 @@ func (db *DB) writeSessionIncremental(ctx context.Context,
 			return false, err
 		}
 		if err := writeMessagesTx(tx, msgs); err != nil {
+			return false, err
+		}
+	}
+	if len(update.ExecutionEvidence) > 0 {
+		var stored Session
+		if err := tx.QueryRowContext(ctx, "SELECT agent, data_version, execution_evidence FROM sessions WHERE id=?", sessionID).Scan(&stored.Agent, &stored.DataVersion, &stored.ExecutionEvidenceJSON); err != nil {
+			return false, err
+		}
+		evidence, trusted := ExecutionEvidence(stored)
+		if !trusted {
+			return false, errors.New("untrusted stored execution evidence")
+		}
+		for _, item := range update.ExecutionEvidence {
+			if !slices.ContainsFunc(evidence, func(existing parser.ExecutionEvidence) bool {
+				return existing.Kind == item.Kind && existing.Mode == item.Mode && existing.Model == item.Model && existing.Reason == item.Reason && existing.Start.Equal(item.Start) && existing.End.Equal(item.End)
+			}) {
+				evidence = append(evidence, item)
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET execution_evidence=? WHERE id=?", EncodeExecutionEvidence(evidence), sessionID); err != nil {
 			return false, err
 		}
 	}
@@ -3575,7 +3600,7 @@ func attachToolResultEventsBatch(
 		SELECT tool_call_message_ordinal, call_index,
 			tool_use_id, agent_id, subagent_session_id,
 			source, status, content, content_length,
-			timestamp, event_index, raw_content_digest, summary_participates
+			timestamp, event_index, raw_content_digest, summary_participates, terminal, process_id
 		FROM tool_result_events
 		WHERE session_id = ? AND tool_call_message_ordinal IN (%s)
 		ORDER BY tool_call_message_ordinal, call_index, event_index`,
@@ -3602,7 +3627,7 @@ func attachToolResultEventsBatch(
 			&toolUseID, &agentID, &subID,
 			&ev.Source, &ev.Status, &ev.Content,
 			&ev.ContentLength, &timestamp, &ev.EventIndex,
-			&ev.RawContentDigest, &ev.SummaryParticipates,
+			&ev.RawContentDigest, &ev.SummaryParticipates, &ev.Terminal, &ev.ProcessID,
 		); err != nil {
 			return fmt.Errorf("scanning tool_result_event: %w", err)
 		}
@@ -3914,11 +3939,8 @@ func (db *DB) MessageFlagsFingerprint(ctx context.Context, sessionID string) (st
 // database-assigned id/message_id/session_id columns are excluded, and
 // result_content (the possibly blocked body) is represented only by its
 // length, mirroring the sizes-not-bodies rule the message content
-// fingerprint follows. The
-// sibling tool_result_events rows are not fingerprinted: the
-// blocked-category config clears them wholesale, so comparing them would
-// be config-sensitive; result_content_length already captures their
-// summarized size.
+// fingerprint follows. Result-event execution metadata (terminal and
+// process_id) is included; event bodies remain excluded.
 // Rows are ordered by the owning message's ordinal then tool_calls.id
 // (insertion order within a message). The parse-diff comparator uses it
 // as a tier-1 fast path so tool-call drift that moves none of the
@@ -3928,7 +3950,15 @@ func (db *DB) ToolCallParseDiffFingerprint(ctx context.Context, sessionID string
 	rows, err := db.getReader().Query(ctx,
 		`SELECT m.ordinal, tc.tool_name, tc.category, tc.tool_use_id,
 			tc.input_json, tc.skill_name, tc.subagent_session_id,
-			tc.result_content_length, COALESCE(tc.file_path, ''), COALESCE(tc.started_at, '')
+			tc.result_content_length, COALESCE(tc.file_path, ''), COALESCE(tc.started_at, ''),
+			COALESCE((SELECT group_concat(state, '') FROM (
+				SELECT printf('%d:%d:%d:%s;', event_index, terminal,
+					length(CAST(process_id AS BLOB)), process_id) AS state
+				FROM tool_result_events
+				WHERE session_id = tc.session_id
+					AND tool_call_message_ordinal = m.ordinal AND call_index = tc.call_index
+				ORDER BY event_index
+			)), '')
 		 FROM tool_calls tc
 		 JOIN messages m ON m.id = tc.message_id
 		 WHERE tc.session_id = ?
@@ -3944,12 +3974,12 @@ func (db *DB) ToolCallParseDiffFingerprint(ctx context.Context, sessionID string
 	for rows.Next() {
 		var ordinal int
 		var resultLen sql.NullInt64
-		var toolName, category, filePath, startedAt string
+		var toolName, category, filePath, startedAt, resultState string
 		var toolUseID, inputJSON, skillName, subagentSessionID sql.NullString
 		if err := rows.Scan(
 			&ordinal, &toolName, &category, &toolUseID,
 			&inputJSON, &skillName, &subagentSessionID, &resultLen,
-			&filePath, &startedAt,
+			&filePath, &startedAt, &resultState,
 		); err != nil {
 			return "", err
 		}
@@ -3974,6 +4004,7 @@ func (db *DB) ToolCallParseDiffFingerprint(ctx context.Context, sessionID string
 			len(fp), fp,
 			len(start), start,
 		)
+		b.WriteString(resultState)
 	}
 	return b.String(), rows.Err()
 }
@@ -4077,10 +4108,10 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 	blockedResultCategories map[string]bool,
 	imagePolicy config.ToolResultImages, assetsDir string,
 ) (bool, error) {
-	var toolName, category, currentSubagent, currentResultContent string
+	var toolName, category, input, currentSubagent, currentResultContent string
 	var currentResultContentLen, messageOrdinal, callIndex int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT tc.tool_name, tc.category,
+		`SELECT tc.tool_name, tc.category, COALESCE(tc.input_json, ''),
 		        COALESCE(tc.subagent_session_id, ''),
 		        COALESCE(tc.result_content_length, 0),
 		        COALESCE(tc.result_content, ''),
@@ -4090,7 +4121,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 		 WHERE tc.session_id = ? AND tc.tool_use_id = ?`,
 		sessionID, link.ToolUseID,
 	).Scan(
-		&toolName, &category, &currentSubagent,
+		&toolName, &category, &input, &currentSubagent,
 		&currentResultContentLen, &currentResultContent,
 		&messageOrdinal, &callIndex,
 	); err != nil {
@@ -4122,6 +4153,7 @@ func applyToolCallSubagentLinkTx(ctx context.Context,
 	if len(link.ResultEvents) > 0 {
 		events := slices.Clone(link.ResultEvents)
 		for i := range events {
+			events[i].Terminal = events[i].Terminal && parser.ForegroundExecution(toolName, input)
 			if events[i].SubagentSessionID == "" {
 				events[i].SubagentSessionID = currentSubagent
 			}
@@ -4487,7 +4519,7 @@ func (db *DB) ToolResultEventFingerprintWithTimestampNormalizer(ctx context.Cont
 		`SELECT tool_call_message_ordinal, call_index, event_index,
 			COALESCE(tool_use_id, ''), COALESCE(agent_id, ''),
 			COALESCE(subagent_session_id, ''), source, status,
-			content, content_length, COALESCE(timestamp, '')
+			content, content_length, COALESCE(timestamp, ''), terminal, process_id
 		 FROM tool_result_events
 		 WHERE session_id = ?
 		 ORDER BY tool_call_message_ordinal ASC, call_index ASC, event_index ASC`,
@@ -4505,7 +4537,7 @@ func (db *DB) ToolResultEventFingerprintWithTimestampNormalizer(ctx context.Cont
 			&r.messageOrdinal, &r.callIndex, &r.eventIndex,
 			&r.toolUseID, &r.agentID, &r.subagentSessionID,
 			&r.source, &r.status, &r.content, &r.contentLength,
-			&r.timestamp,
+			&r.timestamp, &r.terminal, &r.processID,
 		); err != nil {
 			return "", err
 		}

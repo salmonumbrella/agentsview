@@ -59,6 +59,10 @@ func TestManifestSessionMatchesDBSessionWireFormat(t *testing.T) {
 		delete(fields, "labels")
 		// Models are derived from messages at list time, not archive content.
 		delete(fields, "models")
+		// Execution evidence is internal in the API and retained by the archive DTO.
+		if s.ExecutionEvidenceJSON != "" {
+			fields["execution_evidence"] = s.ExecutionEvidenceJSON
+		}
 		return canonicalJSON(fields)
 	}
 

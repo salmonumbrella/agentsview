@@ -131,8 +131,12 @@ func (e *Engine) writeIncremental(ctx context.Context,
 		}
 		if link.HasResult {
 			event := db.ToolResultEvent{
-				ToolUseID: link.ToolUseID, Source: "tool_result", Status: link.ResultStatus,
-				Content: toolCall.ResultContent, ContentLength: link.ResultContentLen,
+				ToolUseID: link.ToolUseID,
+				Source:    "tool_result",
+				Status:    link.ResultStatus,
+				ProcessID: link.ProcessID,
+				Terminal:  link.ProcessID == "",
+				Content:   toolCall.ResultContent, ContentLength: link.ResultContentLen,
 				Timestamp: timeutil.Format(link.ResultTimestamp),
 			}
 			db.PrepareToolResultEvent(&event)
@@ -215,6 +219,7 @@ func (e *Engine) writeIncremental(ctx context.Context,
 		inc.sessionID,
 		dbMsgs,
 		db.IncrementalSessionUpdate{
+			ExecutionEvidence:        inc.executionEvidence,
 			EndedAt:                  endedAt,
 			TerminationStatus:        inc.terminationStatus,
 			MsgCount:                 msgCount,
