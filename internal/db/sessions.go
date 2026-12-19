@@ -3716,6 +3716,7 @@ func (db *DB) GetSessionVersion(ctx context.Context, id string) (int, int64, boo
 // decide whether the Claude parser's skip-command path has left
 // the preview empty and a full parse should be forced.
 type IncrementalInfo struct {
+	OpenExecutionGap     bool
 	ID                   string
 	Project              string
 	SourceProject        string
@@ -3829,8 +3830,6 @@ type ToolCallResultUpdate struct {
 func (db *DB) GetSessionForIncremental(ctx context.Context,
 	path, agent string,
 ) (*IncrementalInfo, bool) {
-	// Bail out if the file maps to more than one session
-	// (Claude fork/subagent splits).
 	var count int
 	err := db.getReader().QueryRow(ctx,
 		`SELECT COUNT(*) FROM sessions
@@ -3847,6 +3846,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 	var info IncrementalInfo
 	var fs, fm, fi, fd, pendingUsageOrdinal, reasoningOrdinal sql.NullInt64
 	var firstMsg, lastEntryUUID sql.NullString
+	var evidence string
 	var linearParse sql.NullBool
 	var storedDataVersion int
 	err = db.getReader().QueryRow(ctx,
@@ -3865,7 +3865,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 			message_count, user_message_count,
 			first_message,
 			total_output_tokens, peak_context_tokens,
-			has_total_output_tokens, has_peak_context_tokens, s.is_truncated, s.data_version,
+			has_total_output_tokens, has_peak_context_tokens, s.is_truncated, s.data_version, s.execution_evidence,
 			(SELECT m.ordinal
 			 FROM messages m
 			 WHERE m.session_id = s.id
@@ -3903,12 +3903,13 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 		&info.MsgCount, &info.UserMsgCount,
 		&firstMsg,
 		&info.TotalOutputTokens, &info.PeakContextTokens,
-		&info.HasTotalOutputTokens, &info.HasPeakContextTokens, &info.IsTruncated, &storedDataVersion,
+		&info.HasTotalOutputTokens, &info.HasPeakContextTokens, &info.IsTruncated, &storedDataVersion, &evidence,
 		&pendingUsageOrdinal, &reasoningOrdinal,
 	)
 	if err != nil {
 		return nil, false
 	}
+	info.OpenExecutionGap = hasOpenExecutionGap(agent, storedDataVersion, evidence)
 	if firstMsg.Valid {
 		info.FirstMessage = firstMsg.String
 	}
