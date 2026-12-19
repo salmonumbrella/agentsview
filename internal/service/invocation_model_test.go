@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -13,7 +11,7 @@ import (
 
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
-	"go.kenn.io/agentsview/internal/ingest"
+	"go.kenn.io/agentsview/internal/invocationtest"
 	"go.kenn.io/agentsview/internal/parser"
 )
 
@@ -226,28 +224,10 @@ func (s *invocationTestStore) GetChildSessions(_ context.Context, id string) ([]
 func TestInvocationModelProviderFixtures(t *testing.T) {
 	for _, agent := range []parser.AgentType{parser.AgentCodex, parser.AgentOMP} {
 		t.Run(string(agent), func(t *testing.T) {
-			name := "codex"
-			raw := "invocation-codex"
-			if agent == parser.AgentOMP {
-				name = "omp"
-				raw = "invocation-omp"
-			}
-			data, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "invocation", name+".jsonl"))
-			require.NoError(t, err)
-			path := filepath.Join(t.TempDir(), "session.jsonl")
-			require.NoError(t, os.WriteFile(path, data, 0o600))
-			provider, ok := parser.NewProvider(agent, parser.ProviderConfig{Roots: []string{filepath.Dir(path)}, Machine: "fixture"})
-			require.True(t, ok)
-			outcome, err := provider.Parse(t.Context(), parser.ParseRequest{Source: parser.SourceRef{Provider: agent, Key: path, DisplayPath: path, ProjectHint: "example", Opaque: parser.JSONLSource{Root: filepath.Dir(path), Path: path}}})
-			require.NoError(t, err)
-			require.Len(t, outcome.Results, 1)
-			parsed := outcome.Results[0].Result.Messages
-			messages, err := ingest.ConvertMessagesContext(t.Context(), name+":"+raw, agent, parsed, nil)
-			require.NoError(t, err)
+			raw, batch := invocationtest.Transcript(t, agent)
 			revision := "1"
-			store := &invocationTestStore{session: db.Session{ID: name + ":" + raw, Agent: string(agent), DataVersion: 237, TranscriptRevision: &revision}, messages: messages}
-			// Transcript high-water is positive evidence independent of a call's end.
-			store.messages = append(store.messages, db.Message{Timestamp: "2026-01-01T10:00:09.100Z"})
+			batch.Session.TranscriptRevision = &revision
+			store := &invocationTestStore{session: batch.Session, messages: batch.Messages}
 			b := NewReadOnlyBackend(store)
 			result, err := b.InvocationModel(t.Context(), InvocationModelRequest{Agent: string(agent), SessionID: raw, At: "2026-01-01T10:00:01.500Z"})
 			require.NoError(t, err)

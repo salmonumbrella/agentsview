@@ -2019,7 +2019,14 @@ func (b *httpBackend) CommitSessions(ctx context.Context, shas []string, origin 
 }
 
 func (b *httpBackend) InvocationModel(ctx context.Context, req service.InvocationModelRequest) (*service.InvocationModelResult, error) {
-	if err := b.requireAPIVersion(ctx, service.InvocationModelAPIVersion, "invocation model lookup"); err != nil {
+	version := service.InvocationModelAPIVersion
+	if expected := req.ExpectedIdentity; expected != nil {
+		if expected.ArchiveID == "" || expected.Principal == "" {
+			return nil, service.ErrInvalidInvocationModelRequest
+		}
+		version = service.InvocationIdentityAPIVersion
+	}
+	if err := b.requireAPIVersion(ctx, version, "invocation model lookup"); err != nil {
 		return nil, err
 	}
 	api, err := b.apiClient(b.client)
@@ -2029,6 +2036,10 @@ func (b *httpBackend) InvocationModel(ctx context.Context, req service.Invocatio
 	body := &apiclient.PostAPIV1InvocationsModelBody{Agent: req.Agent, SessionID: req.SessionID, At: req.At}
 	if req.CallID != "" {
 		body.CallID = &req.CallID
+	}
+	if expected := req.ExpectedIdentity; expected != nil {
+		body.ArchiveID = &expected.ArchiveID
+		body.Principal = &expected.Principal
 	}
 	response, err := api.PostAPIV1InvocationsModelWithResponse(ctx, &apiclient.PostAPIV1InvocationsModelRequestOptions{Body: body})
 	if response == nil {

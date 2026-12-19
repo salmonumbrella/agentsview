@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -25,10 +26,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/dbtest"
-	"go.kenn.io/agentsview/internal/ingest"
+	"go.kenn.io/agentsview/internal/invocationtest"
 	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/requestsign"
 	"go.kenn.io/agentsview/internal/service"
+	"go.kenn.io/agentsview/internal/servicehttp"
 	"go.kenn.io/agentsview/internal/testutil"
 )
 
@@ -68,7 +70,7 @@ func TestInvocationIdentityBearerAndAnonymous(t *testing.T) {
 	h := s.Handler()
 	first := readIdentity(t, h, s.cfg.AuthToken)
 	assert.Equal(t, first, readIdentity(t, h, s.cfg.AuthToken))
-	assert.True(t, strings.HasPrefix(first.Principal, "bearer:"))
+	assert.Equal(t, "bearer:c2e654d67564daefcc287eb433b5168a", first.Principal)
 	// A separate daemon using the same store and credentials returns the same pair.
 	second := newRoutedTestServerWithStore(t, identityStore{id: "archive-one"})
 	second.cfg.RequireAuth = true
@@ -210,7 +212,7 @@ func TestInvocationIdentityRestrictedCredentials(t *testing.T) {
 	assert.Equal(t, "no-store", unsigned.Header.Get("Cache-Control"))
 	first := read("reader-one", secret, http.StatusOK)
 	assert.Equal(t, first, read("reader-one", secret, http.StatusOK))
-	assert.True(t, strings.HasPrefix(first.Principal, "reader:reader-one:"))
+	assert.Equal(t, "reader:reader-one:0aebb863f547ffb912ef77bc6ec23a9f:d5ad0975676712832ca46da41c843709", first.Principal)
 	signer, err := requestsign.NewSigner(ts.URL+"/signed", requestsign.Key{ID: "reader-one", Secret: secret})
 	require.NoError(t, err)
 	client, err := signer.Client(ts.Client())
@@ -427,7 +429,7 @@ func TestInvocationPairBody(t *testing.T) {
 	}
 }
 
-func TestInvocationPairHTTPOnly(t *testing.T) {
+func TestInvocationPairSchema(t *testing.T) {
 	s := newRoutedTestServerWithStore(t, identityStore{})
 	api := s.api.OpenAPI()
 	schema := api.Paths[invocationModelPath].Post.RequestBody.Content["application/json"].Schema
@@ -451,12 +453,11 @@ func TestInvocationPairHTTPOnly(t *testing.T) {
 		huma.Validate(api.Components.Schemas, schema, &huma.PathBuffer{}, huma.ModeWriteToServer, body, result)
 		assert.Equal(t, tc.valid, len(result.Errors) == 0, "%s: %v", tc.fields, result.Errors)
 	}
-	for field, name := range map[string]string{"archive_id": "ArchiveID", "principal": "Principal"} {
+	assert.ElementsMatch(t, []string{"agent", "session_id", "at", "call_id", "archive_id", "principal"}, slices.Collect(maps.Keys(schema.Properties)))
+	for _, field := range []string{"archive_id", "principal"} {
 		require.NotNil(t, schema.Properties[field])
 		assert.Equal(t, "string", schema.Properties[field].Type)
 		assert.NotContains(t, schema.Required, field)
-		_, exists := reflect.TypeFor[service.InvocationModelRequest]().FieldByName(name)
-		assert.False(t, exists)
 	}
 }
 
@@ -487,31 +488,23 @@ func TestInvocationIdentityDeadline(t *testing.T) {
 
 func TestInvocationBoundRecorded(t *testing.T) {
 	a := dbtest.OpenTestDB(t)
-	data, err := os.ReadFile("../parser/testdata/invocation/codex.jsonl")
-	require.NoError(t, err)
-	root := t.TempDir()
-	path := filepath.Join(root, "session.jsonl")
-	require.NoError(t, os.WriteFile(path, data, 0o600))
-	p, ok := parser.NewProvider(parser.AgentCodex, parser.ProviderConfig{Roots: []string{root}, Machine: "fixture"})
-	require.True(t, ok)
-	o, err := p.Parse(t.Context(), parser.ParseRequest{Source: parser.SourceRef{Provider: parser.AgentCodex, Key: path, DisplayPath: path, ProjectHint: "example", Opaque: parser.JSONLSource{Root: root, Path: path}}})
-	require.NoError(t, err)
-	require.Len(t, o.Results, 1)
-	id := "codex:invocation-codex"
-	m, err := ingest.ConvertMessagesContext(t.Context(), id, parser.AgentCodex, o.Results[0].Result.Messages, nil)
-	require.NoError(t, err)
-	// Keep the transcript high-water mark beyond both overlapping calls.
-	m = append(m, db.Message{SessionID: id, Ordinal: len(m), Role: "assistant", Timestamp: "2026-01-01T10:00:09.100Z", Content: "done"})
-	_, err = a.WriteSessionBatchAtomic(t.Context(), []db.SessionBatchWrite{{
-		Session: db.Session{ID: id, Project: "example", Machine: "fixture", Agent: "codex", MessageCount: len(m)}, Messages: m, DataVersion: 237}})
+	raw, batch := invocationtest.Transcript(t, parser.AgentCodex)
+	_, err := a.WriteSessionBatchAtomic(t.Context(), []db.SessionBatchWrite{batch})
 	require.NoError(t, err)
 	archiveID, err := a.GetArchiveID(t.Context())
 	require.NoError(t, err)
 	store := &identityStore{Store: a, id: archiveID}
 	h := newRoutedTestServerWithStore(t, store).Handler()
 	pair := readIdentity(t, h, "ignored")
-	for i, model := range []string{"model-0", "model-1"} {
-		body := fmt.Sprintf(`{"agent":"codex","session_id":"invocation-codex","call_id":"invocation-call-%d","at":"2026-01-01T10:00:0%d.500Z","archive_id":"%s","principal":"%s"}`, i, i+1, pair.ArchiveID, pair.Principal)
+	for _, tc := range []struct {
+		at, call string
+		want     service.InvocationModelResult
+	}{
+		{"2026-01-01T10:00:01.500Z", "unverified", service.InvocationModelResult{State: "recorded", Agent: "codex", Model: "model-0", MatchedBy: "window"}},
+		// A matching call ID cannot disambiguate overlapping models.
+		{"2026-01-01T10:00:02.500Z", "invocation-call-1", service.InvocationModelResult{State: "unavailable", Reason: "ambiguous"}},
+	} {
+		body := fmt.Sprintf(`{"agent":"codex","session_id":"%s","call_id":"%s","at":"%s","archive_id":"%s","principal":"%s"}`, raw, tc.call, tc.at, pair.ArchiveID, pair.Principal)
 		store.err = context.DeadlineExceeded
 		assert.Equal(t, 503, postPair(t, h, body).Code)
 		store.err = nil
@@ -519,7 +512,26 @@ func TestInvocationBoundRecorded(t *testing.T) {
 		require.Equal(t, 200, w.Code)
 		var result service.InvocationModelResult
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
-		assert.Equal(t, "recorded", result.State)
-		assert.Equal(t, model, result.Model)
+		assert.Equal(t, tc.want, result, tc.at)
 	}
+}
+
+func TestInvocationModelBoundTransport(t *testing.T) {
+	// No backing store: any session read fails the test.
+	store := &identityStore{id: "archive-one"}
+	s := newRoutedTestServerWithStore(t, store)
+	s.cfg.RequireAuth = true
+	s.cfg.AuthToken = "fixture-token"
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	client := servicehttp.NewHTTPBackendForServer(srv.URL, s.cfg.AuthToken, servicehttp.HTTPServerCapabilities{APIVersion: 81})
+	pair, err := client.InvocationIdentity(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "archive-one", pair.ArchiveID)
+	store.id = "archive-two"
+	result, err := client.InvocationModel(t.Context(), service.InvocationModelRequest{
+		Agent: "codex", SessionID: "example", At: "2026-01-01T10:00:01Z", ExpectedIdentity: pair,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, &service.InvocationModelResult{State: "unavailable", Reason: "archive_mismatch"}, result)
 }

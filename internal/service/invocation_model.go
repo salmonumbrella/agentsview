@@ -47,6 +47,8 @@ type InvocationModelRequest struct {
 	At           string `json:"at"`
 	CallID       string `json:"call_id,omitempty"`
 	ArchiveStale bool   `json:"-"`
+	// ExpectedIdentity binds a queued lookup. HTTP carries the pair as two top-level fields.
+	ExpectedIdentity *InvocationIdentity `json:"-"`
 }
 
 // InvocationModelResult contains model metadata or a fixed unavailable reason.
@@ -98,6 +100,18 @@ func (b *directBackend) InvocationModel(ctx context.Context, req InvocationModel
 	at, err := time.Parse(time.RFC3339Nano, req.At)
 	if err != nil || req.Agent == "" || req.SessionID == "" || len(req.Agent) > 64 || len(req.SessionID) > 512 || len(req.CallID) > 512 || len(req.At) > 64 {
 		return nil, ErrInvalidInvocationModelRequest
+	}
+	if expected := req.ExpectedIdentity; expected != nil {
+		if expected.ArchiveID == "" || expected.Principal == "" {
+			return nil, ErrInvalidInvocationModelRequest
+		}
+		actual, err := b.InvocationIdentity(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if *expected != *actual {
+			return invocationUnavailable(InvocationReasonArchiveMismatch), nil
+		}
 	}
 	if at.After(time.Now().Add(invocationClockSkew)) {
 		return invocationUnavailable(invocationReasonClock), nil

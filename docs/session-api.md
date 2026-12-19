@@ -1990,6 +1990,12 @@ as `archive_id` and `principal` in the POST body. Older clients can omit both.
 Supplying only one field, repeating a field, changing its case, or sending
 anything other than a nonempty string returns HTTP 400.
 
+Go callers can save the result of `SessionService.InvocationIdentity` and pass
+it as `InvocationModelRequest.ExpectedIdentity`. The direct service checks the
+archive ID and caller before reading sessions. The HTTP adapter sends the two
+top-level fields and refuses bound lookups on servers older than API 81.
+Leave `ExpectedIdentity` nil for an unbound lookup on API 80 or later.
+
 The server checks the pair before logging the lookup, waiting for freshness,
 or reading sessions. If verification fails, retry HTTP 503 with the original
 pair. A confirmed difference returns HTTP 200 with
