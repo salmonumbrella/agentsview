@@ -4,9 +4,11 @@
 
 export interface InvocationModelBody {
   agent: string;
+  /** @minLength 1 */
   archive_id?: string;
   at: string;
   call_id?: string;
+  /** @minLength 1 */
   principal?: string;
   session_id: string;
 }
