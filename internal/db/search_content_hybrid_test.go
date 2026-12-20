@@ -130,6 +130,37 @@ func TestSearchContentHybridBothLegsOutrankSingleLeg(t *testing.T) {
 		"double-leg fused score must exceed single-leg fused score")
 }
 
+func TestSearchContentHybridGitHubReferenceTie(t *testing.T) {
+	for _, tc := range []struct{ name, related, candidate, want string }{
+		{"plain", "https://github.com/example/repo/issues/3", "the answer is example/repo#30", "z-candidate"},
+		{"bold", "https://github.com/example/repo/issues/3", "the answer is __example/repo#30__", "z-candidate"},
+		{"foreign URL", "https://other.test/github.com/example/repo/issues/30", "example/repo#30", "z-candidate"},
+		{"numeric prefix", "example/repo#300", "example/repo#30", "z-candidate"},
+		{"neither exact", "example/repo#300", "https://other.test/example/repo#30", "a-related"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := testDB(t)
+			if !d.HasFTS(t.Context()) {
+				t.Skip("fts5 not available")
+			}
+			seedSearchSession(t, d, "a-related", "proj", [][2]string{{"user", tc.related}})
+			seedSearchSession(t, d, "z-candidate", "proj", [][2]string{{"user", tc.candidate}})
+			d.SetVectorSearcher(&fakeVectorSearcher{hits: []VectorHit{{SessionID: "a-related", Ordinal: 0, Score: 0.9}}, units: []UnitRef{{DocKey: "fake:z-candidate:0", SessionID: "z-candidate", OrdinalStart: 0, OrdinalEnd: 0}}})
+			for _, limit := range []int{2, 1} {
+				page, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: limit})
+				require.NoError(t, err)
+				require.Len(t, page.Matches, limit)
+				assert.Equal(t, tc.want, page.Matches[0].SessionID)
+				if limit == 2 {
+					require.NotNil(t, page.Matches[0].Score)
+					require.NotNil(t, page.Matches[1].Score)
+					assert.InDelta(t, *page.Matches[0].Score, *page.Matches[1].Score, 1e-12)
+				}
+			}
+		})
+	}
+}
+
 // TestSearchContentHybridVectorOnlyAndFTSOnlyBothAppear pins RRF's union
 // semantics: a hit found only by the vector leg and a hit found only by the
 // FTS leg must both survive the fusion, not just the leg-overlapping ones.
@@ -406,7 +437,7 @@ func TestFillFusedMatches(t *testing.T) {
 				merged[i] = FusedUnit{Unit: RankedUnit{Key: key}}
 			}
 			var windows [][]string
-			matches, err := FillFusedMatches(t.Context(), merged, tc.limit,
+			matches, err := FillFusedMatches(t.Context(), merged, tc.limit, false,
 				func(_ context.Context, units []FusedUnit) ([]ContentMatch, error) {
 					windows = append(windows, mergedKeys(units))
 					var out []ContentMatch
@@ -422,6 +453,35 @@ func TestFillFusedMatches(t *testing.T) {
 			assert.Equal(t, tc.wantWindows, windows)
 		})
 	}
+}
+
+func TestFillFusedMatchesExactReferenceTieBreak(t *testing.T) {
+	const score = 1.0 / 61.0
+	merged := []FusedUnit{
+		{Unit: RankedUnit{Key: "related"}, Score: score},
+		{Unit: RankedUnit{Key: "exact"}, Score: score},
+		{Unit: RankedUnit{Key: "later"}, Score: 1.0 / 62.0},
+	}
+	var windows [][]string
+	matches, err := FillFusedMatches(t.Context(), merged, 1, true,
+		func(_ context.Context, units []FusedUnit) ([]ContentMatch, error) {
+			windows = append(windows, mergedKeys(units))
+			out := make([]ContentMatch, 0, len(units))
+			for _, unit := range units {
+				s := unit.Score
+				out = append(out, ContentMatch{
+					SessionID:      unit.Unit.Key,
+					Score:          &s,
+					ExactReference: unit.Unit.Key == "exact",
+				})
+			}
+			return out, nil
+		})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"related", "exact"}}, windows)
+	require.Len(t, matches, 1)
+	assert.Equal(t, "exact", matches[0].SessionID)
+	assert.False(t, matches[0].ExactReference, "marker is ephemeral")
 }
 
 // TestSearchContentHybridFillsPastDeletedMessages pins that a vector hit on a
