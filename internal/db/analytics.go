@@ -3342,9 +3342,19 @@ func (f AnalyticsFilter) ResolveSkillRowTime(
 func (db *DB) GetAnalyticsSkills(
 	ctx context.Context, f AnalyticsFilter, granularity string,
 ) (SkillsAnalyticsResponse, error) {
-	release, err := db.acquireBulkRead(ctx)
+	rows, err := db.SkillAnalyticsRows(ctx, f)
 	if err != nil {
 		return SkillsAnalyticsResponse{}, err
+	}
+	return BuildSkillsAnalytics(rows, f.From, f.To, granularity), nil
+}
+
+// SkillAnalyticsRows returns the same filtered observations as Top Skills,
+// retaining session IDs for the local skill usage report.
+func (db *DB) SkillAnalyticsRows(ctx context.Context, f AnalyticsFilter) ([]SkillAnalyticsRow, error) {
+	release, err := db.acquireBulkRead(ctx)
+	if err != nil {
+		return nil, err
 	}
 	defer release()
 
@@ -3362,7 +3372,7 @@ func (db *DB) GetAnalyticsSkills(
 		var count int
 		err := db.getReader().QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM sessions WHERE `+where+` LIMIT ?)`, append(args, narrowSessionLimit+1)...).Scan(&count)
 		if err != nil {
-			return SkillsAnalyticsResponse{}, fmt.Errorf("counting skill sessions: %w", err)
+			return nil, fmt.Errorf("counting skill sessions: %w", err)
 		}
 		narrow = count <= narrowSessionLimit
 	}
@@ -3392,7 +3402,7 @@ func (db *DB) GetAnalyticsSkills(
 	observeAnalyticsQuery(q)
 	rows, err := db.getReader().QueryContext(ctx, q, args...)
 	if err != nil {
-		return SkillsAnalyticsResponse{}, fmt.Errorf("querying skill tool_calls: %w", err)
+		return nil, fmt.Errorf("querying skill tool_calls: %w", err)
 	}
 	defer rows.Close()
 	var skillRows []SkillAnalyticsRow
@@ -3400,7 +3410,7 @@ func (db *DB) GetAnalyticsSkills(
 		var sid, skill, lastTS, ts, agent, project string
 		var count int
 		if err := rows.Scan(&sid, &skill, &count, &lastTS, &ts, &agent, &project); err != nil {
-			return SkillsAnalyticsResponse{}, fmt.Errorf("scanning skill tool_call: %w", err)
+			return nil, fmt.Errorf("scanning skill tool_call: %w", err)
 		}
 		usedTS, date, keep := f.ResolveSkillRowTime(lastTS, ts)
 		if !keep {
@@ -3412,12 +3422,10 @@ func (db *DB) GetAnalyticsSkills(
 		})
 	}
 	if err := rows.Err(); err != nil {
-		return SkillsAnalyticsResponse{}, err
+		return nil, err
 	}
 
-	return BuildSkillsAnalytics(
-		skillRows, f.From, f.To, granularity,
-	), nil
+	return skillRows, nil
 }
 
 // --- Velocity ---

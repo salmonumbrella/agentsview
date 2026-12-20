@@ -30,8 +30,8 @@ const skillFileName = "SKILL.md"
 func newSkillsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skills",
-		Short: "Install and list AgentsView skills for coding-agent harnesses",
-		Long:  "Inspect or install AgentsView's skill files for coding-agent harnesses.",
+		Short: "Inspect skill usage and manage AgentsView skills",
+		Long:  "Inspect archived skill usage or manage AgentsView skill files for coding-agent harnesses.",
 		Example: "  agentsview skills list\n" +
 			"  agentsview skills install --help",
 		GroupID:      groupMeta,
@@ -48,7 +48,7 @@ func newSkillsCommand() *cobra.Command {
 		"Token file path to bake into generated skill examples "+
 			"(or AGENTSVIEW_SKILLS_SERVER_TOKEN_FILE)")
 	cmd.AddCommand(newSkillsInstallCommand())
-	cmd.AddCommand(newSkillsListCommand())
+	cmd.AddCommand(newSkillsListCommand(), newSkillsUsageCommand())
 	return cmd
 }
 
