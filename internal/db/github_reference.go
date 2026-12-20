@@ -14,15 +14,8 @@ type githubReference struct {
 
 var githubReferenceQuery = regexp.MustCompile(
 	`(?i)^(?:([a-z0-9_.-]+)/([a-z0-9_.-]+)#([1-9][0-9]*)|` +
-		`(?:https?://)?(?:www\.)?github\.com/([a-z0-9_.-]+)/([a-z0-9_.-]+)/(?:issues|pull)/([1-9][0-9]*)/?)$`,
+		`(?:https?://)?(?:www\.)?github\.com/([a-z0-9_.-]+)/([a-z0-9_.-]+)/(?:issues|pull)/([1-9][0-9]*)/?(?:[?#][^\s]*)?)$`,
 )
-
-// IsGitHubReferenceQuery reports whether query is exactly one GitHub issue or
-// pull-request reference, rather than a natural-language query containing one.
-func IsGitHubReferenceQuery(query string) bool {
-	_, ok := parseGitHubReference(query)
-	return ok
-}
 
 // GitHubReferenceMatcher returns a complete-reference predicate for query.
 // Callers checking several message bodies should keep the returned predicate
@@ -51,17 +44,13 @@ func parseGitHubReference(query string) (githubReference, bool) {
 	quotedOwner := regexp.QuoteMeta(owner)
 	quotedRepo := regexp.QuoteMeta(repo)
 	quotedNumber := regexp.QuoteMeta(number)
-	// The leading boundary keeps a longer owner or repository name from
-	// becoming a false positive. A URL's slash is a valid boundary, so this
-	// also finds shorthand references embedded in Markdown links.
-	const boundary = `(?:^|[^a-z0-9_.-])`
 	const end = `(?:$|[^a-z0-9])`
 	ref := githubReference{
 		short: regexp.MustCompile(
-			`(?i)` + boundary + quotedOwner + `/` + quotedRepo + `#` + quotedNumber + end,
+			`(?i)` + quotedOwner + `/` + quotedRepo + `#` + quotedNumber + end,
 		),
 		url: regexp.MustCompile(
-			`(?i)` + boundary + `(?:https?://)?(?:www\.)?github\.com/` +
+			`(?i)` + `(?:https?://)?(?:www\.)?github\.com/` +
 				quotedOwner + `/` + quotedRepo + `/(?:issues|pull)/` + quotedNumber + end,
 		),
 	}
@@ -69,5 +58,25 @@ func parseGitHubReference(query string) (githubReference, bool) {
 }
 
 func (r githubReference) matches(content string) bool {
-	return r.short.MatchString(content) || r.url.MatchString(content)
+	for _, re := range []*regexp.Regexp{r.short, r.url} {
+		for _, loc := range re.FindAllStringIndex(content, -1) {
+			start := loc[0]
+			if start == 0 {
+				return true
+			}
+			c := content[start-1]
+			// An underscore can open Markdown emphasis, but not extend an owner or URL path.
+			if c == '_' && (start == 1 || (!referenceNameByte(content[start-2]) && content[start-2] != '/')) {
+				return true
+			}
+			if !referenceNameByte(c) && c != '/' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func referenceNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-'
 }

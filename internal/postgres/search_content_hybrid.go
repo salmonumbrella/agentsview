@@ -76,9 +76,10 @@ func (s *Store) searchContentHybridPG(
 	}
 
 	merged := db.RRFMerge([][]db.RankedUnit{vecLeg.ranked, kwLeg.ranked})
-	matches, err := db.FillFusedMatches(ctx, merged, f.Limit, db.IsGitHubReferenceQuery(f.Pattern),
+	matchReference, isReference := db.GitHubReferenceMatcher(f.Pattern)
+	matches, err := db.FillFusedMatches(ctx, merged, f.Limit, isReference,
 		func(ctx context.Context, units []db.FusedUnit) ([]db.ContentMatch, error) {
-			return s.enrichHybridMatchesPG(ctx, f, words, units, vecLeg.display, kwLeg.display)
+			return s.enrichHybridMatchesPG(ctx, f, words, units, matchReference, vecLeg.display, kwLeg.display)
 		})
 	if err != nil {
 		return db.ContentSearchPage{}, err
@@ -377,7 +378,7 @@ func (s *Store) classifyUnitlessHybridHitsPG(
 // already assigned pre-merge, so no derivation runs here.
 func (s *Store) enrichHybridMatchesPG(
 	ctx context.Context, f db.ContentSearchFilter, words db.ContentWords, merged []db.FusedUnit,
-	vecDisplay, kwDisplay map[string]pgHybridDisplay,
+	matchReference func(string) bool, vecDisplay, kwDisplay map[string]pgHybridDisplay,
 ) ([]db.ContentMatch, error) {
 	displays := make([]pgHybridDisplay, len(merged))
 	asHits := make([]db.VectorHit, len(merged))
@@ -393,7 +394,6 @@ func (s *Store) enrichHybridMatchesPG(
 	if err != nil {
 		return nil, err
 	}
-	matchReference, isReference := db.GitHubReferenceMatcher(f.Pattern)
 	out := make([]db.ContentMatch, 0, len(merged))
 	for i, m := range merged {
 		d := displays[i]
@@ -427,7 +427,7 @@ func (s *Store) enrichHybridMatchesPG(
 			Snippet:            f.SemanticSnippet(content, d.snippet),
 			Score:              &score,
 			MatchedWords:       d.matchedWords,
-			ExactReference:     isReference && matchReference(content),
+			ExactReference:     matchReference != nil && matchReference(info.content),
 		})
 	}
 	return out, nil

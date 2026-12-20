@@ -31,6 +31,12 @@ func TestGitHubReferenceMatching(t *testing.T) {
 			content: "https://github.com/example/repo/pull/30",
 			want:    true,
 		},
+		{name: "foreign URL shorthand", query: "example/repo#30", content: "https://other.test/example/repo#30", want: false},
+		{name: "foreign URL github path", query: "example/repo#30", content: "https://other.test/github.com/example/repo/issues/30", want: false},
+		{name: "emphasis", query: "example/repo#30", content: "_example/repo#30_", want: true},
+		{name: "longer owner", query: "example/repo#30", content: "other_example/repo#30", want: false},
+		{name: "comment query", query: "https://github.com/example/repo/issues/30#issuecomment-123", content: "example/repo#30", want: true},
+		{name: "query parameters", query: "https://github.com/example/repo/pull/30?x=1", content: "example/repo#30", want: true},
 		{
 			name:    "numeric prefix",
 			query:   "example/repo#30",

@@ -2208,15 +2208,12 @@ func RRFMerge(legs [][]RankedUnit) []FusedUnit {
 // order. enrich returns the matches for a window of units and leaves out any
 // unit whose anchor message no longer exists, as when the vector index trails
 // a sync that shortened a session. Later units take the open places, as they
-// do in semantic search. Each window holds only as many units as there are
-// open places, so a page that loses no unit is enriched in one pass.
+// do in semantic search. Reference searches extend the window through the
+// score tied at the page boundary before selecting the final results.
 func FillFusedMatches(
 	ctx context.Context, merged []FusedUnit, limit int, exactReferenceTie bool,
 	enrich func(context.Context, []FusedUnit) ([]ContentMatch, error),
 ) ([]ContentMatch, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
 	out := make([]ContentMatch, 0, min(len(merged), limit))
 	for len(merged) > 0 && len(out) < limit {
 		windowSize := min(limit-len(out), len(merged))
@@ -2366,9 +2363,10 @@ func (db *DB) searchContentHybrid(
 	}
 
 	merged := RRFMerge([][]RankedUnit{vecLeg.ranked, ftsLeg.ranked})
-	matches, err := FillFusedMatches(ctx, merged, f.Limit, IsGitHubReferenceQuery(f.Pattern),
+	matchReference, isReference := GitHubReferenceMatcher(f.Pattern)
+	matches, err := FillFusedMatches(ctx, merged, f.Limit, isReference,
 		func(ctx context.Context, units []FusedUnit) ([]ContentMatch, error) {
-			return db.enrichHybridMatches(ctx, f, units, vecLeg.display, ftsLeg.display)
+			return db.enrichHybridMatches(ctx, f, units, matchReference, vecLeg.display, ftsLeg.display)
 		})
 	if err != nil {
 		return ContentSearchPage{}, err
@@ -2641,7 +2639,7 @@ func (db *DB) appendHybridFTSHits(
 // classifyUnitlessHybridHits, so no derivation runs here.
 func (db *DB) enrichHybridMatches(
 	ctx context.Context, f ContentSearchFilter, merged []FusedUnit,
-	vecDisplay, ftsDisplay map[string]hybridDisplay,
+	matchReference func(string) bool, vecDisplay, ftsDisplay map[string]hybridDisplay,
 ) ([]ContentMatch, error) {
 	displays := make([]hybridDisplay, len(merged))
 	asHits := make([]VectorHit, len(merged))
@@ -2662,7 +2660,6 @@ func (db *DB) enrichHybridMatches(
 	targets := wordSnippetTargets(q)
 	previewFilter := f
 	previewFilter.RevealSecrets = true
-	matchReference, isReference := GitHubReferenceMatcher(f.Pattern)
 	out := make([]ContentMatch, 0, len(merged))
 	for i, m := range merged {
 		d := displays[i]
@@ -2706,7 +2703,7 @@ func (db *DB) enrichHybridMatches(
 			Snippet:            f.SemanticSnippet(content, d.snippet),
 			MatchedWords:       d.matchedWords,
 			Score:              &score,
-			ExactReference:     isReference && matchReference(content),
+			ExactReference:     matchReference != nil && matchReference(info.content),
 		})
 	}
 	return out, nil

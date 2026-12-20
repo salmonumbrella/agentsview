@@ -174,6 +174,30 @@ func TestSearchContentHybridExactGitHubReferenceWinsTieBeforeLimit(t *testing.T)
 		"the complete reference wins the equal-score page edge")
 }
 
+func TestSearchContentHybridForeignURLDoesNotWinTie(t *testing.T) {
+	for _, content := range []string{"https://other.test/github.com/example/repo/issues/30", "example/repo#300"} {
+		t.Run(content, func(t *testing.T) {
+			d := testDB(t)
+			if !d.HasFTS(t.Context()) {
+				t.Skip("fts5 not available")
+			}
+			seedSearchSession(t, d, "a-related", "proj", [][2]string{{"user", content}})
+			seedSearchSession(t, d, "z-exact", "proj", [][2]string{{"user", "example/repo#30"}})
+			d.SetVectorSearcher(&fakeVectorSearcher{hits: []VectorHit{{SessionID: "a-related", Ordinal: 0, Score: 0.9}}, units: []UnitRef{{DocKey: "fake:z-exact:0", SessionID: "z-exact", OrdinalStart: 0, OrdinalEnd: 0}}})
+			both, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: 2})
+			require.NoError(t, err)
+			require.Len(t, both.Matches, 2)
+			require.NotNil(t, both.Matches[0].Score)
+			require.NotNil(t, both.Matches[1].Score)
+			assert.InDelta(t, *both.Matches[0].Score, *both.Matches[1].Score, 1e-12)
+			page, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: 1})
+			require.NoError(t, err)
+			require.Len(t, page.Matches, 1)
+			assert.Equal(t, "z-exact", page.Matches[0].SessionID)
+		})
+	}
+}
+
 // TestSearchContentHybridVectorOnlyAndFTSOnlyBothAppear pins RRF's union
 // semantics: a hit found only by the vector leg and a hit found only by the
 // FTS leg must both survive the fusion, not just the leg-overlapping ones.
