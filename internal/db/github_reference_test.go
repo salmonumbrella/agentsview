@@ -1,6 +1,10 @@
 package db
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestGitHubReferenceMatching(t *testing.T) {
 	for _, tc := range []struct {
@@ -33,7 +37,9 @@ func TestGitHubReferenceMatching(t *testing.T) {
 		},
 		{name: "foreign URL shorthand", query: "example/repo#30", content: "https://other.test/example/repo#30", want: false},
 		{name: "foreign URL github path", query: "example/repo#30", content: "https://other.test/github.com/example/repo/issues/30", want: false},
+		{name: "bold", query: "example/repo#30", content: "__example/repo#30__", want: true},
 		{name: "emphasis", query: "example/repo#30", content: "_example/repo#30_", want: true},
+		{name: "longer owner with underscores", query: "example/repo#30", content: "other__example/repo#30", want: false},
 		{name: "longer owner", query: "example/repo#30", content: "other_example/repo#30", want: false},
 		{name: "comment query", query: "https://github.com/example/repo/issues/30#issuecomment-123", content: "example/repo#30", want: true},
 		{name: "query parameters", query: "https://github.com/example/repo/pull/30?x=1", content: "example/repo#30", want: true},
@@ -57,12 +63,9 @@ func TestGitHubReferenceMatching(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			match, ok := GitHubReferenceMatcher(tc.query)
-			got := ok && match(tc.content)
-			if got != tc.want {
-				t.Fatalf("GitHubReferenceMatcher(%q)(%q) = %t, want %t",
-					tc.query, tc.content, got, tc.want)
-			}
+			match := GitHubReferenceMatcher(tc.query)
+			got := match != nil && match(tc.content)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

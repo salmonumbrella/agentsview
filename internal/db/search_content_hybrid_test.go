@@ -130,70 +130,33 @@ func TestSearchContentHybridBothLegsOutrankSingleLeg(t *testing.T) {
 		"double-leg fused score must exceed single-leg fused score")
 }
 
-// TestSearchContentHybridExactGitHubReferenceWinsTieBeforeLimit reproduces a
-// reference lookup where the exact keyword hit and a related semantic hit
-// each occupy rank one in only one leg. Their RRF scores tie, so the complete
-// issue reference must be chosen before the one-result page is truncated.
-func TestSearchContentHybridExactGitHubReferenceWinsTieBeforeLimit(t *testing.T) {
-	d := testDB(t)
-	if !d.HasFTS(t.Context()) {
-		t.Skip("fts5 not available")
-	}
-	seedSearchSession(t, d, "a-related", "proj", [][2]string{
-		{"user", "discussion links to https://github.com/example/repo/issues/3"},
-	})
-	seedSearchSession(t, d, "z-exact", "proj", [][2]string{
-		{"user", "the answer is example/repo#30"},
-	})
-	d.SetVectorSearcher(&fakeVectorSearcher{
-		hits: []VectorHit{
-			{SessionID: "a-related", Ordinal: 0, Score: 0.9, Snippet: "issue 3"},
-		},
-		units: []UnitRef{{
-			DocKey: "fake:z-exact:0", SessionID: "z-exact", OrdinalStart: 0, OrdinalEnd: 0,
-		}},
-	})
-	search := func(limit int) ContentSearchPage {
-		page, err := d.SearchContent(t.Context(), ContentSearchFilter{
-			Pattern: "example/repo#30", Mode: "hybrid", Limit: limit,
-		})
-		require.NoError(t, err, "SearchContent hybrid")
-		return page
-	}
-
-	page := search(2)
-	require.Len(t, page.Matches, 2)
-	require.NotNil(t, page.Matches[0].Score)
-	require.NotNil(t, page.Matches[1].Score)
-	assert.InDelta(t, 1.0/61.0, *page.Matches[0].Score, 1e-12)
-	assert.InDelta(t, 1.0/61.0, *page.Matches[1].Score, 1e-12)
-
-	page = search(1)
-	require.Len(t, page.Matches, 1)
-	assert.Equal(t, "z-exact", page.Matches[0].SessionID,
-		"the complete reference wins the equal-score page edge")
-}
-
-func TestSearchContentHybridForeignURLDoesNotWinTie(t *testing.T) {
-	for _, content := range []string{"https://other.test/github.com/example/repo/issues/30", "example/repo#300"} {
-		t.Run(content, func(t *testing.T) {
+func TestSearchContentHybridGitHubReferenceTie(t *testing.T) {
+	for _, tc := range []struct{ name, related, candidate, want string }{
+		{"plain", "https://github.com/example/repo/issues/3", "the answer is example/repo#30", "z-candidate"},
+		{"bold", "https://github.com/example/repo/issues/3", "the answer is __example/repo#30__", "z-candidate"},
+		{"foreign URL", "https://other.test/github.com/example/repo/issues/30", "example/repo#30", "z-candidate"},
+		{"numeric prefix", "example/repo#300", "example/repo#30", "z-candidate"},
+		{"neither exact", "example/repo#300", "https://other.test/example/repo#30", "a-related"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			d := testDB(t)
 			if !d.HasFTS(t.Context()) {
 				t.Skip("fts5 not available")
 			}
-			seedSearchSession(t, d, "a-related", "proj", [][2]string{{"user", content}})
-			seedSearchSession(t, d, "z-exact", "proj", [][2]string{{"user", "example/repo#30"}})
-			d.SetVectorSearcher(&fakeVectorSearcher{hits: []VectorHit{{SessionID: "a-related", Ordinal: 0, Score: 0.9}}, units: []UnitRef{{DocKey: "fake:z-exact:0", SessionID: "z-exact", OrdinalStart: 0, OrdinalEnd: 0}}})
-			both, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: 2})
-			require.NoError(t, err)
-			require.Len(t, both.Matches, 2)
-			require.NotNil(t, both.Matches[0].Score)
-			require.NotNil(t, both.Matches[1].Score)
-			assert.InDelta(t, *both.Matches[0].Score, *both.Matches[1].Score, 1e-12)
-			page, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: 1})
-			require.NoError(t, err)
-			require.Len(t, page.Matches, 1)
-			assert.Equal(t, "z-exact", page.Matches[0].SessionID)
+			seedSearchSession(t, d, "a-related", "proj", [][2]string{{"user", tc.related}})
+			seedSearchSession(t, d, "z-candidate", "proj", [][2]string{{"user", tc.candidate}})
+			d.SetVectorSearcher(&fakeVectorSearcher{hits: []VectorHit{{SessionID: "a-related", Ordinal: 0, Score: 0.9}}, units: []UnitRef{{DocKey: "fake:z-candidate:0", SessionID: "z-candidate", OrdinalStart: 0, OrdinalEnd: 0}}})
+			for _, limit := range []int{2, 1} {
+				page, err := d.SearchContent(t.Context(), ContentSearchFilter{Pattern: "example/repo#30", Mode: "hybrid", Limit: limit})
+				require.NoError(t, err)
+				require.Len(t, page.Matches, limit)
+				assert.Equal(t, tc.want, page.Matches[0].SessionID)
+				if limit == 2 {
+					require.NotNil(t, page.Matches[0].Score)
+					require.NotNil(t, page.Matches[1].Score)
+					assert.InDelta(t, *page.Matches[0].Score, *page.Matches[1].Score, 1e-12)
+				}
+			}
 		})
 	}
 }

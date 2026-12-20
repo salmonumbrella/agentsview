@@ -2231,10 +2231,8 @@ func FillFusedMatches(
 		}
 		if exactReferenceTie {
 			slices.SortStableFunc(matches, func(a, b ContentMatch) int {
-				if a.Score != nil && b.Score != nil {
-					if order := cmp.Compare(*b.Score, *a.Score); order != 0 {
-						return order
-					}
+				if order := cmp.Compare(*b.Score, *a.Score); order != 0 {
+					return order
 				}
 				if a.ExactReference != b.ExactReference {
 					if a.ExactReference {
@@ -2363,8 +2361,8 @@ func (db *DB) searchContentHybrid(
 	}
 
 	merged := RRFMerge([][]RankedUnit{vecLeg.ranked, ftsLeg.ranked})
-	matchReference, isReference := GitHubReferenceMatcher(f.Pattern)
-	matches, err := FillFusedMatches(ctx, merged, f.Limit, isReference,
+	matchReference := GitHubReferenceMatcher(f.Pattern)
+	matches, err := FillFusedMatches(ctx, merged, f.Limit, matchReference != nil,
 		func(ctx context.Context, units []FusedUnit) ([]ContentMatch, error) {
 			return db.enrichHybridMatches(ctx, f, units, matchReference, vecLeg.display, ftsLeg.display)
 		})

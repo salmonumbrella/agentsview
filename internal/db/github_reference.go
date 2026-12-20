@@ -20,12 +20,12 @@ var githubReferenceQuery = regexp.MustCompile(
 // GitHubReferenceMatcher returns a complete-reference predicate for query.
 // Callers checking several message bodies should keep the returned predicate
 // instead of parsing and compiling the query once per body.
-func GitHubReferenceMatcher(query string) (func(string) bool, bool) {
+func GitHubReferenceMatcher(query string) func(string) bool {
 	ref, ok := parseGitHubReference(query)
 	if !ok {
-		return nil, false
+		return nil
 	}
-	return ref.matches, true
+	return ref.matches
 }
 
 func parseGitHubReference(query string) (githubReference, bool) {
@@ -60,16 +60,8 @@ func parseGitHubReference(query string) (githubReference, bool) {
 func (r githubReference) matches(content string) bool {
 	for _, re := range []*regexp.Regexp{r.short, r.url} {
 		for _, loc := range re.FindAllStringIndex(content, -1) {
-			start := loc[0]
-			if start == 0 {
-				return true
-			}
-			c := content[start-1]
-			// An underscore can open Markdown emphasis, but not extend an owner or URL path.
-			if c == '_' && (start == 1 || (!referenceNameByte(content[start-2]) && content[start-2] != '/')) {
-				return true
-			}
-			if !referenceNameByte(c) && c != '/' {
+			prefix := strings.TrimRight(content[:loc[0]], "_")
+			if len(prefix) == 0 || (!referenceNameByte(prefix[len(prefix)-1]) && prefix[len(prefix)-1] != '/') {
 				return true
 			}
 		}
