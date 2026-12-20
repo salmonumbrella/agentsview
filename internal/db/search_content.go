@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -183,6 +184,10 @@ type ContentMatch struct {
 	// Score is the searcher's relevance score for "semantic"/"hybrid" modes,
 	// nil for the other modes which have no comparable ranking signal.
 	Score *float64 `json:"score,omitempty"`
+	// ExactReference is an in-memory tie-break marker for hybrid searches. It
+	// is deliberately omitted from transport responses and cleared after the
+	// page is assembled.
+	ExactReference bool `json:"-"`
 	// OrdinalRange is always present: [start, end] of the conversation unit
 	// containing the anchor; [ordinal, ordinal] when the anchor is its own
 	// unit. Ordinal stays the anchor in every mode.
@@ -2206,16 +2211,48 @@ func RRFMerge(legs [][]RankedUnit) []FusedUnit {
 // do in semantic search. Each window holds only as many units as there are
 // open places, so a page that loses no unit is enriched in one pass.
 func FillFusedMatches(
-	ctx context.Context, merged []FusedUnit, limit int,
+	ctx context.Context, merged []FusedUnit, limit int, exactReferenceTie bool,
 	enrich func(context.Context, []FusedUnit) ([]ContentMatch, error),
 ) ([]ContentMatch, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
 	out := make([]ContentMatch, 0, min(len(merged), limit))
 	for len(merged) > 0 && len(out) < limit {
-		window := merged[:min(limit-len(out), len(merged))]
+		windowSize := min(limit-len(out), len(merged))
+		if exactReferenceTie && windowSize < len(merged) {
+			boundaryScore := merged[windowSize-1].Score
+			for windowSize < len(merged) && merged[windowSize].Score == boundaryScore {
+				windowSize++
+			}
+		}
+		window := merged[:windowSize]
 		merged = merged[len(window):]
 		matches, err := enrich(ctx, window)
 		if err != nil {
 			return nil, err
+		}
+		if exactReferenceTie {
+			slices.SortStableFunc(matches, func(a, b ContentMatch) int {
+				if a.Score != nil && b.Score != nil {
+					if order := cmp.Compare(*b.Score, *a.Score); order != 0 {
+						return order
+					}
+				}
+				if a.ExactReference != b.ExactReference {
+					if a.ExactReference {
+						return -1
+					}
+					return 1
+				}
+				return 0
+			})
+		}
+		if remaining := limit - len(out); len(matches) > remaining {
+			matches = matches[:remaining]
+		}
+		for i := range matches {
+			matches[i].ExactReference = false
 		}
 		out = append(out, matches...)
 	}
@@ -2329,7 +2366,7 @@ func (db *DB) searchContentHybrid(
 	}
 
 	merged := RRFMerge([][]RankedUnit{vecLeg.ranked, ftsLeg.ranked})
-	matches, err := FillFusedMatches(ctx, merged, f.Limit,
+	matches, err := FillFusedMatches(ctx, merged, f.Limit, IsGitHubReferenceQuery(f.Pattern),
 		func(ctx context.Context, units []FusedUnit) ([]ContentMatch, error) {
 			return db.enrichHybridMatches(ctx, f, units, vecLeg.display, ftsLeg.display)
 		})
@@ -2625,6 +2662,7 @@ func (db *DB) enrichHybridMatches(
 	targets := wordSnippetTargets(q)
 	previewFilter := f
 	previewFilter.RevealSecrets = true
+	matchReference, isReference := GitHubReferenceMatcher(f.Pattern)
 	out := make([]ContentMatch, 0, len(merged))
 	for i, m := range merged {
 		d := displays[i]
@@ -2668,6 +2706,7 @@ func (db *DB) enrichHybridMatches(
 			Snippet:            f.SemanticSnippet(content, d.snippet),
 			MatchedWords:       d.matchedWords,
 			Score:              &score,
+			ExactReference:     isReference && matchReference(content),
 		})
 	}
 	return out, nil

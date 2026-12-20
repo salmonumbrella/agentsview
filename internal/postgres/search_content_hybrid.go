@@ -76,7 +76,7 @@ func (s *Store) searchContentHybridPG(
 	}
 
 	merged := db.RRFMerge([][]db.RankedUnit{vecLeg.ranked, kwLeg.ranked})
-	matches, err := db.FillFusedMatches(ctx, merged, f.Limit,
+	matches, err := db.FillFusedMatches(ctx, merged, f.Limit, db.IsGitHubReferenceQuery(f.Pattern),
 		func(ctx context.Context, units []db.FusedUnit) ([]db.ContentMatch, error) {
 			return s.enrichHybridMatchesPG(ctx, f, words, units, vecLeg.display, kwLeg.display)
 		})
@@ -393,7 +393,7 @@ func (s *Store) enrichHybridMatchesPG(
 	if err != nil {
 		return nil, err
 	}
-
+	matchReference, isReference := db.GitHubReferenceMatcher(f.Pattern)
 	out := make([]db.ContentMatch, 0, len(merged))
 	for i, m := range merged {
 		d := displays[i]
@@ -427,6 +427,7 @@ func (s *Store) enrichHybridMatchesPG(
 			Snippet:            f.SemanticSnippet(content, d.snippet),
 			Score:              &score,
 			MatchedWords:       d.matchedWords,
+			ExactReference:     isReference && matchReference(content),
 		})
 	}
 	return out, nil
