@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-15
+last_edited: 2026-12-20
 title: CLI Reference
 description: All AgentsView commands, flags, and environment variables
 ---
@@ -3234,7 +3234,25 @@ agentsview skills install [--harness claude|agents] [--project] [--force]
     [--server URL] [--server-token-file PATH]
 agentsview skills list [--project] [--format json]
     [--server URL] [--server-token-file PATH]
+agentsview skills usage [--sort calls|sessions|last|tokens] [--skill NAME]
+    [--inventory FILE] [--format json]
 ```
+
+`usage` reads the local SQLite archive without syncing. It ranks skills by
+lifetime calls across agents and shows the last 30 days, distinct sessions
+and last use in UTC. It uses the same named skill calls as Top Skills.
+The dates above the table span each agent's first and last recorded skill
+calls. Gaps in those records can hide usage. Use `--skill NAME` to list session
+IDs and open one with `agentsview session get ID`.
+
+To compare that history with today's listings, save the output of
+`skillshare analyze --json` to a file and pass it to `--inventory`.
+The report matches target and skill names exactly. Renamed targets appear
+separately and identical skill names share history. A target with no recorded
+skill calls shows `no data` (`has_agent_history: false` in JSON). Historical
+skills stay visible without an inventory entry. `--sort tokens` ranks by the
+largest current description estimate across agents, in tokens per turn.
+These estimates exclude skill bodies and do not measure past spend.
 
 `install` renders the package for each `--harness`, defaulting to both. Skills
 are written to `~/.claude/skills/agentsview-finding-history/`,
