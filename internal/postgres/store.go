@@ -40,7 +40,9 @@ func NewStore(
 		pg.Close()
 		return nil, err
 	}
-	return &Store{pg: pg, ownedDB: pg, cockroach: cockroach, serverEncoding: encoding}, nil
+	store := &Store{pg: pg, ownedDB: pg, cockroach: cockroach, serverEncoding: encoding}
+	store.DetectRecallAvailability(ctx)
+	return store, nil
 }
 
 // servePoolConns is the most connections a serving pool opens. Page requests

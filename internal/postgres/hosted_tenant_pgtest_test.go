@@ -453,6 +453,9 @@ func newHostedLegacyFixture(t *testing.T) *sql.DB {
 		assert.NoError(t, pg.Close())
 	})
 	require.NoError(t, EnsureSchema(t.Context(), pg, schema))
+	// Legacy raw schemas predate the ordinary mirror's Recall tables.
+	_, err = pg.ExecContext(t.Context(), "DROP TABLE recall_evidence, recall_entries, recall_push_state")
+	require.NoError(t, err)
 	return pg
 }
 

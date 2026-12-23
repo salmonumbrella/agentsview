@@ -879,6 +879,9 @@ func (s *Sync) pushWithOptions(
 				}
 			}
 		}
+		if err := s.pushRecall(ctx, full, nil); err != nil {
+			return result, err
+		}
 		result.Vectors, err = s.runVectorPushPhase(
 			ctx, full || opts.FullVectors, vectorScope,
 			opts.LastReconciledVectorGeneration, nil, onProgress,
@@ -1065,6 +1068,9 @@ func (s *Sync) pushWithOptions(
 			"pgsync: skipping project identity and mapping publication after %d session push errors",
 			result.Errors,
 		)
+	}
+	if err := s.pushRecall(ctx, full, failedSessions); err != nil {
+		return result, err
 	}
 	result.Vectors, err = s.runVectorPushPhase(
 		ctx, full || opts.FullVectors, vectorScope,
@@ -3497,6 +3503,9 @@ func writePGSession(ctx context.Context, tx *sql.Tx, sess db.Session, markerID s
 		}
 	}
 	if options.UsageOnly {
+		if err := clearSessionRecallTx(ctx, tx, sess.ID); err != nil {
+			return err
+		}
 		if err := clearSessionVectorsTx(ctx, tx, sess.ID); err != nil {
 			return err
 		}
