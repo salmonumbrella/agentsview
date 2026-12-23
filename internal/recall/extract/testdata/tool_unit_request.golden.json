@@ -2,7 +2,7 @@
 	"messages": [
 		{
 			"role": "system",
-			"content": "action prompt"
+			"content": "action prompt\n\nFor each entry, put the ordinals of the messages supporting it in evidence_ordinals. Include the context it needs. For procedures, include evidence of execution and outcome. Use [] if unsure."
 		},
 		{
 			"role": "user",
@@ -54,13 +54,26 @@
 								"body": {
 									"type": "string",
 									"minLength": 1
+								},
+								"evidence_ordinals": {
+									"type": "array",
+									"maxItems": 3,
+									"items": {
+										"type": "integer",
+										"enum": [
+											1,
+											2,
+											3
+										]
+									}
 								}
 							},
 							"required": [
 								"type",
 								"title",
 								"body",
-								"entities"
+								"entities",
+								"evidence_ordinals"
 							],
 							"additionalProperties": false
 						}

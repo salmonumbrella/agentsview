@@ -52,6 +52,14 @@ type Unit struct {
 	OrdinalEnd   int
 	// ToolUse reports adapted tool evidence on blocks belonging to this action unit.
 	ToolUse bool
+	// Multi-message units keep the real block boundaries. Transcript text can
+	// contain strings that look like ordinal tags.
+	parts []messageStart
+}
+
+type messageStart struct {
+	ordinal int
+	offset  int // byte offset in the original unit
 }
 
 // Segmenter derives units from a session deterministically. Name and Params
@@ -198,6 +206,8 @@ type ordinalBlock struct {
 	toolUse bool
 }
 
+const blockSeparator = "\n\n"
+
 // packRun appends action units built from consecutive assistant blocks,
 // starting a new unit whenever adding a block would exceed maxChars. Length
 // is counted in code points so the boundary decisions match regardless of
@@ -211,16 +221,23 @@ func packRun(blocks []ordinalBlock, maxChars int, units []Unit) []Unit {
 		}
 		texts := make([]string, 0, len(current))
 		toolUse := false
+		var parts []messageStart
+		offset := 0
 		for _, block := range current {
+			if len(current) > 1 {
+				parts = append(parts, messageStart{block.ordinal, offset})
+				offset += len(block.text) + len(blockSeparator)
+			}
 			texts = append(texts, block.text)
 			toolUse = toolUse || block.toolUse
 		}
 		units = append(units, Unit{
 			Role:         RoleAction,
-			Text:         strings.Join(texts, "\n\n"),
+			Text:         strings.Join(texts, blockSeparator),
 			OrdinalStart: current[0].ordinal,
 			OrdinalEnd:   current[len(current)-1].ordinal,
 			ToolUse:      toolUse,
+			parts:        parts,
 		})
 	}
 	for _, block := range blocks {

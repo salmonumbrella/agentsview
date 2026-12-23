@@ -936,7 +936,7 @@ func (m *Manager) extractSession(
 		}
 		unit := units[i]
 		prompt, types := m.unitRequest(unit)
-		entries, err := m.distillSplit(ctx, prompt, unit.Text, types)
+		entries, err := m.distillSplit(ctx, prompt, unit, types)
 		if err != nil {
 			if ctx.Err() != nil {
 				// Shutdown, not a poisoned session: leave the row
@@ -1182,10 +1182,14 @@ func transcriptSecretMatches(rows []db.Message, allowCandidates bool) int {
 // below it the text is small enough that splitting further would only
 // destroy context, so the error surfaces instead.
 func (m *Manager) distillSplit(
-	ctx context.Context, prompt, text string, types []string,
+	ctx context.Context, prompt string, unit Unit, types []string,
 ) ([]Entry, error) {
+	parts := unit.parts
+	if len(parts) > 1 {
+		prompt += citationSuffix
+	}
 	calls := 0
-	return m.distillSplitBounded(ctx, prompt, text, types, &calls)
+	return m.distillSplitBounded(ctx, prompt, unit.Text, types, parts, &calls)
 }
 
 // unitRequest returns the system prompt and allowed entry types for unit.
@@ -1205,7 +1209,7 @@ func (m *Manager) unitRequest(unit Unit) (string, []string) {
 // budget the unit fails closed with ErrSplitBudgetExceeded rather than
 // splitting an unbounded message into ever more leaves.
 func (m *Manager) distillSplitBounded(
-	ctx context.Context, prompt, text string, types []string, calls *int,
+	ctx context.Context, prompt, text string, types []string, parts []messageStart, calls *int,
 ) ([]Entry, error) {
 	if *calls >= maxUnitDistillCalls {
 		return nil, fmt.Errorf(
@@ -1213,8 +1217,16 @@ func (m *Manager) distillSplitBounded(
 			maxUnitDistillCalls, ErrSplitBudgetExceeded)
 	}
 	*calls++
+	ordinals := make([]int, len(parts))
+	for i, part := range parts {
+		ordinals[i] = part.ordinal
+	}
+	requestPrompt := prompt
+	if len(parts) == 1 {
+		requestPrompt += fmt.Sprintf("\n\nThis text is from message ordinal %d.", parts[0].ordinal)
+	}
 	entries, _, err := m.cfg.Client.distillWithRecovery(
-		ctx, prompt, text, types, m.cfg.MaxAttempts,
+		ctx, requestPrompt, text, types, ordinals, m.cfg.MaxAttempts,
 	)
 	if err == nil {
 		return entries, nil
@@ -1227,16 +1239,50 @@ func (m *Manager) distillSplitBounded(
 	if len(runes) <= m.splitFloor {
 		return nil, err
 	}
-	mid := len(runes) / 2
-	left, err := m.distillSplitBounded(ctx, prompt, string(runes[:mid]), types, calls)
+	// Split between messages so each retry can cite only its own blocks.
+	// A single oversized message keeps its ordinal across both fragments.
+	leftParts, rightParts := parts, parts
+	var leftText, rightText string
+	if len(parts) > 1 {
+		split := splitIndex(parts, len(text))
+		leftParts, rightParts = parts[:split], parts[split:]
+		cut := rightParts[0].offset - parts[0].offset
+		leftText, rightText = text[:cut-len(blockSeparator)], text[cut:]
+	} else {
+		mid := len(runes) / 2
+		leftText, rightText = string(runes[:mid]), string(runes[mid:])
+	}
+	left, err := m.distillSplitBounded(ctx, prompt, leftText, types, leftParts, calls)
 	if err != nil {
 		return nil, err
 	}
-	right, err := m.distillSplitBounded(ctx, prompt, string(runes[mid:]), types, calls)
+	right, err := m.distillSplitBounded(ctx, prompt, rightText, types, rightParts, calls)
 	if err != nil {
 		return nil, err
 	}
 	return append(left, right...), nil
+}
+
+// splitIndex returns the index of the message boundary nearest the text
+// midpoint, preferring boundaries that leave both sides non-empty. Offsets
+// are relative to the original unit, so they are rebased on parts[0]. The
+// result is clamped to [1, len(parts)-1].
+func splitIndex(parts []messageStart, textLen int) int {
+	best, bestDist := -1, 0
+	for i := 1; i < len(parts); i++ {
+		cut := parts[i].offset - parts[0].offset
+		if cut-len(blockSeparator) <= 0 || cut >= textLen {
+			continue
+		}
+		dist := max(cut-textLen/2, textLen/2-cut)
+		if best < 0 || dist < bestDist {
+			best, bestDist = i, dist
+		}
+	}
+	if best < 0 {
+		best = len(parts) / 2
+	}
+	return min(max(best, 1), len(parts)-1)
 }
 
 func (m *Manager) extractedEntries(
@@ -1271,12 +1317,25 @@ func (m *Manager) extractedEntries(
 			ExtractorMethod: m.cfg.Segmenter.Name(),
 			Model:           m.cfg.Identity.Model,
 			ProvenanceOK:    true,
-			Evidence: []db.RecallEvidence{{
-				SessionID:           session.ID,
-				MessageStartOrdinal: unit.OrdinalStart,
-				MessageEndOrdinal:   unit.OrdinalEnd,
-			}},
+			Evidence:        unit.evidence(session.ID, entry.EvidenceOrdinals),
 		})
+	}
+	return rows
+}
+
+// The client supplies sorted, unique citations from this request. The
+// archive binds digests and source UUIDs to these ranges at commit time.
+func (u Unit) evidence(sessionID string, cited []int) []db.RecallEvidence {
+	if len(cited) == 0 {
+		return []db.RecallEvidence{{SessionID: sessionID, MessageStartOrdinal: u.OrdinalStart, MessageEndOrdinal: u.OrdinalEnd}}
+	}
+	var rows []db.RecallEvidence
+	for _, n := range cited {
+		if len(rows) > 0 && rows[len(rows)-1].MessageEndOrdinal+1 == n {
+			rows[len(rows)-1].MessageEndOrdinal = n
+		} else {
+			rows = append(rows, db.RecallEvidence{SessionID: sessionID, MessageStartOrdinal: n, MessageEndOrdinal: n})
+		}
 	}
 	return rows
 }
@@ -1445,6 +1504,12 @@ func unitsDigest(units []Unit) string {
 			unit.Role, unit.OrdinalStart, unit.OrdinalEnd, unit.ToolUse,
 			utf8.RuneCountInString(unit.Text),
 		)
+		// A literal ordinal tag in a message can look like a block boundary.
+		// Include the actual boundaries, which determine the allowed citations.
+		for _, part := range unit.parts {
+			fmt.Fprintf(h, "%d:%d,", part.ordinal, part.offset)
+		}
+		h.Write([]byte{0x1f})
 		h.Write([]byte(unit.Text))
 		h.Write([]byte{0x1e})
 	}

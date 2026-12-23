@@ -50,6 +50,8 @@ Rules:
 	// whose messages ran no tool. It sits outside the prompt digests, so
 	// editing it requires an extractionProtocolVersion bump.
 	unexecutedActionPreamble = `No tool ran in this segment, so nothing in it was executed and no procedure entry applies; record only observations, findings, warnings, and settled choices, and never state that proposed or planned work was done.`
+
+	citationSuffix = "\n\nFor each entry, put the ordinals of the messages supporting it in evidence_ordinals. Include the context it needs. For procedures, include evidence of execution and outcome. Use [] if unsure."
 )
 
 // unexecutedEntryTypes drops 'procedure' for action units whose messages ran
