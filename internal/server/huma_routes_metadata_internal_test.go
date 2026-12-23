@@ -11,8 +11,38 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/config"
+	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/service"
 )
+
+type machinePushStore struct{ db.Store }
+
+func (machinePushStore) GetMachineLastPushAt(context.Context) (map[string]string, error) {
+	return map[string]string{"idle": "2026-06-01T12:30:00Z"}, nil
+}
+
+func TestHumaListMachinesLastPushAt(t *testing.T) {
+	local := dbtest.OpenTestDB(t)
+	for _, tc := range []struct {
+		name  string
+		store db.Store
+		want  map[string]string
+	}{
+		{"local", local, map[string]string{}},
+		{"idle machine", machinePushStore{local}, map[string]string{"idle": "2026-06-01T12:30:00Z"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newRoutedTestServerWithStore(t, tc.store)
+			w := serveGet(t, srv, "/api/v1/machines")
+			assertRecorderStatus(t, w, http.StatusOK)
+			body := decodeRecorder[struct {
+				LastPushAt map[string]string `json:"machine_last_push_at"`
+			}](t, w)
+			assert.Equal(t, tc.want, body.LastPushAt)
+		})
+	}
+}
 
 type longRouteSpyService struct {
 	service.SessionService

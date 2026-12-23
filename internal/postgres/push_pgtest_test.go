@@ -3012,6 +3012,13 @@ func TestPushReportsSkippedConflicts(t *testing.T) {
 		schemaDone: true,
 	}
 
+	_, err = sync.Push(ctx, false, nil)
+	require.NoError(t, err, "initial empty push")
+	store := &Store{pg: pg}
+	before, err := store.GetMachineLastPushAt(ctx)
+	require.NoError(t, err)
+	require.Contains(t, before, "machine-b")
+
 	const sessID = "conflict-001"
 	require.NoError(t, localDB.UpsertSession(t.Context(), db.Session{
 		ID:           sessID,
@@ -3041,6 +3048,9 @@ func TestPushReportsSkippedConflicts(t *testing.T) {
 	assert.Zero(t, res.Errors, "push should not report failed sessions")
 	assert.Zero(t, res.SessionsPushed, "conflicting session should not be counted as pushed")
 	assert.Equal(t, 1, res.SkippedConflicts, "skipped conflicts should be observable in storage.PushResult")
+	after, err := store.GetMachineLastPushAt(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "a skipped conflict must not advance the delivery time")
 }
 
 // newSessionProvenancePushSync creates a fresh schema and a Sync wired to a

@@ -72,6 +72,7 @@ type Store interface {
 	GetMatchingMachineIDs(ctx context.Context, candidates []string) ([]string, error)
 	GetMachineLabels(ctx context.Context) (map[string]string, error)
 	GetMachineAliases(ctx context.Context) (map[string]string, error)
+	GetMachineLastPushAt(ctx context.Context) (map[string]string, error)
 	GetBranches(ctx context.Context, excludeOneShot, excludeAutomated bool) ([]BranchInfo, error)
 	SearchBranchNames(ctx context.Context, q BranchQuery) (BranchResult, error)
 	ListProjectIdentityObservations(ctx context.Context, labels []string) ([]export.ProjectIdentityObservation, error)

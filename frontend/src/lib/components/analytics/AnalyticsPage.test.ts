@@ -467,6 +467,7 @@ describe("AnalyticsPage initial load", () => {
         resolved_machines: [],
         machine_labels: {},
         machine_aliases: {},
+        machine_last_push_at: {},
       });
       await sessions.loadMachines();
     }
@@ -500,6 +501,7 @@ describe("AnalyticsPage initial load", () => {
       resolved_machines: ["id-a"],
       machine_labels: { "id-a": "Workstation" },
       machine_aliases: {},
+      machine_last_push_at: {},
     });
     await sessions.loadMachines();
     await flushEffects();

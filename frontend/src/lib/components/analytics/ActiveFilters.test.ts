@@ -43,6 +43,7 @@ it("keeps separate machine chips and picker choices after removing one of three 
     machines: ["a", "b", "c"],
     machine_labels: {},
     machine_aliases: {},
+    machine_last_push_at: {},
     resolved_machines: ["a", "b", "c"],
   });
   analytics.machine = "a,b,c";

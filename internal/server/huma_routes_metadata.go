@@ -88,10 +88,11 @@ type projectsResponse struct {
 }
 
 type machinesResponse struct {
-	Machines         []string          `json:"machines" doc:"Picker catalog filtered by visibility flags"`
-	ResolvedMachines []string          `json:"resolved_machines,omitempty" doc:"Canonical IDs for the machine selector, independent of catalog visibility"`
-	MachineLabels    map[string]string `json:"machine_labels"`
-	MachineAliases   map[string]string `json:"machine_aliases"`
+	Machines          []string          `json:"machines" doc:"Picker catalog filtered by visibility flags"`
+	ResolvedMachines  []string          `json:"resolved_machines,omitempty" doc:"Canonical IDs for the machine selector, independent of catalog visibility"`
+	MachineLabels     map[string]string `json:"machine_labels"`
+	MachineAliases    map[string]string `json:"machine_aliases"`
+	MachineLastPushAt map[string]string `json:"machine_last_push_at" doc:"Successful unfiltered pg session delivery time for each pushing machine, on the hub clock; does not certify data coverage through that time"`
 }
 
 func (s *Server) machineAliases(ctx context.Context) (map[string]string, error) {
@@ -180,8 +181,7 @@ func (s *Server) humaListMachines(
 	ctx context.Context,
 	in *machinesInput,
 ) (*jsonOutput[machinesResponse], error) {
-	// The labels, aliases, and machine list are independent reads.
-	var labels, aliases map[string]string
+	var labels, aliases, lastPushAt map[string]string
 	var machines []string
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
@@ -192,6 +192,11 @@ func (s *Server) humaListMachines(
 	group.Go(func() error {
 		var err error
 		aliases, err = s.machineAliases(groupCtx)
+		return err
+	})
+	group.Go(func() error {
+		var err error
+		lastPushAt, err = s.db.GetMachineLastPushAt(groupCtx)
 		return err
 	})
 	group.Go(func() error {
@@ -210,7 +215,10 @@ func (s *Server) humaListMachines(
 		}
 		resolved = strings.Split(machine, ",")
 	}
-	return &jsonOutput[machinesResponse]{Body: machinesResponse{Machines: machines, ResolvedMachines: resolved, MachineLabels: labels, MachineAliases: aliases}}, nil
+	return &jsonOutput[machinesResponse]{Body: machinesResponse{
+		Machines: machines, ResolvedMachines: resolved, MachineLabels: labels,
+		MachineAliases: aliases, MachineLastPushAt: lastPushAt,
+	}}, nil
 }
 
 type branchScopeParam string

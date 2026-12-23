@@ -54,6 +54,7 @@ const (
 	pushMarkerIDStateKey              = "pg_push_marker_id"
 	pushMarkerKeyPrefix               = "push_marker:"
 	pushMarkerMachineAliasesKeyPrefix = "push_marker_machine_aliases:"
+	pushMarkerLastPushAtKeyPrefix     = "push_marker_last_push_at:"
 )
 
 var (
@@ -879,6 +880,9 @@ func (s *Sync) pushWithOptions(
 				}
 			}
 		}
+		if err := s.writeLastPushAt(ctx, markerID); err != nil {
+			return result, err
+		}
 		result.Vectors, err = s.runVectorPushPhase(
 			ctx, full || opts.FullVectors, vectorScope,
 			opts.LastReconciledVectorGeneration, nil, onProgress,
@@ -1058,6 +1062,11 @@ func (s *Sync) pushWithOptions(
 				if err := state.SetSyncState(ctx, fullPushRunStateKey, ""); err != nil {
 					return result, fmt.Errorf("clearing %s: %w", fullPushRunStateKey, err)
 				}
+			}
+		}
+		if result.SkippedConflicts == 0 {
+			if err := s.writeLastPushAt(ctx, markerID); err != nil {
+				return result, err
 			}
 		}
 	} else {
@@ -1454,6 +1463,23 @@ func (s *Sync) writePushMarker(
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing pg push marker: %w", err)
+	}
+	return nil
+}
+
+// writeLastPushAt records a successful unfiltered session delivery on the hub clock.
+func (s *Sync) writeLastPushAt(ctx context.Context, markerID string) error {
+	if s.isFiltered() {
+		return nil
+	}
+	_, err := s.pg.ExecContext(ctx,
+		`INSERT INTO sync_metadata (key, value)
+		 VALUES ($1, jsonb_build_object('machine', $2::text, 'at', now())::text)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+		s.pushMarkerMetadataKey(pushMarkerLastPushAtKeyPrefix, markerID), s.machine,
+	)
+	if err != nil {
+		return fmt.Errorf("writing pg last push time: %w", err)
 	}
 	return nil
 }

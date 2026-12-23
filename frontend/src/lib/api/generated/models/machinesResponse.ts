@@ -3,10 +3,13 @@
  */
 import type { MachinesResponseMachineAliases } from "./machinesResponseMachineAliases.ts";
 import type { MachinesResponseMachineLabels } from "./machinesResponseMachineLabels.ts";
+import type { MachinesResponseMachineLastPushAt } from "./machinesResponseMachineLastPushAt.ts";
 
 export interface MachinesResponse {
   machine_aliases: MachinesResponseMachineAliases;
   machine_labels: MachinesResponseMachineLabels;
+  /** Latest successful unfiltered pg push per machine, in UTC on the hub clock */
+  machine_last_push_at: MachinesResponseMachineLastPushAt;
   /** Picker catalog filtered by visibility flags */
   machines: string[];
   /** Canonical IDs for the machine selector, independent of catalog visibility */
