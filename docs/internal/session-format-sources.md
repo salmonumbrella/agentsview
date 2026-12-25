@@ -8350,7 +8350,8 @@ schemas keep their existing ordering behavior.
   no dated capture of it. When the output record has `success` true and
   `agent_id` is a UUID other than the calling session's, the call and its
   result event link to `muse-personal:<agent_id>` and the call takes the
-  `Task` category.
+  `Task` category. The link also gives the child its parent when its own
+  transcript names none.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.
@@ -8398,35 +8399,35 @@ schemas keep their existing ordering behavior.
   makes them Subagent workers. A subagent envelope needs the whole banner as
   its first line. The envelope is that line plus the `- Field: value.` lines
   after it. When its `- Requester agent id:` lines name exactly one other
-  session, the run links to it as its parent; otherwise its transcript names
-  no parent, and only a spawn result can give it one. All other sessions keep
-  an empty kind. Items are sorted by sequence before pairing; ties keep
-  physical order. Only byte-identical same-sequence records are deduplicated. A
-  checkpoint is anchored after the highest preceding physical item sequence;
-  it does not replay nested history or discard previous rows. Outputs attach
-  only to a unique preceding unmatched call ID; sequential reuse works,
-  ambiguity leaves outputs unpaired. Source/sequence occurrence provenance
-  distinguishes retained rows. Unknown variants retain a bounded sanitized
-  type marker even when their body fields have unfamiliar JSON shapes; their
-  bodies stay raw-only. Unknown records accept the RFC3339 and integer
-  epoch-second timestamp shapes already used by known records. Null or invalid
-  record timestamps count as malformed. File parts retain inert recorded
-  references. Thinking signatures, output metadata, checkpoint details and
-  context snapshots stay in raw custody. An unterminated final line defers
-  publication. Raw capture includes the original transcript and regular index,
-  even when the index version cannot enrich the session. Reverified against
-  synthetic fixtures on 2026-11-10: index freshness uses the matching session
-  ID, agent ID and normalized creation instant, with update timestamps in row
-  order (the first eligible row extends end time). Each verified index
-  generation is decoded once per sync pass. Arrival, edits and removal refresh
-  only affected session projections; unrelated fields, whitespace and sibling
-  rows do not force replacement. The complete index remains in raw custody,
-  including malformed or opaque bytes. Local and hosted parsing use the same
-  provider; logical hosted paths remain stable across generations. Nonregular
-  transcripts are rejected before opening; unreadable owned directories and
-  observed cancellation cannot authorize a complete discovery or replacement.
-  An unfinished header also defers parsing and makes discovery
-  nonauthoritative until the rewrite completes.
+  session, the run links to it as its parent; otherwise the worker stays
+  parentless. All other sessions keep an empty kind. Items are sorted by
+  sequence before pairing; ties keep physical order. Only byte-identical
+  same-sequence records are deduplicated. A checkpoint is anchored after the
+  highest preceding physical item sequence; it does not replay nested history
+  or discard previous rows. Outputs attach only to a unique preceding
+  unmatched call ID; sequential reuse works, ambiguity leaves outputs
+  unpaired. Source/sequence occurrence provenance distinguishes retained rows.
+  Unknown variants retain a bounded sanitized type marker even when their body
+  fields have unfamiliar JSON shapes; their bodies stay raw-only. Unknown
+  records accept the RFC3339 and integer epoch-second timestamp shapes already
+  used by known records. Null or invalid record timestamps count as malformed.
+  File parts retain inert recorded references. Thinking signatures, output
+  metadata, checkpoint details and context snapshots stay in raw custody. An
+  unterminated final line defers publication. Raw capture includes the
+  original transcript and regular index, even when the index version cannot
+  enrich the session. Reverified against synthetic fixtures on 2026-11-10:
+  index freshness uses the matching session ID, agent ID and normalized creation
+  instant, with update timestamps in row order (the first eligible row extends
+  end time). Each verified index generation is decoded once per sync pass.
+  Arrival, edits and removal refresh only affected session projections;
+  unrelated fields, whitespace and sibling rows do not force replacement. The
+  complete index remains in raw custody, including malformed or opaque bytes.
+  Local and hosted parsing use the same provider; logical hosted paths remain
+  stable across generations. Nonregular transcripts are rejected before
+  opening; unreadable owned directories and observed cancellation cannot
+  authorize a complete discovery or replacement. An unfinished header also
+  defers parsing and makes discovery nonauthoritative until the rewrite
+  completes.
 
 [evener-source-1]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/transcript/transcript.go
 [evener-source-2]: https://github.com/prime-radiant-inc/evener/blob/da7c06396c9848abfae362dcffce3861a6a0c95a/agent/schema/turn.go
