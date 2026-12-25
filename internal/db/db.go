@@ -875,9 +875,9 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (282: count stored Crush and DeepSeek harness messages after tool pairing.)
 //
 // (283: store a Muse Personal command still running in the background as
-// running, and a result awaiting user confirmation as
-// pending_user_confirmation. Re-parse Muse Personal sources in place; source
-// and session identities are unchanged.)
+// running, and one awaiting user confirmation as pending_user_confirmation.
+// Re-parse Muse Personal sources in place; source and session identities are
+// unchanged.)
 const (
 	codexUsageClassificationDataVersion = 204
 	dataVersion                         = 283

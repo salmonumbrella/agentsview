@@ -8347,8 +8347,8 @@ schemas keep their existing ordering behavior.
   runtime views rather than session files: 25 background `exec` results
   carried `status:"running"` with `sessionId`, `backgroundedAfterMs` and
   `note`, and the one `process.poll` result seen carried `status:"completed"`.
-  A successful result with `status` `pending_user_confirmation` keeps that
-  word. That shape rests on
+  A successful `exec` or `process.poll` result with `status`
+  `pending_user_confirmation` keeps that word. That shape rests on
   [issue #4735](https://github.com/kenn-io/agentsview/issues/4735) alone; the
   report saw none. Other successful results are stored as `completed`, and
   `success` false as `error`. A stored status describes the command when that

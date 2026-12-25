@@ -326,7 +326,7 @@ func TestMusePersonalToolResultStatus(t *testing.T) {
 		{"poll of a running command", "process.poll", running, true, "running"},
 		{"another tool reporting running", "read", running, true, "completed"},
 		{"command awaiting confirmation", "exec", pending, true, "pending_user_confirmation"},
-		{"another tool awaiting confirmation", "read", pending, true, "pending_user_confirmation"},
+		{"another tool awaiting confirmation", "read", pending, true, "completed"},
 		{"finished command without a status", "exec", `{"exitCode":0,"stdout":"ok"}`, true, "completed"},
 		{"poll of a finished command", "process.poll", `{"status":"completed"}`, true, "completed"},
 		{"failed command", "exec", running, false, "error"},

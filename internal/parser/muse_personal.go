@@ -264,19 +264,16 @@ func musePersonalSessionKind(source, content string) string {
 	}
 }
 
-// musePersonalSuccessStatus reads the state a successful tool result reports.
-// A command can return while it is still running or before the user has
-// confirmed it; every other result completed.
+// musePersonalSuccessStatus keeps the state of an unfinished command. Only
+// command tools report one: another tool's output can be a file's own text.
 func musePersonalSuccessStatus(tool, output string) string {
 	var result struct {
 		Status string `json:"status"`
 	}
-	if json.Unmarshal([]byte(output), &result) == nil {
-		switch {
-		case result.Status == "pending_user_confirmation",
-			result.Status == "running" && (tool == "exec" || tool == "process.poll"):
-			return result.Status
-		}
+	if (tool == "exec" || tool == "process.poll") &&
+		json.Unmarshal([]byte(output), &result) == nil &&
+		(result.Status == "running" || result.Status == "pending_user_confirmation") {
+		return result.Status
 	}
 	return "completed"
 }
