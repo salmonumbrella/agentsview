@@ -270,14 +270,14 @@ func musePersonalSessionKind(source, content string) string {
 // inside a reply.
 var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:[^\[\]\s]+\]\]`)
 
-// musePersonalOptionList writes create_options choices one per line. A
-// Markdown list would turn a label such as "[x] Confirm" into a checkbox.
+// musePersonalOptionList writes create_options choices one per line inside a
+// code fence, so Markdown in a label, such as "__init__", shows as written.
 func musePersonalOptionList(arguments string) string {
 	var lines []string
 	for _, option := range gjson.Get(arguments, "options").Array() {
 		lines = append(lines, "• "+option.Str)
 	}
-	return strings.Join(lines, "\n")
+	return "```\n" + strings.Join(lines, "\n") + "\n```"
 }
 
 // musePersonalShowWidgets replaces each widget marker outside Markdown code

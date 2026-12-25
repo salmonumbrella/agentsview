@@ -8353,8 +8353,9 @@ schemas keep their existing ordering behavior.
   `ui.create_navigation_widget` and `widget.create_list_widget`; these show as
   `[Widget]`. In assistant reply text AgentsView replaces a marker naming an
   earlier successful `create_options` result with its options, one `• ` line
-  each, and any other marker with `[Widget]`; markers inside Markdown code stay
-  as written. Tool calls and results are unchanged.
+  each inside an unindented code fence so Markdown in a label shows as written,
+  and any other marker with `[Widget]`; markers inside Markdown code stay as
+  written. Tool calls and results are unchanged.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.

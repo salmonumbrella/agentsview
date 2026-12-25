@@ -322,17 +322,17 @@ func TestMusePersonalWidgetMarkers(t *testing.T) {
 		success                      bool
 		file                         string
 	}{
-		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n• [x] Confirm\n• Blue", true, ""},
+		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n```\n• [x] Confirm\n• __init__\n```", true, ""},
 		{"unclosed marker", "create_options", "assistant", "[[hatch_widget:broken\n\n" + other, "[[hatch_widget:broken\n\n[Widget]", true, ""},
 		{"failed result", "create_options", "assistant", marker, "[Widget]", false, ""},
 		{"other widget", "ui.create_navigation_widget", "assistant", "Look:\n\n" + marker, "Look:\n\n[Widget]", true, ""},
-		{"inline code", "create_options", "assistant", "`" + marker + "` draws them.\n\n" + marker + "\n\nTell me which.", "`" + marker + "` draws them.\n\n• [x] Confirm\n• Blue\n\nTell me which.", true, ""},
-		{"text part beside a file", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n• [x] Confirm\n• Blue\n[File: kites.txt (text/plain), path: files/kites.txt]", true, "kites.txt"},
+		{"inline code", "create_options", "assistant", "`" + marker + "` draws them.\n\n" + marker + "\n\nTell me which.", "`" + marker + "` draws them.\n\n```\n• [x] Confirm\n• __init__\n```\n\nTell me which.", true, ""},
+		{"text part beside a file", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n```\n• [x] Confirm\n• __init__\n```\n[File: kites.txt (text/plain), path: files/kites.txt]", true, "kites.txt"},
 		{"user text", "create_options", "user", marker, marker, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			const arguments = `{"options":["[x] Confirm","Blue"]}`
+			const arguments = `{"options":["[x] Confirm","__init__"]}`
 			output := fmt.Sprintf(`{"ok":%t,"kind":"option","widget_id":"widget-99999999-8888-4777-8666-555555555555","embed_token":%q}`, tc.success, marker)
 			reply := fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)
 			if tc.file != "" {
