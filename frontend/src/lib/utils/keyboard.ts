@@ -7,11 +7,15 @@ import { ignoreShortcut } from "../search/find-input.js";
 import { inSessionSearch } from "../stores/inSessionSearch.svelte.js";
 import { openPromptPicker } from "../components/layout/prompt-picker.js";
 import { messages } from "../stores/messages.svelte.js";
-import { getExportUrl } from "../api/client.js";
+import { exportActiveSession } from "./session-export.js";
 import { SessionsService, type ResumeRequest } from "../api/generated/index";
-import { canResumeSession, buildResumeCommand, formatResumeResponseCommand } from "./resume.js";
+import {
+  canResumeSession,
+  buildResumeCommand,
+  formatResumeResponseCommand,
+  reportTranscriptGone,
+} from "./resume.js";
 import { copyToClipboard } from "./clipboard.js";
-import { reportTelemetry } from "./telemetry.js";
 import { toggleSidebarWithFocus } from "./sidebar-toggle.js";
 import {
   getSessionListElement,
@@ -179,33 +183,24 @@ export function registerShortcuts(opts: ShortcutOptions): () => void {
       return;
     }
 
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (router.route !== "sessions") return;
+      const target = resolveArrowTarget(
+        document.activeElement,
+        getSessionListElement(),
+        lastArrowInteraction,
+      );
+      if (target === "none" || !sessions.activeSessionId) return;
+      e.preventDefault();
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      if (target === "sessionList") navigateRegisteredSessionList(delta);
+      else opts.navigateMessage(delta);
+      return;
+    }
+
     const keyActions: Record<string, () => void> = {
       j: () => opts.navigateMessage(1),
-      ArrowDown: () => {
-        const target = resolveArrowTarget(
-          document.activeElement,
-          getSessionListElement(),
-          lastArrowInteraction,
-        );
-        if (target === "sessionList") {
-          navigateRegisteredSessionList(1);
-        } else if (target === "message") {
-          opts.navigateMessage(1);
-        }
-      },
       k: () => opts.navigateMessage(-1),
-      ArrowUp: () => {
-        const target = resolveArrowTarget(
-          document.activeElement,
-          getSessionListElement(),
-          lastArrowInteraction,
-        );
-        if (target === "sessionList") {
-          navigateRegisteredSessionList(-1);
-        } else if (target === "message") {
-          opts.navigateMessage(-1);
-        }
-      },
       "]": () => {
         sessions.navigateSession(1, starredSessionFilter());
       },
@@ -218,12 +213,7 @@ export function registerShortcuts(opts: ShortcutOptions): () => void {
       o: () => ui.toggleSort(),
       l: () => ui.cycleLayout(),
       r: () => sync.triggerSync(),
-      e: () => {
-        if (sessions.activeSessionId) {
-          window.open(getExportUrl(sessions.activeSessionId), "_blank");
-          reportTelemetry("export_run", { format: "html" });
-        }
-      },
+      e: exportActiveSession,
       p: () => {
         const id = sessions.activeSessionId;
         if (id) {
@@ -253,7 +243,8 @@ export function registerShortcuts(opts: ShortcutOptions): () => void {
                 });
               if (cmd) void copyToClipboard(cmd);
             })
-            .catch(() => {
+            .catch((error) => {
+              if (reportTranscriptGone(error)) return;
               const cmd = buildResumeCommand(session.agent, session.id, {
                 model: activeResumeModel(session.id),
               });

@@ -136,7 +136,7 @@ func resolveUsageWindow(
 func resolveUsageWindowPoint(
 	raw string, anchor time.Time, loc *time.Location,
 ) (time.Time, string, error) {
-	if t, err := time.ParseInLocation("2006-01-02", raw, loc); err == nil {
+	if t, _, err := timeutil.DateBounds(raw, loc); err == nil {
 		return t, raw, nil
 	}
 	t, err := db.ParseWindowPoint(raw, anchor)
@@ -455,6 +455,7 @@ func ensureFreshData(
 			ScanProtectedPaths: appCfg.ScanProtectedPaths,
 			Machine:            appCfg.LocalSessionMachine(),
 			ArchiveContent:     appCfg.ArchiveContent,
+			NoTrailerScan:      appCfg.NoTrailerScan,
 		})
 		defer engine.Close()
 		fmt.Fprintln(os.Stderr,
@@ -495,6 +496,7 @@ func ensureFreshData(
 		ScanProtectedPaths: appCfg.ScanProtectedPaths,
 		Machine:            appCfg.LocalSessionMachine(),
 		ArchiveContent:     appCfg.ArchiveContent,
+		NoTrailerScan:      appCfg.NoTrailerScan,
 	})
 	defer engine.Close()
 

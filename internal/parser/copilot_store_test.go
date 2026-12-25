@@ -87,6 +87,7 @@ VALUES ('gap','gpt-5.4',100,?,'2026-09-08T12:00:03Z')`, tc.requestOutput)
 }
 
 func TestParseCopilotSession_StoreUsageSupersedesShutdown(t *testing.T) {
+	t.Parallel()
 	storePath := filepath.Join(t.TempDir(), "session-store.db")
 	store, err := sql.Open("sqlite3", storePath)
 	require.NoError(t, err)
@@ -139,6 +140,7 @@ func TestParseCopilotSession_StoreUsageSupersedesShutdown(t *testing.T) {
 }
 
 func TestLoadCopilotStoreUsage(t *testing.T) {
+	t.Parallel()
 	storePath := filepath.Join(t.TempDir(), "session-store.db")
 	store, err := sql.Open("sqlite3", storePath)
 	require.NoError(t, err)
@@ -174,7 +176,28 @@ func TestLoadCopilotStoreUsage(t *testing.T) {
 	assert.Equal(t, "session-store:7", events[0].DedupKey)
 }
 
+func TestCopilotStoreReplyAfterUsage(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	store := createCopilotUsageStore(t, root)
+	_, err := store.ExecContext(t.Context(), `
+		INSERT INTO sessions VALUES ('interrupted');
+		INSERT INTO assistant_usage_events (session_id, model, output_tokens, created_at)
+		VALUES ('interrupted', 'm', 95, '2026-12-14T10:00:01Z');
+	`)
+	require.NoError(t, err)
+	path := writeCopilotJSONL(t,
+		`{"type":"session.start","timestamp":"2026-12-14T10:00:00Z","data":{"sessionId":"interrupted"}}`,
+		`{"type":"assistant.message","timestamp":"2026-12-14T10:00:03Z","data":{"content":"reply","model":"m","outputTokens":95}}`,
+	)
+	session, _, _, err := newCopilotTestProvider(t).parseSessionWithStore(t.Context(), path, "local", filepath.Join(root, "session-store.db"))
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, 190, session.TotalOutputTokens)
+}
+
 func TestCopilotStoreUsageOwnership(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	require.NoError(t, os.CopyFS(root, os.DirFS("testdata/data-version-corpus/copilot")))
 	provider := newCopilotTestProvider(t, root)

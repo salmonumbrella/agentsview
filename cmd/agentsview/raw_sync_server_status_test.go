@@ -26,6 +26,7 @@ func TestRawSyncServerStatusJSON(t *testing.T) {
 	acceptedB := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
 	completedB := acceptedB.Add(20 * time.Minute)
 	status := rawsync.Status{
+		DerivationEnabled: new(false),
 		SourceHeads: []rawsync.SourceHeadStatus{
 			{
 				DeviceID:             "device-a",
@@ -63,7 +64,7 @@ func TestRawSyncServerStatusJSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(output), &got))
 	assert.ElementsMatch(t, []string{
 		"source_heads", "parse_jobs", "active_device_count", "devices", "uploads",
-		"pipeline_depth", "last_parse_latency_seconds",
+		"pipeline_depth", "last_parse_latency_seconds", "derivation_enabled",
 	}, mapKeys(got))
 	assert.InDelta(t, 9.0, got["pipeline_depth"], 0)
 	assert.InDelta(t, 2.0, got["last_parse_latency_seconds"], 0)
@@ -355,12 +356,14 @@ func TestRawSyncServerStatusConfig(t *testing.T) {
 }
 
 func TestValidateRawSyncConnection(t *testing.T) {
+	t.Parallel()
 	require.NoError(t, validateRawSyncConnection(
 		"http://[::ffff:127.0.0.1]:8080", "device-a", "credential", true,
 	))
 }
 
 func TestRawSyncServerStatusHelp(t *testing.T) {
+	t.Parallel()
 	help, err := executeCommand(newRootCommand(), "source", "raw", "server-status", "--help")
 	require.NoError(t, err)
 	for _, want := range []string{
@@ -373,6 +376,7 @@ func TestRawSyncServerStatusHelp(t *testing.T) {
 }
 
 func TestWriteRawSyncStatusWriterError(t *testing.T) {
+	t.Parallel()
 	sentinel := errors.New("writer failed")
 	writer := failingRawSyncWriter{err: sentinel}
 	err := writeRawSyncStatus(&writer, rawsync.Status{})
@@ -488,4 +492,26 @@ func mustReadFile(t *testing.T, path string) []byte {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	return data
+}
+
+func TestRawSyncServerStatusUnauthorized(t *testing.T) {
+	for _, tc := range []struct{ name, credential, body, want string }{
+		{"agentsview", "credential-marker", `{"code":"unauthorized","error":"Unauthorized: check the device ID and credential"}`, "raw-sync unauthorized error"},
+		{"credential in code", "auth", `{"code":"unauthorized","error":"Unauthorized"}`, "raw-sync unauthorized error"},
+		{"plain", "credential-marker", "Unauthorized", "server was reached but returned HTTP 401"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AGENTSVIEW_DATA_DIR", t.TempDir())
+			t.Setenv("AGENTSVIEW_RAW_SYNC_CREDENTIAL", tc.credential)
+			server := httptest.NewServer(rawSyncStatusErrorHandler([]int{http.StatusUnauthorized}, []int{http.StatusOK}, tc.body))
+			t.Cleanup(server.Close)
+			_, err := executeCommand(newRootCommand(), "source", "raw", "server-status", "--server", server.URL, "--device-id", "device-a", "--allow-insecure-http")
+			require.ErrorContains(t, err, tc.want)
+			assert.Contains(t, err.Error(), "HTTP 401")
+			if tc.name == "plain" {
+				assert.Contains(t, err.Error(), "reverse proxy returned the 401 before forwarding")
+				assert.Contains(t, err.Error(), "older AgentsView server")
+			}
+		})
+	}
 }

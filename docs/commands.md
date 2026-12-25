@@ -522,7 +522,9 @@ with the `status` token scope and prints the server fields along with
 `pipeline_depth` and `last_parse_latency_seconds`. That latency measures the
 most recently completed current head, not the age of pending work. It reads its
 credential only from `AGENTSVIEW_RAW_SYNC_CREDENTIAL`. A server HTTP 404 is an
-error; to read local state, run `raw-sync status`. A deployment operator must
+error; to read local state, run `raw-sync status`. On HTTP 401, it tells you to
+check the device ID and credentials; a 401 without a raw-sync error may come from
+a reverse proxy or an older AgentsView server. A deployment operator must
 provision the device ID and credential, because there is no public enrollment
 command yet. See [Hosted Raw Sync](/docs/hosted-raw-sync/) for the current
 boundary.
@@ -578,6 +580,40 @@ This command does not call a model. If you need newer records, run
 `agentsview source sync` first. A transcript link identifies the session that
 ran the commit, not who wrote each line. Deleted or trashed sessions appear as
 missing records without a prompt.
+
+To skip Git commit-trailer scans, set `disable_commit_trailer_scan = true` in
+`config.toml`, then restart AgentsView. AgentsView then stops recording new
+commit links; `agentsview why` and `agentsview session commits` still show
+links recorded earlier.
+
+______________________________________________________________________
+
+### `agentsview file history`
+
+List recorded tool calls on one file across projects and synced machines,
+without a Git checkout or access to the file:
+
+```bash
+agentsview file history ~/.codex/config.toml --writes-only --since 7d --json
+```
+
+Each call shows its archived diff with secrets redacted, plus an outcome:
+`errored` when the tool failed, was cancelled, or was denied, `content` when
+it returned output, `empty` when it finished with no output, and `unknown`
+when the archive holds no result it can judge. `--writes-only` keeps edit and
+write calls that didn't fail, including `unknown` ones, and the JSON
+`edit_count` counts the same calls. A call without an `errored` outcome is still
+only a recorded attempt; it doesn't prove the file changed. Shell commands
+that mention a path without recording a file path aren't listed.
+
+A relative path argument resolves against the current working directory.
+Paths are matched lexically without following symlinks. Recorded relative
+paths resolve against their session's working directory, which can change
+when the session resumes, so earlier calls may resolve under the later
+directory. Use `--limit` and `--offset` to page through calls. Each page reads
+the archive again, so a call recorded between pages can make the next page
+repeat or skip an entry.
+The command reads the local archive, so it works while the server is stopped.
 
 ______________________________________________________________________
 
@@ -1069,6 +1105,7 @@ agentsview session prune [flags]
 | Flag              | Default | Description                                         |
 | ----------------- | ------- | --------------------------------------------------- |
 | `--agent`         |         | Exact agent name, including matching trash          |
+| `--id`            |         | Exact session ID, including trash; repeatable       |
 | `--project`       |         | Sessions whose project contains this substring      |
 | `--max-messages`  | `-1`    | Sessions with at most N user messages               |
 | `--before`        |         | Sessions that ended before this date (`YYYY-MM-DD`) |
@@ -1076,11 +1113,18 @@ agentsview session prune [flags]
 | `--dry-run`       | `false` | Show what would be pruned without deleting          |
 | `--yes`           | `false` | Skip confirmation prompt                            |
 
-Filters combine with AND, and a single prune removes matching parents along
-with their descendants. Any descendant that fails a filter keeps all of its
-ancestors. Without `--agent`, prune skips trash, so a trashed descendant keeps
-its ancestors; with `--agent`, prune includes matching sessions in trash and
-shows in the summary how many matches came from trash.
+Filters combine with AND, and a single prune removes matching parents along with
+their descendants. Any descendant that fails a filter keeps all of its
+ancestors. A session that prune keeps also keeps its subagents, even when they
+match, unless you name them with `--id`. Without `--agent` or `--id`, prune
+skips trash, so a trashed descendant keeps its ancestors; with either flag,
+prune includes matching sessions in trash and shows in the summary how many
+matches came from trash.
+
+With `--id`, each ID must exist and match the other filters, and so must all of
+its descendants. If any ID fails, prune names it and changes nothing.
+Otherwise the summary lists every session ID it will delete. Prune keeps a
+source file that a session outside the prune still uses.
 
 Prune keeps deleted sessions out of later syncs. To stop new sessions from that
 agent from entering the archive, add it to
@@ -1094,6 +1138,9 @@ agentsview session prune --project "scratch" --dry-run
 
 # Preview cleanup of an agent after stopping the daemon
 agentsview session prune --agent mimocode --dry-run
+
+# Preview cleanup of an exact session
+agentsview session prune --id 'storm~claude:0b1c2d3e-0000-4000-8000-000000000000' --dry-run
 
 # Delete short sessions from before 2025
 agentsview session prune --max-messages 2 --before 2025-01-01
@@ -1529,6 +1576,10 @@ agentsview report usage daily [flags]
 | `--local`             | `false`       | Read the local archive instead of the saved remote                       |
 | `--server`            |               | Remote daemon URL                                                        |
 | `--server-token-file` |               | File containing bearer token for explicit `--server` requests            |
+
+Report dates start at the first instant of the selected day in the requested
+timezone, even when the clock skips midnight. A day that never occurred has no
+sessions.
 
 When the window includes Codex Cloud sessions that have only plan usage, the
 report leaves them out of the totals and prints "note: N sessions billed as plan
@@ -2107,7 +2158,7 @@ agentsview report stats [flags]
 | `--format`            | `human` | Output format: `human` or `json`                                      |
 | `--json`              | `false` | Alias for `--format json`                                             |
 | `--since`             | `28d`   | Start of window, either `YYYY-MM-DD` or a compact duration like `28d` |
-| `--until`             |         | End of window as `YYYY-MM-DD`                                         |
+| `--until`             |         | End of window; a `YYYY-MM-DD` date includes that whole UTC day        |
 | `--agent`             | `all`   | Restrict to one agent or use `all`                                    |
 | `--include-project`   |         | Repeatable project allowlist                                          |
 | `--exclude-project`   |         | Repeatable project blocklist                                          |
@@ -2115,6 +2166,9 @@ agentsview report stats [flags]
 | `--local`             | `false` | Read the local archive instead of the saved remote                    |
 | `--server`            |         | Remote daemon URL                                                     |
 | `--server-token-file` |         | File containing bearer token for explicit `--server` requests         |
+
+`--until` also accepts durations (`Nd` or `Nh`) and RFC3339 timestamps, which set
+an exact end.
 
 **Examples:**
 
@@ -2656,6 +2710,8 @@ for semantic and hybrid searches or when filtering or candidate limits prevent
 an exact count. `excluded_combined` gives a retry with the remaining include
 flags for matches beyond the individual class hints, and failed diagnostic
 searches add no hint.
+
+Use `session search --literal` to match exact, case-sensitive text, including text inside JSON tool inputs and results where quotes are escaped, such as `model_reasoning_effort = "xhigh"`. JSON tool inputs match decoded string values; plain inputs and tool results also match stored text. Complete strings before a truncated JSON tail can match. Decoding stops after three nested strings; bodies over 4 MiB match only as stored text.
 
 `session search` supports substring by default along with `--regex`, `--fts`,
 `--semantic`, and `--hybrid` modes. On SQLite, PostgreSQL, and ClickHouse, a
@@ -3481,3 +3537,40 @@ retained copy of an image deletes its extracted text, and disabling image text
 and restarting clears extracted text and removes replica matches on the next
 push. Session and artifact exports carry image references or placeholders
 instead of extracted text.
+
+### Search file operations
+
+`--operation write` searches the input of calls that edited or wrote files, and
+`--operation read` searches calls that read them:
+
+```bash
+agentsview session search config.toml --operation write --json
+```
+
+With `--json`, each match includes the call's `tool_name`, plus `file_path` and `outcome` when
+they were recorded. HTTP search takes `operation=read` or `operation=write`,
+and MCP `search_content` takes `operation`.
+
+The filter works in substring and regex modes and can't be combined with
+`--failed`, which searches tool results instead.
+For tool inputs other than file patches, it searches each text value separately,
+so a match can't span fields.
+
+- `write` covers edit and write tools across agents, including patches and file
+  deletions. Shell commands that change files, such as `sed -i` or a heredoc,
+  don't count, and Claude `MultiEdit` calls aren't covered.
+- Operation searches may miss text when a stored input spells an ASCII letter,
+  digit, or `_` as a JSON `\uXXXX` escape, such as `m\u006fdel`. Go,
+  JavaScript, and Python's standard JSON encoders don't escape these characters.
+  To find that example, search for `m\u006fdel` without `--operation`.
+- A Codex code-mode `exec` call that applies a patch counts as a write only
+  when Codex also recorded the patch as a file change. The match is that file
+  change, not the `exec` call. Some older Codex logs have no file change, so
+  `--operation write` misses the patch, but a search without `--operation`
+  still finds the script text.
+- `read` covers tools that read files or list directories. A call
+  that reads several files may have no `file_path`.
+
+When a Codex patch changes several files, each match covers only its own file's
+part of the patch, in archived sessions too. Tool-call history and exports keep
+the whole patch.

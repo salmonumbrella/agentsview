@@ -16,6 +16,7 @@ import (
 )
 
 func TestSearchKeptSelections(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	ctx := t.Context()
 	insertSession(t, d, "session", "project")
@@ -89,6 +90,7 @@ func TestSearchKeptCJKAvailability(t *testing.T) {
 }
 
 func TestCJKRepairPublishesSearchTokenWithIndex(t *testing.T) {
+	t.Parallel()
 	if !simpleFTSRuntimeConfig.available() {
 		t.Skip("simple FTS runtime is not installed")
 	}
@@ -129,6 +131,7 @@ func TestCJKRepairPublishesSearchTokenWithIndex(t *testing.T) {
 }
 
 func TestSearchKeptFirstMessageEdit(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	ctx := t.Context()
 	session := Session{ID: "session", Project: "project", Machine: defaultMachine, Agent: defaultAgent, MessageCount: 1, FirstMessage: new("needle")}
@@ -283,6 +286,27 @@ func TestSearchKeptDiskPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, page.Results)
 	require.Equal(t, 1, loads)
+}
+
+func TestSearchRejectsOldRankDiskPage(t *testing.T) {
+	t.Setenv("CACHE_DIRECTORY", t.TempDir())
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "archive.db")
+	d := openSearchArchive(t, path)
+	insertSession(t, d, "session", "project")
+	insertMessages(t, d, Message{SessionID: "session", Role: "user", Content: "needle"})
+	f := SearchFilter{Query: "needle", Limit: DefaultSearchLimit}
+	_, err := d.Search(ctx, f)
+	require.NoError(t, err)
+	old, err := json.Marshal(SearchPage{Results: []SearchResult{{SessionID: "old"}}})
+	require.NoError(t, err)
+	require.True(t, d.trendsDisk.Put("search|"+f.Slot()+"|false", strings.Replace(d.searchVersion(ctx, false), "rank-v3|", "rank-v2|", 1), old))
+	require.NoError(t, d.Close())
+	d = openSearchArchive(t, path)
+	page, err := d.Search(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, "session", page.Results[0].SessionID)
+	require.NoError(t, d.Close())
 }
 
 func TestSearchKeptHistoryToken(t *testing.T) {

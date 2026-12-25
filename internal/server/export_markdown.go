@@ -16,7 +16,13 @@ import (
 )
 
 type exportMarkdownOptions struct {
-	Depth string
+	Depth   string
+	Hide    map[string]bool
+	Visible bool
+}
+
+func (o exportMarkdownOptions) filtering() bool {
+	return o.Visible || len(o.Hide) > 0
 }
 
 type exportSessionTree struct {
@@ -137,7 +143,6 @@ func markdownAnchoredChildIDs(msgs []db.Message) map[string]bool {
 var (
 	mdThinkingMarkedRe = regexp.MustCompile(`(?s)\[Thinking\]\n?(.*?)\n?\[/Thinking\]`)
 	mdSkillRe          = regexp.MustCompile(`(?s)\[Skill: (.+?)\]\n?(.*?)\n?\[/Skill\]`)
-	mdCodeBlockRe      = regexp.MustCompile("(?s)```(\\w*)\\n(.*?)```")
 )
 
 const exportToolNames = "Tool|Read|Write|Edit|Patch|Bash|Glob|Grep|Other|TaskCreate|TaskUpdate|TaskGet|TaskList|Task|Agent|" +
@@ -213,7 +218,7 @@ func renderMarkdownSession(
 	if !root {
 		tag = "child_session"
 	}
-	attrs := markdownSessionAttrs(tree.Session, root)
+	attrs := markdownSessionAttrs(tree.Session, root, opts)
 	b.WriteString(openTag(tag, attrs))
 	b.WriteString("\n")
 
@@ -250,7 +255,7 @@ func renderMarkdownChildSession(
 	if anchored {
 		tag = "subagent_session"
 	}
-	b.WriteString(openTag(tag, markdownSessionAttrs(child.Session, false)))
+	b.WriteString(openTag(tag, markdownSessionAttrs(child.Session, false, opts)))
 	b.WriteString("\n")
 	renderedAnchors := map[string]bool{}
 	for i := range child.Messages {
@@ -276,6 +281,21 @@ func renderMarkdownMessage(
 	opts exportMarkdownOptions,
 	renderedAnchors map[string]bool,
 ) {
+	if opts.filtering() && markdownHiddenRow(*msg) {
+		return
+	}
+	segments := parseMarkdownSegments(*msg, opts.filtering())
+	visible := segments[:0]
+	for _, seg := range segments {
+		if markdownBlockVisible(*msg, seg, opts.Hide) {
+			visible = append(visible, seg)
+		}
+	}
+	if len(segments) > 0 && len(visible) == 0 || len(segments) == 0 && !markdownBlockVisible(*msg, markdownSegment{Type: markdownSegmentText}, opts.Hide) {
+		return
+	}
+	segments = visible
+
 	attrs := map[string]string{
 		"role":    msg.Role,
 		"ordinal": strconv.Itoa(msg.Ordinal),
@@ -289,15 +309,14 @@ func renderMarkdownMessage(
 	if label := exportHookLabel(*msg); label != "" {
 		attrs["label"] = label
 	}
-	if msg.HasThinking {
+	if msg.HasThinking && !opts.Hide["thinking"] {
 		attrs["has_thinking"] = "true"
 	}
-	if msg.HasToolUse {
+	if msg.HasToolUse && !opts.Hide["tool"] {
 		attrs["has_tool_use"] = "true"
 	}
 	b.WriteString(openTag("message", attrs))
 
-	segments := parseMarkdownSegments(*msg)
 	if len(segments) == 0 {
 		b.WriteString(closeTag("message"))
 		b.WriteString("\n")
@@ -306,7 +325,7 @@ func renderMarkdownMessage(
 	b.WriteString("\n")
 	for _, seg := range segments {
 		switch seg.Type {
-		case markdownSegmentText:
+		case markdownSegmentText, markdownSegmentFold:
 			b.WriteString(escapeXMLText(seg.Content))
 			b.WriteString("\n")
 		case markdownSegmentThinking:
@@ -489,45 +508,9 @@ func markdownToolFallback(tc *db.ToolCall) string {
 	if toolName == "Task" {
 		return ""
 	}
-	isEdit := toolName == "Edit" || stringValue(params["command"]) == "strReplace"
-	if isEdit {
-		if diff := stringValue(params["diff"]); diff != "" {
-			return capLines(diff, 200)
-		}
-		if patch := firstString(params, "patch", "patch_text", "patchText"); patch != "" {
-			return capLines(patch, 200)
-		}
-		oldText := firstString(params, "old_string", "old_str", "oldString", "oldStr")
-		newText := firstString(params, "new_string", "new_str", "newString", "newStr")
-		if oldText != "" || newText != "" {
-			oldLines := strings.Split(oldText, "\n")
-			newLines := strings.Split(newText, "\n")
-			lines := []string{fmt.Sprintf("@@ -1,%d +1,%d @@", len(oldLines), len(newLines))}
-			for _, line := range oldLines {
-				lines = append(lines, "-"+line)
-			}
-			for _, line := range newLines {
-				lines = append(lines, "+"+line)
-			}
-			return capLines(strings.Join(lines, "\n"), 200)
-		}
-	}
-	if toolName == "Write" {
-		if text := stringValue(params["content"]); text != "" {
-			allLines := strings.Split(text, "\n")
-			show := allLines
-			if len(show) > 200 {
-				show = show[:200]
-			}
-			body := make([]string, 0, len(show)+1)
-			body = append(body, fmt.Sprintf("@@ -0,0 +1,%d @@", len(allLines)))
-			for _, line := range show {
-				body = append(body, "+"+line)
-			}
-			if len(show) != len(allLines) {
-				body = append(body, fmt.Sprintf("... (%d lines total)", len(allLines)))
-			}
-			return strings.Join(body, "\n")
+	if toolName == "Edit" || toolName == "Write" || stringValue(params["command"]) == "strReplace" {
+		if diff := EditDiff(toolName, tc.InputJSON, "", nil); diff != "" {
+			return diff
 		}
 	}
 	if toolName == "Read" {
@@ -560,6 +543,98 @@ func markdownToolFallback(tc *db.ToolCall) string {
 		lines = append(lines, fmt.Sprintf("%s: %s", key, truncateMarkdownFallback(str, 200)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// EditDiff renders an archived edit or write. Redaction precedes truncation.
+func EditDiff(toolName, inputJSON, filePath string, redact func(string) string) string {
+	var params map[string]any
+	err := json.Unmarshal([]byte(inputJSON), &params)
+	if err == nil && (toolName == "Edit" || stringValue(params["command"]) == "strReplace") {
+		if diff := stringValue(params["diff"]); diff != "" {
+			if redact != nil {
+				diff = redact(diff)
+			}
+			return capLines(diff, 200)
+		}
+	}
+	patch := ""
+	if err != nil {
+		if strings.Contains(inputJSON, "*** Begin Patch") {
+			patch = inputJSON
+		}
+	} else if toolName != "Write" {
+		patch = firstString(params, "patch", "patch_text", "patchText", "input")
+	}
+	if strings.Contains(patch, "*** Begin Patch") {
+		if filePath != "" {
+			patch = parser.ApplyPatchSection(patch, filePath)
+		}
+		if redact != nil {
+			patch = redact(patch)
+		}
+		return capLines(patch, 200)
+	}
+	if err != nil {
+		return ""
+	}
+	finish := func(text string) string {
+		if redact != nil {
+			text = redact(text)
+		}
+		return capLines(text, 200)
+	}
+	if toolName == "Edit" || stringValue(params["command"]) == "strReplace" {
+		if patch != "" {
+			return finish(patch)
+		}
+		oldText := firstString(params, "old_string", "old_str", "oldString", "oldStr")
+		newText := firstString(params, "new_string", "new_str", "newString", "newStr")
+		if oldText != "" || newText != "" {
+			var oldLines, newLines []string
+			for line := range strings.Lines(oldText) {
+				oldLines = append(oldLines, strings.TrimSuffix(line, "\n"))
+			}
+			for line := range strings.Lines(newText) {
+				newLines = append(newLines, strings.TrimSuffix(line, "\n"))
+			}
+			oldStart, newStart := 0, 0
+			if len(oldLines) > 0 {
+				oldStart = 1
+			}
+			if len(newLines) > 0 {
+				newStart = 1
+			}
+			lines := []string{fmt.Sprintf("@@ -%d,%d +%d,%d @@", oldStart, len(oldLines), newStart, len(newLines))}
+			for _, line := range oldLines {
+				lines = append(lines, "-"+line)
+			}
+			for _, line := range newLines {
+				lines = append(lines, "+"+line)
+			}
+			return finish(strings.Join(lines, "\n"))
+		}
+	}
+	if toolName == "Write" {
+		if text := stringValue(params["content"]); text != "" {
+			if redact != nil {
+				text = redact(text)
+			}
+			allLines := strings.Split(text, "\n")
+			show := allLines
+			if len(show) > 200 {
+				show = show[:200]
+			}
+			body := []string{fmt.Sprintf("@@ -0,0 +1,%d @@", len(allLines))}
+			for _, line := range show {
+				body = append(body, "+"+line)
+			}
+			if len(show) != len(allLines) {
+				body = append(body, fmt.Sprintf("... (%d lines total)", len(allLines)))
+			}
+			return strings.Join(body, "\n")
+		}
+	}
+	return ""
 }
 
 func stringValue(v any) string {
@@ -600,7 +675,7 @@ func sortedJSONKeys(m map[string]any) []string {
 	return keys
 }
 
-func markdownSessionAttrs(s *db.Session, root bool) map[string]string {
+func markdownSessionAttrs(s *db.Session, root bool, opts exportMarkdownOptions) map[string]string {
 	attrs := map[string]string{
 		"id":      s.ID,
 		"project": s.Project,
@@ -618,7 +693,7 @@ func markdownSessionAttrs(s *db.Session, root bool) map[string]string {
 	if s.EndedAt != nil && *s.EndedAt != "" {
 		attrs["ended_at"] = *s.EndedAt
 	}
-	if s.MessageCount > 0 {
+	if s.MessageCount > 0 && !opts.filtering() {
 		attrs["message_count"] = strconv.Itoa(s.MessageCount)
 	}
 	return attrs
@@ -650,20 +725,17 @@ func markdownAgentDisplay(agent string) string {
 	return agent
 }
 
-func parseMarkdownSegments(msg db.Message) []markdownSegment {
+func parseMarkdownSegments(msg db.Message, filtering bool) []markdownSegment {
 	msg.Content = exportMessageContent(msg)
 	if exportHookLabel(msg) != "" {
 		return []markdownSegment{{Type: markdownSegmentText, Content: msg.Content}}
 	}
-	matches := extractMarkdownMatches(msg.Content, msg.HasToolUse)
-	segments := buildMarkdownSegments(msg.Content, matches)
-	segments = mergeThinkingSegments(segments)
-	return enrichMarkdownSegments(segments, msg.ToolCalls)
+	return enrichMarkdownSegments(parseMarkdownText(msg.Content, msg.HasToolUse, filtering, filtering && msg.Role == "user"), msg.ToolCalls)
 }
 
-func extractMarkdownMatches(text string, parseTools bool) []markdownMatch {
-	spans := scanInlineCodeSpans(text)
+func extractMarkdownMatches(text string, parseTools, filtering bool) []markdownMatch {
 	codeBlockSpans := scanCodeBlockSpans(text)
+	spans := scanInlineCodeSpans(text, codeBlockSpans)
 	matches := []markdownMatch{}
 
 	for _, m := range mdThinkingMarkedRe.FindAllStringSubmatchIndex(text, -1) {
@@ -682,9 +754,9 @@ func extractMarkdownMatches(text string, parseTools bool) []markdownMatch {
 		matches = append(matches, markdownMatch{Start: start, End: end, Segment: markdownSegment{Type: markdownSegmentSkill, Label: text[m[2]:m[3]], Content: strings.TrimSpace(text[m[4]:m[5]])}})
 	}
 	if parseTools {
-		matches = append(matches, extractLegacyToolMatches(text, spans, codeBlockSpans, matches)...)
+		matches = append(matches, extractLegacyToolMatches(text, spans, codeBlockSpans, filtering)...)
 	}
-	for _, m := range mdCodeBlockRe.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range markdownCodeBlockIndexes(text) {
 		start, end := m[0], m[1]
 		if overlapsMarkdownMatch(start, end, matches) {
 			continue
@@ -720,7 +792,7 @@ func extractLegacyThinkingMatches(
 		if contentStart < len(text) && text[contentStart] == '\n' {
 			contentStart++
 		}
-		end := findLegacyBlockEnd(text, contentStart)
+		end := findLegacyBlockEnd(text, contentStart, false)
 		if overlapsMarkdownMatch(start, end, existing) || overlapsMarkdownMatch(start, end, matches) {
 			search = start + len("[Thinking]")
 			continue
@@ -740,9 +812,8 @@ func extractLegacyThinkingMatches(
 
 func extractLegacyToolMatches(
 	text string,
-	inlineSpans [][2]int,
-	codeBlockSpans [][2]int,
-	existing []markdownMatch,
+	inlineSpans, codeBlockSpans [][2]int,
+	filtering bool,
 ) []markdownMatch {
 	matches := []markdownMatch{}
 	for search := 0; search < len(text); {
@@ -766,8 +837,8 @@ func extractLegacyToolMatches(
 		if contentStart < len(text) && text[contentStart] == '\n' {
 			contentStart++
 		}
-		end := findLegacyBlockEnd(text, contentStart)
-		if overlapsMarkdownMatch(start, end, existing) || overlapsMarkdownMatch(start, end, matches) {
+		end := findLegacyBlockEnd(text, contentStart, filtering)
+		if overlapsMarkdownMatch(start, end, matches) {
 			search = start + 1
 			continue
 		}
@@ -791,21 +862,19 @@ func extractLegacyToolMatches(
 	return matches
 }
 
-func findLegacyBlockEnd(text string, contentStart int) int {
-	if contentStart >= len(text) {
+func findLegacyBlockEnd(text string, contentStart int, ignoreFences bool) int {
+	body := text[contentStart:]
+	if strings.HasPrefix(body, "[") || (!ignoreFences && strings.HasPrefix(body, "```")) {
 		return contentStart
 	}
-	if strings.HasPrefix(text[contentStart:], "```") ||
-		strings.HasPrefix(text[contentStart:], "[") {
-		return contentStart
+	markers := []string{"\n[", "\n\n"}
+	if !ignoreFences {
+		markers = append(markers, "\n```")
 	}
 	end := len(text)
-	for _, marker := range []string{"\n```", "\n[", "\n\n"} {
-		if idx := strings.Index(text[contentStart:], marker); idx >= 0 {
-			cand := contentStart + idx
-			if cand < end {
-				end = cand
-			}
+	for _, marker := range markers {
+		if idx := strings.Index(body, marker); idx >= 0 {
+			end = min(end, contentStart+idx)
 		}
 	}
 	return end
@@ -890,37 +959,20 @@ func enrichMarkdownSegments(segments []markdownSegment, calls []db.ToolCall) []m
 			if tc.Category == "Bash" && tc.InputJSON != "" {
 				var input map[string]any
 				if json.Unmarshal([]byte(tc.InputJSON), &input) == nil {
-					if cmd, ok := input["command"].(string); ok && strings.Contains(cmd, "\n") {
-						rendered := "$ " + cmd
-						origContent := strings.TrimSpace(seg.Content)
-						prefix := origContent
-						for i+1 < len(segments) && segments[i+1].Type == markdownSegmentText {
-							next := strings.TrimSpace(segments[i+1].Content)
-							if shouldAbsorbBashText(rendered, prefix, next) {
-								if next != "" && prefix != "" {
-									prefix += "\n\n" + next
-								}
-								i++
-								continue
-							}
-							break
-						}
-						seg.Content = rendered
+					cmd, ok := input["command"].(string)
+					if !ok {
+						cmd, ok = input["cmd"].(string)
 					}
-					if cmd, ok := input["cmd"].(string); ok && strings.Contains(cmd, "\n") {
+					if ok && strings.Contains(cmd, "\n") {
 						rendered := "$ " + cmd
-						origContent := strings.TrimSpace(seg.Content)
-						prefix := origContent
-						for i+1 < len(segments) && segments[i+1].Type == markdownSegmentText {
-							next := strings.TrimSpace(segments[i+1].Content)
-							if shouldAbsorbBashText(rendered, prefix, next) {
-								if next != "" && prefix != "" {
-									prefix += "\n\n" + next
-								}
-								i++
-								continue
+						pos := consumedBashPrefix(rendered, seg.Content)
+						for i+1 < len(segments) {
+							next, ok := absorbBashSegment(rendered, pos, &segments[i+1])
+							if !ok {
+								break
 							}
-							break
+							pos = next
+							i++
 						}
 						seg.Content = rendered
 					}
@@ -946,19 +998,57 @@ func enrichMarkdownSegments(segments []markdownSegment, calls []db.ToolCall) []m
 	return result
 }
 
-func shouldAbsorbBashText(rendered, prefix, next string) bool {
-	if next == "" {
-		return true
+// consumedBashPrefix returns how much of rendered the tool segment's own
+// content already covers, or -1 when it covers none.
+func consumedBashPrefix(rendered, content string) int {
+	content = strings.TrimSpace(content)
+	if content == "" || !strings.HasPrefix(rendered, content) {
+		return -1
 	}
-	trimmedRendered := strings.TrimSpace(rendered)
-	if next == trimmedRendered {
-		return true
+	return len(content)
+}
+
+// absorbBashSegment reports whether seg is the next in-order piece of the
+// structured command in rendered, and where the consumed part now ends. A text
+// segment that finishes the command and goes on keeps only what follows it.
+func absorbBashSegment(rendered string, pos int, seg *markdownSegment) (int, bool) {
+	var src string
+	var ok bool
+	rest := strings.TrimLeft(rendered[max(pos, 0):], " \t\r\n")
+	switch seg.Type {
+	case markdownSegmentText:
+		src = strings.TrimSpace(seg.Content)
+	case markdownSegmentCode:
+		if src, ok = codeSegmentSource(seg, rest); !ok {
+			return pos, false
+		}
+	default:
+		return pos, false
 	}
-	if prefix == "" {
-		return false
+	if src == "" || src == strings.TrimSpace(rendered) {
+		return pos, true
 	}
-	candidate := prefix + "\n\n" + next
-	return strings.HasPrefix(trimmedRendered, candidate)
+	if pos < 0 {
+		return pos, false
+	}
+	if after, ok := strings.CutPrefix(src, rest); ok && rest != "" && seg.Type == markdownSegmentText {
+		seg.Content = strings.TrimSpace(after)
+		return len(rendered), seg.Content == ""
+	}
+	if !strings.HasPrefix(rest, src) {
+		return pos, false
+	}
+	return len(rendered) - len(rest) + len(src), true
+}
+
+// codeSegmentSource returns the fenced block rest opens with, as written, and
+// whether it is the block seg was parsed from.
+func codeSegmentSource(seg *markdownSegment, rest string) (string, bool) {
+	b := markdownCodeBlockAt(rest, 0, backtickRun(rest, 0))
+	if b == nil || rest[b[2]:b[3]] != seg.Label || strings.TrimSuffix(rest[b[4]:b[5]], "\n") != seg.Content {
+		return "", false
+	}
+	return rest[:b[1]], true
 }
 
 func normalizeMarkdownToolName(name string) string {
@@ -1080,16 +1170,16 @@ func escapeXMLAttr(s string) string {
 
 func scanCodeBlockSpans(text string) [][2]int {
 	spans := make([][2]int, 0)
-	for _, m := range mdCodeBlockRe.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range markdownCodeBlockIndexes(text) {
 		spans = append(spans, [2]int{m[0], m[1]})
 	}
 	return spans
 }
 
-func scanInlineCodeSpans(text string) [][2]int {
+func scanInlineCodeSpans(text string, fences [][2]int) [][2]int {
 	spans := [][2]int{}
 	for i := 0; i < len(text); {
-		if text[i] != '`' {
+		if text[i] != '`' || insideCodeBlockSpan(i, fences) {
 			i++
 			continue
 		}
@@ -1098,8 +1188,7 @@ func scanInlineCodeSpans(text string) [][2]int {
 			i++
 		}
 		runLen := i - open
-		found := false
-		for j := i; j < len(text); j++ {
+		for j := i; j < len(text) && !insideCodeBlockSpan(j, fences); j++ {
 			if text[j] != '`' {
 				continue
 			}
@@ -1110,12 +1199,8 @@ func scanInlineCodeSpans(text string) [][2]int {
 			if j-closeStart == runLen {
 				spans = append(spans, [2]int{open, j})
 				i = j
-				found = true
 				break
 			}
-		}
-		if !found {
-			continue
 		}
 	}
 	return spans

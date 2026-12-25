@@ -47,6 +47,10 @@ func storedFields(v reflect.Value, root string) any {
 			if field.Name == "Images" && v.Type() == reflect.TypeFor[db.Message]() {
 				continue
 			}
+			// Empty direct skills leave the stored message unchanged.
+			if field.Name == "DirectSkills" && v.Field(i).Len() == 0 {
+				continue
+			}
 			// Sessions without launched runs keep the digests recorded before the field existed.
 			if field.Name == "LaunchedRuns" && v.Field(i).Len() == 0 {
 				continue
@@ -316,6 +320,7 @@ func checkDataVersionDigest(version int, providers map[string]map[string]string,
 }
 
 func TestDataVersionDigestGuidance(t *testing.T) {
+	t.Parallel()
 	old := outputRecord{Version: 177, Bump: true, Providers: map[string]map[string]string{"claude": {"old.jsonl": "old"}}}
 	added := outputRecord{Version: 177, Providers: map[string]map[string]string{"claude": {"new.jsonl": "first"}, "example": {"session.jsonl": "first"}}}
 	otherBump := outputRecord{Version: 177, Bump: true, Providers: added.Providers}
@@ -342,6 +347,7 @@ func TestDataVersionDigestGuidance(t *testing.T) {
 }
 
 func TestStoredFieldsNormalizesPaths(t *testing.T) {
+	t.Parallel()
 	root := `C:\tmp\r`
 	value := map[string]any{"path": `C:\tmp\r\a\b.jsonl`, "text": `keep C:\other\file`, "json": jsontext.Value(`{"path":"C:\\tmp\\r\\a\\b.jsonl","text":"C:\\other\\file","count":1}`)} //nolint:misspell // This is a Windows path.
 	got := storedFields(reflect.ValueOf(value), root).(map[string]any)

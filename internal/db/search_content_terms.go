@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"go.kenn.io/agentsview/internal/stringutil"
 )
 
 // termsSnippetSeparator joins the per-term windows of a terms snippet when
@@ -219,7 +221,7 @@ func buildTermsSearchSQL(
 				CASE WHEN m.role = 'user' THEN 1 ELSE 0 END AS user_start%s
 			FROM messages m
 			JOIN scoped sc ON sc.id = m.session_id
-			WHERE m.role IN ('user','assistant')
+			WHERE (m.role IN ('user','assistant') OR (m.role = 'tool' AND m.source_subtype = 'tool_result'))
 			  AND m.is_system = %s AND %s%s
 		), tagged AS (
 			SELECT *, SUM(user_start) OVER (
@@ -329,7 +331,7 @@ func (f ContentSearchFilter) TermsSnippet(body string, terms []string) string {
 	type window struct{ lo, hi int }
 	windows := make([]window, 0, len(terms))
 	for _, term := range terms {
-		start, end, ok := CaseInsensitiveSpan(body, term)
+		start, end, ok := stringutil.CaseInsensitiveSpan(body, term)
 		if !ok {
 			continue
 		}

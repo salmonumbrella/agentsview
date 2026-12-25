@@ -1269,7 +1269,7 @@ results and can delay that first startup; it does not require a session resync.
 
 SQLite pairs activity and counts messages in one read of every timestamped
 message in selected sessions through `idx_messages_velocity` on
-`(session_id, ordinal, role, timestamp, content_length, model, is_system, source_subtype)`.
+`(session_id, ordinal, role, timestamp, content_length, model, is_system, source_subtype, source_type)`.
 The index covers that read, so it never loads message rows, which carry
 kilobytes of content, thinking, and dialogue text. On a 1.7 million message test
 archive the index takes 99 MiB, 10 MiB more than its older five-column form, and
@@ -1579,17 +1579,23 @@ narrows candidates. A search intersects the listed IDs for the pattern's
 sequences, up to 32 of them. Substring search uses `LIKE` to check each row.
 Regex search intersects index lists for required literals and filters every
 source with NUL-safe `instr`; Go's regex engine decides the final match. The
-filter folds case only for case-insensitive literals. Alternation branches keep
-scanning when no literal outside them is required. The tokenizer folds case for
-every script while `LIKE` and `lower()` fold only ASCII, so the index returns a
-superset and results stay identical to a scan. Patterns shorter than three
-characters and single-session searches keep the scan. Message and thinking
-branches also scan when their index lists more than a quarter of the messages in
-the scope's sessions. A capped count of the listed IDs makes that choice; it
-stops as soon as the share is passed. Substring search also indexes tool input,
-call result, and result-event text in separate contentless-delete trigram
-tables. Each field scans when its global candidate count exceeds 4 million or a
-quarter of the source rows in scope. Regex search continues to scan tool text.
+filter folds case only for case-insensitive literals. A regex with
+alternatives (`foo|bar`) uses the index only when every alternative requires
+literal text of at least three characters; otherwise the search scans. Each
+alternative uses up to 32 of its trigrams. The filter keeps at most eight
+literal combinations. A part that would push past eight is left out, while
+earlier parts still narrow: in `(foo|bar)(baz|qux|quux)(one|two)`, the first
+two groups make six combinations and the third group is dropped. The tokenizer
+folds case for every script while `LIKE` and `lower()` fold only ASCII, so the
+index returns a superset and results stay identical to a scan. Patterns shorter
+than three characters and single-session searches keep the scan. Message and
+thinking branches also scan when their index lists more than a quarter of the
+messages in the scope's sessions. A capped count of the listed IDs makes that
+choice; it stops as soon as the share is passed. Substring search also indexes
+tool input, call result, and result-event text in separate contentless-delete
+trigram tables. Each field scans when its global candidate count exceeds 4
+million or a quarter of the source rows in scope. Regex search continues to scan
+tool text.
 
 Substring, word, and regex search read the scope's sessions in batches, newest
 first in the result order, and stop after the batch that fills the page and its
@@ -1947,18 +1953,31 @@ own metadata, which is why the docs below call the database a mirror.
   derive the keys in a CTE instead. Chunked lists (`db.QueryChunkedSize`) are
   for sets that arrive from outside the database, and they bound entry count,
   not bytes.
-- Do not add skipping indexes or projections for time ranges or text search on
-  session-keyed tables such as `messages` and `usage_messages`. Session IDs
-  are random, so each granule mixes sessions from unrelated dates, and every
-  part spans the whole key range. Under `final = 1` the exact-mode expansion
+- Do not add skipping indexes or projections for time ranges on session-keyed
+  tables such as `messages` and `usage_messages`, and do not expect one to
+  speed up a query that filters the table under `final = 1`. Session IDs are
+  random, so each granule mixes sessions from unrelated dates, and every part
+  spans the whole key range. Under `final = 1` the exact-mode expansion
   (`use_skip_indexes_if_final_exact_mode`) adds back most granules an index
   skipped, and projections are not read at all. On a 4.4M-message mirror a
   minmax on `messages.timestamp` skipped none of 541 granules, the former
   `usage_messages` minmax made the Activity usage read 1.2x to 3.4x slower,
   and a `text` index on `messages.content` made `ILIKE` search about 3x slower
-  with 3.5x the memory while adding 24% to storage, 3x to insert time, and 5x
-  to merge time. Before adding an index, measure the real query with
+  with 3.5x the memory. Before adding an index, measure the real query with
   `EXPLAIN indexes = 1` under `final = 1`, on more than one part.
+- Content search uses its `text` indexes in two steps (`newestMatches`): a
+  lookup under `final = 0` that reads only the index and names candidate
+  sessions, then the exact search under `final = 1` over those sessions, read
+  by primary key. Keep the lookup's expression identical to the index's, keep
+  every filter it applies looser than the exact search, and keep the scan as
+  the fallback for text the index cannot look up and for parts without it. A
+  lookup on a table without its index misses matches.
+  Do not pass `hasAllTokens` a tokenizer: ClickHouse 26.8 then reads the whole
+  column. PostgreSQL has its trigram indexes and SQLite has FTS5, so neither
+  needs this.
+- Read rows named by a CTE or external table with `WHERE key IN (SELECT ...)`
+  inside a subquery. Joining a session-keyed table directly loads all of it,
+  because the join's keys do not reach that read.
 
 ### ClickHouse test fixtures
 

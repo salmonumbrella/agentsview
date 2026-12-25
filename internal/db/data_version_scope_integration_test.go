@@ -10,11 +10,13 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/agentsview/internal/activity"
 	"go.kenn.io/agentsview/internal/codexcloud/mirror"
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
@@ -88,6 +90,7 @@ func TestImageTextCompatibilityUpgradeKeepsStrippedImagesRemoved(t *testing.T) {
 }
 
 func TestLegacyUpgradePreservesIncompleteRetry(t *testing.T) {
+	t.Parallel()
 	database := dbtest.OpenTestDB(t)
 	root := t.TempDir()
 	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -439,6 +442,7 @@ func TestClaudeRecordedForkUpgradeLinksParentInPlace(t *testing.T) {
 }
 
 func TestFxRetryEvidenceUpgradePreservesSessionIdentity(t *testing.T) {
+	t.Parallel()
 	const oldVersion, newVersion = 221, 222
 	const sessionID = "fx:retry-session"
 	ctx := t.Context()
@@ -846,7 +850,45 @@ func TestCodexServiceTierUpgradeReparsesCodexInPlace(t *testing.T) {
 	assert.False(t, needsSync)
 }
 
+func TestCodexHostedToolCallUpgradeScope(t *testing.T) {
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root := t.TempDir()
+	const id = "12345678-1234-4234-8234-123456789abd"
+	data, err := os.ReadFile("../parser/testdata/data-version-corpus/codex/2026/12/21/rollout-2026-12-21T01-00-00-" + id + ".jsonl")
+	require.NoError(t, err)
+	dbtest.WriteTestFile(t, filepath.Join(root, "rollout-"+id+".jsonl"), data)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentCodex: {root}}}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+
+	// Version 243 saw only the user message in this rollout.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM tool_calls; DELETE FROM messages WHERE ordinal > 0; UPDATE sessions SET message_count=1, data_version=243; PRAGMA user_version=243")
+		return err
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	messages, err := database.GetAllMessages(ctx, "codex:"+id)
+	require.NoError(t, err)
+	require.Len(t, messages, 4)
+	for i, name := range []string{"web_search", "local_shell", "tool_search"} {
+		require.Len(t, messages[i+1].ToolCalls, 1)
+		assert.Equal(t, name, messages[i+1].ToolCalls[0].ToolName)
+	}
+}
+
 func TestCodexCodeModeWaitOutputUpgradeReparsesInPlace(t *testing.T) {
+	assert.ElementsMatch(t,
+		[]parser.AgentType{parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
+		db.ScopedDataVersionProviders(239, 240))
 	scope := db.ScopedDataVersionProviders(163, 164)
 	assert.ElementsMatch(t,
 		[]parser.AgentType{parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode},
@@ -1343,7 +1385,7 @@ func TestPiSkillExpansionUpgradeReparsesInPlace(t *testing.T) {
 		parser.AgentDirectAPI, parser.AgentPrimeAgent,
 	}, scope)
 	version := db.CurrentDataVersion()
-	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(188))
 	ctx := t.Context()
 	database := dbtest.OpenTestDB(t)
 	root := t.TempDir()
@@ -1375,6 +1417,7 @@ review the auth module`
 	oldUser.SourceParentUUID = ""
 	oldAssistant := msgs[2]
 	oldAssistant.Ordinal = 1
+	oldAssistant.SourceParentUUID = oldUser.SourceUUID
 	require.NoError(t, database.ReplaceSessionMessages(ctx, id, []db.Message{oldUser, oldAssistant}))
 
 	// Pin the archived user prompt so the upgrade has a pin to carry over.
@@ -1388,7 +1431,7 @@ review the auth module`
 	require.NotZero(t, pinID)
 
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE sessions SET data_version=%d; PRAGMA user_version=%d", version-1, version-1))
+		_, err := tx.ExecContext(ctx, "UPDATE sessions SET data_version=187; PRAGMA user_version=187")
 		return err
 	}))
 	path := database.Path()
@@ -1423,14 +1466,20 @@ review the auth module`
 	assert.Equal(t, "system", skillRow.SourceType)
 	assert.Equal(t, "skill_invocation", skillRow.SourceSubtype)
 	assert.Equal(t, "[Skill: review]\nCheck the diff.\n[/Skill]", skillRow.Content)
-	assert.Equal(t, "entry-1:skill", skillRow.SourceUUID)
+	assert.Equal(t, "entry-1:skill@2026-11-01T10:00:01Z", skillRow.SourceUUID)
 	assert.Empty(t, skillRow.SourceParentUUID)
 	userRow := msgs[1]
 	assert.Equal(t, "user", userRow.Role)
 	assert.False(t, userRow.IsSystem)
 	assert.Equal(t, "review the auth module", userRow.Content)
-	assert.Equal(t, "entry-1", userRow.SourceUUID)
-	assert.Equal(t, "entry-1:skill", userRow.SourceParentUUID)
+	assert.Equal(t, "entry-1@2026-11-01T10:00:01Z", userRow.SourceUUID)
+	assert.Equal(t, skillRow.SourceUUID, userRow.SourceParentUUID)
+	skills, err := database.GetAnalyticsSkills(ctx, db.AnalyticsFilter{From: "2026-11-01", To: "2026-11-01"}, "day")
+	require.NoError(t, err)
+	require.Len(t, skills.BySkill, 1)
+	assert.Equal(t, "review", skills.BySkill[0].SkillName)
+	assert.Equal(t, 1, skills.BySkill[0].CallCount)
+	assert.Empty(t, userRow.ToolCalls)
 	assert.Equal(t, "ok", msgs[2].Content)
 
 	// The pin on the original user message survives on the user row.
@@ -1618,6 +1667,7 @@ func TestOMPParentLinkUpgradePreservesSessionIdentityAndCuration(t *testing.T) {
 }
 
 func TestCopilotSubagentUpgradeReparsesInPlace(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	source := filepath.Join(root, "session-state", "delegated.jsonl")
@@ -1688,7 +1738,303 @@ func TestCopilotSubagentUpgradeReparsesInPlace(t *testing.T) {
 	assert.Zero(t, engine.SyncAll(ctx, nil).Synced)
 }
 
+func TestCopilotSkillUpgradeReparsesInPlace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	source := filepath.Join(root, "session-state", "skills.jsonl")
+	fullBody := strings.Join([]string{
+		`{"type":"session.start","id":"e0","timestamp":"2026-12-02T10:00:00Z","data":{"sessionId":"skills-up"}}`,
+		// User-invoked skill 8s before first prompt must leave ordinals unchanged.
+		`{"type":"skill.invoked","id":"e1","parentId":"e0","timestamp":"2026-12-02T10:00:00Z","data":{"name":"triage-mail","source":"custom","trigger":"user-invoked","content":"Body"}}`,
+		`{"type":"user.message","id":"e2","parentId":"e1","timestamp":"2026-12-02T10:00:08Z","data":{"content":"Continue"}}`,
+		`{"type":"assistant.message","id":"e3","parentId":"e2","timestamp":"2026-12-02T10:00:10Z","data":{"model":"gpt-5.4","outputTokens":8,"toolRequests":[{"toolCallId":"tc-s1","name":"skill","arguments":{"skill":"plan-check"}}]}}`,
+		`{"type":"tool.execution_start","id":"e4","parentId":"e3","timestamp":"2026-12-02T10:00:10.100Z","data":{"toolCallId":"tc-s1","toolName":"skill"}}`,
+		`{"type":"tool.execution_complete","id":"e5","parentId":"e4","timestamp":"2026-12-02T10:00:10.200Z","data":{"toolCallId":"tc-s1","success":true,"result":{"content":"loaded"}}}`,
+		`{"type":"skill.invoked","id":"e5b","parentId":"e5","timestamp":"2026-12-02T10:00:10.250Z","data":{"name":"plan-check","source":"project","trigger":"agent-invoked","content":"Body"}}`,
+		`{"type":"skill.context_delivered_ref","id":"e5c","parentId":"e5b","timestamp":"2026-12-02T10:00:10.260Z","data":{"contentId":"cid-1","source":"skill-plan-check"}}`,
+		`{"type":"assistant.message","id":"e6","parentId":"e5c","timestamp":"2026-12-02T10:00:11Z","data":{"model":"gpt-5.4","outputTokens":5,"toolRequests":[{"toolCallId":"tc-task","name":"task"}]}}`,
+		`{"type":"subagent.started","agentId":"worker","id":"e7","parentId":"e6","timestamp":"2026-12-02T10:00:11.100Z","data":{"toolCallId":"tc-task","model":"gpt-5.4"}}`,
+		`{"type":"assistant.message","agentId":"worker","id":"e8","parentId":"e7","timestamp":"2026-12-02T10:00:12Z","data":{"model":"gpt-5.4","outputTokens":4,"toolRequests":[{"toolCallId":"tc-c1","name":"skill","arguments":{"skill":"review-helper"}}]}}`,
+		`{"type":"tool.execution_complete","agentId":"worker","id":"e9","parentId":"e8","timestamp":"2026-12-02T10:00:12.100Z","data":{"toolCallId":"tc-c1","success":true,"result":{"content":"loaded"}}}`,
+		`{"type":"skill.invoked_ref","agentId":"worker","id":"e9b","parentId":"e9","timestamp":"2026-12-02T10:00:12.150Z","data":{"name":"review-helper","source":"plugin","trigger":"agent-invoked","contentId":"cid-2","contentLength":40}}`,
+		`{"type":"assistant.message","agentId":"worker","id":"e10","parentId":"e9b","timestamp":"2026-12-02T10:00:13Z","data":{"model":"gpt-5.4","outputTokens":3,"content":"Checked"}}`,
+		`{"type":"tool.execution_complete","id":"e11","parentId":"e10","timestamp":"2026-12-02T10:00:13.500Z","data":{"toolCallId":"tc-task","success":true,"result":"Checked"}}`,
+		`{"type":"user.message","id":"e12","parentId":"e11","timestamp":"2026-12-02T10:00:14Z","data":{"content":"Continue"}}`,
+		`{"type":"assistant.message","id":"e13","parentId":"e12","timestamp":"2026-12-02T10:00:16Z","data":{"model":"gpt-5.4","outputTokens":4,"content":"Done"}}`,
+	}, "\n") + "\n"
+
+	dbtest.WriteTestFile(t, source, []byte(fullBody))
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentCopilot: {root}}}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+
+	const parent = "copilot:skills-up"
+	const child = "copilot:skills-up:subagent:worker"
+	before, err := database.GetAllMessages(ctx, parent)
+	require.NoError(t, err)
+	var secondContinue db.Message
+	seenContinue := 0
+	for _, m := range before {
+		if m.Role == "user" && m.Content == "Continue" {
+			seenContinue++
+			if seenContinue == 2 {
+				secondContinue = m
+			}
+		}
+	}
+	require.NotZero(t, secondContinue.ID, "expected second Continue prompt")
+	_, err = database.PinMessage(ctx, parent, secondContinue.ID, new("Pinned second prompt"))
+	require.NoError(t, err)
+
+	// Version 236 kept these messages and calls at the same ordinals,
+	// but lacked both skill facts. Leave the source fingerprint intact.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE tool_calls SET skill_name = NULL`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET direct_skills = ''`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET data_version = 236`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `PRAGMA user_version = 236`)
+		return err
+	}))
+
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	require.False(t, database.NeedsResync())
+	assert.Equal(t, 236, database.GetSessionDataVersion(ctx, parent))
+
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Zero(t, engine.SyncAll(ctx, nil).Failed)
+
+	// Pin stays on the exact second "Continue" message.
+	pins, err := database.ListPinnedMessages(ctx, parent, "")
+	require.NoError(t, err)
+	require.Len(t, pins, 1)
+	assert.Equal(t, new("Pinned second prompt"), pins[0].Note)
+	assert.Equal(t, secondContinue.Ordinal, pins[0].Ordinal)
+
+	// Skills analytics: root-only sees parent skills; IncludeSubagents adds child skill.
+	rootSkills, err := database.GetAnalyticsSkills(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"}, "day")
+	require.NoError(t, err)
+	rootCounts := make(map[string]int, len(rootSkills.BySkill))
+	for _, s := range rootSkills.BySkill {
+		rootCounts[s.SkillName] = s.CallCount
+	}
+	assert.Equal(t, map[string]int{"plan-check": 1, "triage-mail": 1}, rootCounts)
+
+	allSkills, err := database.GetAnalyticsSkills(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03", IncludeSubagents: true}, "day")
+	require.NoError(t, err)
+	allCounts := make(map[string]int, len(allSkills.BySkill))
+	for _, s := range allSkills.BySkill {
+		allCounts[s.SkillName] = s.CallCount
+	}
+	assert.Equal(t, map[string]int{"plan-check": 1, "review-helper": 1, "triage-mail": 1}, allCounts)
+
+	// Direct use at 10:00:00Z must NOT distort velocity (first response
+	// is 10:00:08Z -> 10:00:10Z = 2s, not 10s; 2 real tool calls in 8s active =
+	// 15.0 calls/min, not 22.5), activity report duration (8s, not 16s),
+	// timing tool counts, or hourly_utc.
+	vel, err := database.GetAnalyticsVelocity(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"})
+	require.NoError(t, err)
+	assert.InDelta(t, 2.0, vel.Overall.FirstResponseSec.P50, 0.01)
+	assert.InDelta(t, 15.0, vel.Overall.ToolCallsPerActiveMin, 0.01)
+
+	actQuery, err := activity.ResolveQuery(activity.QueryInput{
+		Preset:   "day",
+		Date:     "2026-12-02",
+		Timezone: "UTC",
+	}, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	actReport, err := database.GetActivityReport(ctx, db.AnalyticsFilter{Timezone: "UTC"}, actQuery)
+	require.NoError(t, err)
+	assert.InDelta(t, 8.0/60.0, actReport.Totals.ActiveMinutes, 0.001, "direct use before first prompt must not add 8s of activity")
+
+	timing, err := database.GetSessionTiming(ctx, parent)
+	require.NoError(t, err)
+	require.NotNil(t, timing)
+	assert.Equal(t, 2, timing.ToolCallCount, "only real skill + task calls count in timing")
+	require.Len(t, timing.PromptSkills, 1)
+	assert.Equal(t, new(0), timing.PromptSkills[0].PromptOrdinal)
+	assert.Equal(t, db.SkillInvocations{
+		{SkillName: "triage-mail", Timestamp: "2026-12-02T10:00:00Z"},
+		{SkillName: "plan-check", Timestamp: "2026-12-02T10:00:10Z", ToolCall: &parser.SkillToolCall{MessageOrdinal: 1, CallIndex: 0, ToolUseID: "tc-s1"}},
+	}, timing.PromptSkills[0].Skills)
+	byCat := make(map[string]int, len(timing.ByCategory))
+	for _, c := range timing.ByCategory {
+		byCat[c.Category] = c.CallCount
+	}
+	assert.Equal(t, map[string]int{"Task": 1, "Tool": 1}, byCat, "direct use must not inflate ByCategory")
+
+	stats, err := database.GetSessionStats(ctx, db.StatsFilter{
+		Since: "2026-12-02",
+		Until: "2026-12-03",
+		Agent: "copilot",
+	})
+	require.NoError(t, err)
+	require.Len(t, stats.Temporal.HourlyUTC, 1)
+	assert.Equal(t, 2, stats.Temporal.HourlyUTC[0].UserMessages, "direct use must not inflate hourly_utc user prompts")
+	assert.Equal(t, 3, stats.ToolMix.TotalCalls, "tool_mix counts parent skill+task + child skill, excluding direct uses")
+	assert.Equal(t, map[string]int{"Task": 1, "Tool": 2}, stats.ToolMix.ByCategory)
+
+	// Tool Usage excludes direct use (2 real calls on parent).
+	tools, err := database.GetAnalyticsTools(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"})
+	require.NoError(t, err)
+	assert.Equal(t, 2, tools.TotalCalls)
+
+	// Child session retains its identity and second sync is idempotent.
+	childSess, err := database.GetSessionFull(ctx, child)
+	require.NoError(t, err)
+	require.NotNil(t, childSess)
+	childTiming, err := database.GetSessionTiming(ctx, child)
+	require.NoError(t, err)
+	require.NotNil(t, childTiming)
+	require.Len(t, childTiming.PromptSkills, 1)
+	assert.Nil(t, childTiming.PromptSkills[0].PromptOrdinal)
+	require.Len(t, childTiming.PromptSkills[0].Skills, 1)
+	assert.Equal(t, "review-helper", childTiming.PromptSkills[0].Skills[0].SkillName)
+	assert.Zero(t, engine.SyncAll(ctx, nil).Synced)
+}
+
+func TestCopilotStandaloneSkillCountsOneSkillZeroToolExecutions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	source := filepath.Join(root, "session-state", "slash-only.jsonl")
+	body := strings.Join([]string{
+		`{"type":"session.start","id":"e0","timestamp":"2026-12-02T10:00:00Z","data":{"sessionId":"slash-only"}}`,
+		`{"type":"skill.invoked","id":"e1","parentId":"e0","timestamp":"2026-12-02T10:00:01Z","data":{"name":"triage-mail","source":"custom","trigger":"user-invoked","content":"Body"}}`,
+		`{"type":"user.message","id":"e2","parentId":"e1","timestamp":"2026-12-02T10:00:02Z","data":{"content":"Summarize inbox"}}`,
+		`{"type":"assistant.message","id":"e3","parentId":"e2","timestamp":"2026-12-02T10:00:04Z","data":{"model":"gpt-5.4","outputTokens":4,"content":"All clear."}}`,
+	}, "\n") + "\n"
+	dbtest.WriteTestFile(t, source, []byte(body))
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentCopilot: {root}}})
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+
+	skills, err := database.GetAnalyticsSkills(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"}, "day")
+	require.NoError(t, err)
+	require.Len(t, skills.BySkill, 1)
+	assert.Equal(t, "triage-mail", skills.BySkill[0].SkillName)
+	assert.Equal(t, 1, skills.BySkill[0].CallCount)
+
+	// Tool Usage (both cold and cached tools-parts), ToolMix, and Timing all report 0 executions.
+	for range 2 {
+		tools, err := database.GetAnalyticsTools(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"})
+		require.NoError(t, err)
+		assert.Zero(t, tools.TotalCalls)
+		assert.Empty(t, tools.ByCategory)
+	}
+
+	stats, err := database.GetSessionStats(ctx, db.StatsFilter{Since: "2026-12-02", Until: "2026-12-03", Agent: "copilot"})
+	require.NoError(t, err)
+	assert.Zero(t, stats.ToolMix.TotalCalls)
+	assert.Empty(t, stats.ToolMix.ByCategory)
+
+	timing, err := database.GetSessionTiming(ctx, "copilot:slash-only")
+	require.NoError(t, err)
+	require.NotNil(t, timing)
+	assert.Zero(t, timing.ToolCallCount)
+	assert.Empty(t, timing.ByCategory)
+
+	// ConversationToolSummary preserves the skill use while reporting 0 execution categories.
+	exported, err := database.ExportConversationChanges(ctx, db.ConversationExportOptions{ToolSummaries: true})
+	require.NoError(t, err)
+	var toolSummary *db.ConversationToolSummary
+	for _, change := range exported.Changes {
+		if change.SessionID == "copilot:slash-only" && change.ToolSummary != nil {
+			toolSummary = change.ToolSummary
+		}
+	}
+	require.NotNil(t, toolSummary)
+	assert.Empty(t, toolSummary.Categories)
+	assert.Equal(t, []db.ConversationSkillUse{{Name: "triage-mail", Calls: 1}}, toolSummary.Skills)
+}
+
+func TestCopilotSkillLiveGrowthNoDuplicateCount(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	source := filepath.Join(root, "session-state", "live-skill.jsonl")
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentCopilot: {root}}})
+	t.Cleanup(engine.Close)
+
+	stage1 := strings.Join([]string{
+		`{"type":"session.start","id":"e0","timestamp":"2026-12-02T10:00:00Z","data":{"sessionId":"live-skill"}}`,
+		`{"type":"user.message","id":"e1","parentId":"e0","timestamp":"2026-12-02T10:00:01Z","data":{"content":"Check plan"}}`,
+		`{"type":"assistant.message","id":"e2","parentId":"e1","timestamp":"2026-12-02T10:00:02Z","data":{"model":"gpt-5.4","toolRequests":[{"toolCallId":"tc-1","name":"skill","arguments":{"skill":"plan-check"}},{"toolCallId":"tc-2","name":"skill","arguments":{"server":"mcp-srv","uri":"skill://docs/SKILL.md"}}]}}`,
+	}, "\n") + "\n"
+	stage2 := stage1 +
+		`{"type":"tool.execution_complete","id":"e3","parentId":"e2","timestamp":"2026-12-02T10:00:03Z","data":{"toolCallId":"tc-1","success":true,"result":{"content":"loaded"}}}` + "\n" +
+		`{"type":"tool.execution_complete","id":"e3b","parentId":"e3","timestamp":"2026-12-02T10:00:03.050Z","data":{"toolCallId":"tc-2","success":true,"result":{"content":"loaded"}}}` + "\n"
+	stage3 := stage2 +
+		`{"type":"skill.invoked","id":"e4","parentId":"e3","timestamp":"2026-12-02T10:00:03.100Z","data":{"name":"plan-check","trigger":"agent-invoked","content":"Body"}}` + "\n" +
+		`{"type":"skill.invoked","id":"e5","parentId":"e3b","timestamp":"2026-12-02T10:00:03.150Z","data":{"name":"mcp-docs","trigger":"agent-invoked","content":"Body"}}` + "\n"
+
+	skillCounts := func() map[string]int {
+		skills, err := database.GetAnalyticsSkills(ctx, db.AnalyticsFilter{From: "2026-12-01", To: "2026-12-03"}, "day")
+		require.NoError(t, err)
+		counts := make(map[string]int, len(skills.BySkill))
+		for _, s := range skills.BySkill {
+			counts[s.SkillName] = s.CallCount
+		}
+		return counts
+	}
+
+	dbtest.WriteTestFile(t, source, []byte(stage1))
+	require.Zero(t, engine.SyncAll(ctx, nil).Failed)
+	assert.Equal(t, map[string]int{"plan-check": 1}, skillCounts())
+
+	dbtest.WriteTestFile(t, source, []byte(stage2))
+	require.Zero(t, engine.SyncAll(ctx, nil).Failed)
+	msgs2, err := database.GetAllMessages(ctx, "copilot:live-skill")
+	require.NoError(t, err)
+	require.Len(t, msgs2[1].ToolCalls, 2)
+	require.Len(t, msgs2[1].ToolCalls[0].ResultEvents, 1)
+	assert.Equal(t, "completed", msgs2[1].ToolCalls[0].ResultEvents[0].Status)
+	assert.Equal(t, map[string]int{"plan-check": 1}, skillCounts())
+
+	dbtest.WriteTestFile(t, source, []byte(stage3))
+	require.Zero(t, engine.SyncAll(ctx, nil).Failed)
+	assert.Equal(t, map[string]int{"mcp-docs": 1, "plan-check": 1}, skillCounts())
+	msgs3, err := database.GetAllMessages(ctx, "copilot:live-skill")
+	require.NoError(t, err)
+	assert.Equal(t, "mcp-docs", msgs3[1].ToolCalls[1].SkillName)
+
+	// A live transcript can stop at a slash command, after the tool results.
+	stage4 := stage3 + `{"type":"skill.invoked","id":"e6","parentId":"e5","timestamp":"2026-12-03T00:00:01Z","data":{"name":"publish","trigger":"user-invoked"}}` + "\n"
+	dbtest.WriteTestFile(t, source, []byte(stage4))
+	require.Zero(t, engine.SyncAll(ctx, nil).Failed)
+	assert.Equal(t, map[string]int{"mcp-docs": 1, "plan-check": 1, "publish": 1}, skillCounts())
+	timing, err := database.GetSessionTiming(ctx, "copilot:live-skill")
+	require.NoError(t, err)
+	require.NotNil(t, timing)
+	assert.Equal(t, 2, timing.ToolCallCount)
+	require.Len(t, timing.PromptSkills, 1)
+	uses := timing.PromptSkills[0].Skills
+	require.Len(t, uses, 3)
+	assert.Equal(t, "plan-check", uses[0].SkillName)
+	assert.Equal(t, "mcp-docs", uses[1].SkillName)
+	assert.Equal(t, parser.SkillInvocation{SkillName: "publish", Timestamp: "2026-12-03T00:00:01Z"}, uses[2])
+	messages, err := database.GetAllMessages(ctx, "copilot:live-skill")
+	require.NoError(t, err)
+	assert.Len(t, messages, 2, "the empty tool result messages stay hidden")
+}
+
 func TestCopilotShutdownIncludesChildOutput(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	body, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "copilot", "session-state", "delegated.jsonl"))
@@ -2497,6 +2843,7 @@ func TestZCodeToolResultImageUpgradeReparsesAndIndexes(t *testing.T) {
 }
 
 func TestRepositoryTouchUpgradeReparsesInPlace(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(197))
 	for _, tc := range []struct {
 		agent       parser.AgentType
 		unavailable string
@@ -2535,7 +2882,7 @@ func TestRepositoryTouchUpgradeReparsesInPlace(t *testing.T) {
 			require.NoError(t, database.Reader().QueryRowContext(ctx, `SELECT id FROM sessions WHERE agent=?`, string(tc.agent)).Scan(&session))
 			before, err := database.GetAllMessages(ctx, session)
 			require.NoError(t, err)
-			require.NoError(t, database.UpsertSession(ctx, db.Session{ID: "unaffected", Agent: "gemini", Project: "notes"}))
+			require.NoError(t, database.UpsertSession(ctx, db.Session{ID: "unaffected", Agent: "junie", Project: "notes"}))
 			require.NoError(t, database.InsertMessages(ctx, []db.Message{{SessionID: "unaffected", Ordinal: 0, Role: "user", Content: "unaffected content"}}))
 			unaffected, err := database.GetAllMessages(ctx, "unaffected")
 			require.NoError(t, err)
@@ -2595,6 +2942,7 @@ func TestRepositoryTouchUpgradeReparsesInPlace(t *testing.T) {
 }
 
 func TestClaudeSubagentMetaTitleLateArrivalAndScopedUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "-workspace-demo")
@@ -2787,6 +3135,7 @@ func TestClaudeSubagentMetaTitleLateArrivalAndScopedUpgrade(t *testing.T) {
 }
 
 func TestClaudeSubagentMetaRemoteImportEditAndRemoval(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	database := dbtest.OpenTestDB(t)
 	subBody := testjsonl.JoinJSONL(
@@ -2895,6 +3244,7 @@ func TestClaudeSubagentMetaRemoteImportEditAndRemoval(t *testing.T) {
 }
 
 func TestClaudeSubagentContinuationSiblingMetaRefresh(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "-workspace-cont")
@@ -2968,6 +3318,7 @@ func TestClaudeSubagentContinuationSiblingMetaRefresh(t *testing.T) {
 }
 
 func TestSkillNameUpgradeReparsesInPlace(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	const id = "77777777-7777-4777-8777-777777777777"
@@ -3204,6 +3555,7 @@ func assertParsedSessionEqual(t *testing.T, actual, fresh *db.DB, id string) {
 }
 
 func TestCodexSlashCommandUpgradeRetitlesInPlace(t *testing.T) {
+	t.Parallel()
 	const version = 210
 	scope := db.ScopedDataVersionProviders(version-1, version)
 	assert.ElementsMatch(t,
@@ -3262,6 +3614,7 @@ func TestCodexSlashCommandUpgradeRetitlesInPlace(t *testing.T) {
 // An archive written before the retry tables existed gains them on open, at
 // the same data version and without a resync.
 func TestCodexRetryTablesAddedInPlace(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	const (
 		thread    = "00000000-0000-4000-8000-000000000001"
@@ -3477,6 +3830,7 @@ func TestAcceptedPlanUpgradeReparsesInPlace(t *testing.T) {
 }
 
 func TestSyntheticStopUpgradeReparsesInPlace(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	dbtest.WriteTestFile(t, filepath.Join(root, "project", "stopped.jsonl"), []byte(
@@ -3520,80 +3874,102 @@ func TestSyntheticStopUpgradeReparsesInPlace(t *testing.T) {
 	assert.Equal(t, "awaiting_user", *stopped.TerminationStatus)
 }
 
-func TestPiUsageEntryUpgradeReparsesOnlyUsageSessions(t *testing.T) {
-	ctx := t.Context()
+func writePlainPiSession(t *testing.T, root string) {
+	t.Helper()
+	dbtest.WriteTestFile(t, filepath.Join(root, "encoded-cwd", "2026-12-14T11-00-00-000Z_plain.jsonl"), []byte(
+		`{"type":"session","version":3,"id":"pi-plain-session","timestamp":"2026-12-14T11:00:00.000Z","cwd":"/work/project"}`+"\n"+
+			`{"type":"message","id":"p1","parentId":null,"timestamp":"2026-12-14T11:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}`+"\n"+
+			`{"type":"message","id":"p2","parentId":"p1","timestamp":"2026-12-14T11:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"hello"}],"model":"gpt-5.4","usage":{"input":5,"output":2,"cacheRead":0,"cacheWrite":0}}}`+"\n"))
+}
+
+func TestPiUpgradeReparsesOnlyAffectedSessions(t *testing.T) {
+	const plainID = "pi:pi-plain-session"
 	assert.ElementsMatch(t, []parser.AgentType{
 		parser.AgentPi, parser.AgentOMP, parser.AgentOMO, parser.AgentStepCode,
 		parser.AgentDirectAPI, parser.AgentPrimeAgent,
 	}, db.ScopedDataVersionProviders(229, 230))
 
-	root := t.TempDir()
-	corpus, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "pi", "encoded-cwd", "session-cache-warm.jsonl"))
-	require.NoError(t, err)
-	dbtest.WriteTestFile(t, filepath.Join(root, "encoded-cwd", "2026-12-14T10-00-00-000Z_warm.jsonl"), corpus)
-	dbtest.WriteTestFile(t, filepath.Join(root, "encoded-cwd", "2026-12-14T11-00-00-000Z_plain.jsonl"), []byte(
-		`{"type":"session","version":3,"id":"pi-plain-session","timestamp":"2026-12-14T11:00:00.000Z","cwd":"/work/project"}`+"\n"+
-			`{"type":"message","id":"p1","parentId":null,"timestamp":"2026-12-14T11:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}`+"\n"+
-			`{"type":"message","id":"p2","parentId":"p1","timestamp":"2026-12-14T11:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"hello"}],"model":"gpt-5.4","usage":{"input":5,"output":2,"cacheRead":0,"cacheWrite":0}}}`+"\n"))
+	for _, tc := range []struct {
+		name, fixture, id, sourcePattern string
+		from                             int
+		rows                             int64
+	}{
+		{"usage", "session-cache-warm.jsonl", "pi:pi-cache-warm-session", "cw-4@%", 229, 1},
+		{"shell", "session-bash.jsonl", "pi:pi-release", "check%", 243, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			root := t.TempDir()
+			corpus, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "pi", "encoded-cwd", tc.fixture))
+			require.NoError(t, err)
+			dbtest.WriteTestFile(t, filepath.Join(root, "encoded-cwd", "2026-12-14T10-00-00-000Z_changed.jsonl"), corpus)
+			writePlainPiSession(t, root)
 
-	database := dbtest.OpenTestDB(t)
-	cfg := sync.EngineConfig{
-		Machine:                           "local",
-		AgentDirs:                         map[parser.AgentType][]string{parser.AgentPi: {root}},
-		DisableFilesystemProjectDiscovery: true,
+			database := dbtest.OpenTestDB(t)
+			cfg := sync.EngineConfig{
+				Machine:                           "local",
+				AgentDirs:                         map[parser.AgentType][]string{parser.AgentPi: {root}},
+				DisableFilesystemProjectDiscovery: true,
+			}
+			engine := sync.NewEngine(ctx, database, cfg)
+			require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+			engine.Close()
+
+			// Remove the rows the previous parser omitted.
+			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+				res, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_id = ? AND source_uuid LIKE ?`, tc.id, tc.sourcePattern)
+				if err != nil {
+					return err
+				}
+				if n, err := res.RowsAffected(); err != nil || n != tc.rows {
+					return fmt.Errorf("deleted %d message rows: %w", n, err)
+				}
+				_, err = tx.ExecContext(ctx, fmt.Sprintf(`UPDATE sessions SET data_version = %[1]d; PRAGMA user_version = %[1]d`, tc.from))
+				return err
+			}))
+			dbPath := database.Path()
+			require.NoError(t, database.Close())
+
+			// Isolate this upgrade from later changes to Pi sessions.
+			t.Cleanup(db.EmptyDataVersionScopesAfterForTest(tc.from + 1))
+			reopened, err := db.OpenIsolated(ctx, dbPath)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			assert.Equal(t, db.CurrentDataVersion(), reopened.GetSessionDataVersion(ctx, plainID))
+			assert.Equal(t, tc.from, reopened.GetSessionDataVersion(ctx, tc.id))
+
+			reopenedEngine := sync.NewEngine(ctx, reopened, cfg)
+			t.Cleanup(reopenedEngine.Close)
+			stats := reopenedEngine.SyncAll(ctx, nil)
+			require.Zero(t, stats.Failed)
+			assert.Equal(t, 1, stats.Synced)
+			assert.Equal(t, 1, stats.Skipped)
+
+			fresh := dbtest.OpenTestDB(t)
+			freshEngine := sync.NewEngine(ctx, fresh, cfg)
+			require.Equal(t, 2, freshEngine.SyncAll(ctx, nil).Synced)
+			freshEngine.Close()
+			for _, id := range []string{tc.id, plainID} {
+				assertParsedSessionEqual(t, reopened, fresh, id)
+			}
+
+			switch tc.name {
+			case "usage":
+				var cacheRead, output int
+				require.NoError(t, reopened.Reader().QueryRow(ctx, `
+					SELECT COALESCE(SUM(json_extract(token_usage, '$.cache_read_input_tokens')), 0),
+					       COALESCE(SUM(output_tokens), 0)
+					FROM messages WHERE session_id = ? AND token_usage != ''`, tc.id).Scan(&cacheRead, &output))
+				assert.Equal(t, 15997+16030, cacheRead, "the cache warm's tokens count toward usage")
+				assert.Equal(t, 30+1+8, output)
+			case "shell":
+				page, err := reopened.Search(ctx, db.SearchFilter{Query: "blockedviolet", Limit: 10})
+				require.NoError(t, err)
+				require.Len(t, page.Results, 1)
+				assert.Equal(t, tc.id, page.Results[0].SessionID)
+			}
+		})
 	}
-	engine := sync.NewEngine(ctx, database, cfg)
-	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
-	engine.Close()
-
-	const warmID, plainID = "pi:pi-cache-warm-session", "pi:pi-plain-session"
-	// Put the archive back in the state the version 229 parser left: no row
-	// for the usage entry.
-	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_id = ? AND source_uuid = 'cw-4'`, warmID)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return fmt.Errorf("deleted %d usage rows: %w", n, err)
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE sessions SET data_version = 229; PRAGMA user_version = 229`)
-		return err
-	}))
-	dbPath := database.Path()
-	require.NoError(t, database.Close())
-
-	// Later versions may reparse every Pi session; empty them so this test
-	// sees only version 230's narrowing to transcripts with a usage entry.
-	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(230))
-	reopened, err := db.OpenIsolated(ctx, dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-	assert.Equal(t, db.CurrentDataVersion(), reopened.GetSessionDataVersion(ctx, plainID))
-	assert.Equal(t, 229, reopened.GetSessionDataVersion(ctx, warmID))
-
-	reopenedEngine := sync.NewEngine(ctx, reopened, cfg)
-	t.Cleanup(reopenedEngine.Close)
-	stats := reopenedEngine.SyncAll(ctx, nil)
-	require.Zero(t, stats.Failed)
-	assert.Equal(t, 1, stats.Synced)
-	assert.Equal(t, 1, stats.Skipped)
-
-	fresh := dbtest.OpenTestDB(t)
-	freshEngine := sync.NewEngine(ctx, fresh, cfg)
-	require.Equal(t, 2, freshEngine.SyncAll(ctx, nil).Synced)
-	freshEngine.Close()
-	for _, id := range []string{warmID, plainID} {
-		assertParsedSessionEqual(t, reopened, fresh, id)
-	}
-
-	var cacheRead, output int
-	require.NoError(t, reopened.Reader().QueryRow(ctx, `
-		SELECT COALESCE(SUM(json_extract(token_usage, '$.cache_read_input_tokens')), 0),
-		       COALESCE(SUM(output_tokens), 0)
-		FROM messages WHERE session_id = ? AND token_usage != ''`, warmID).Scan(&cacheRead, &output))
-	assert.Equal(t, 15997+16030, cacheRead, "the cache warm's tokens count toward usage")
-	assert.Equal(t, 30+1+8, output)
 }
 
 func TestCodeModePatchUpgradeAddsRecentEdits(t *testing.T) {
@@ -3659,4 +4035,277 @@ func TestCodeModePatchUpgradeAddsRecentEdits(t *testing.T) {
 		files[file.FilePath] = file.Calls[0].SessionID
 	}
 	assert.Equal(t, map[string]string{"a.go": "codex:" + patched, "b.go": "codex:" + patched, "c.go": "codex:" + splitItem, "d.go": "codex:" + splitLegacy}, files)
+}
+
+func TestCopilotReplyOutputUpgradeReparsesInPlace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root := t.TempDir()
+	body, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "copilot", "session-state", "receipt-reply.jsonl"))
+	require.NoError(t, err)
+	dbtest.WriteTestFile(t, filepath.Join(root, "session-state", "receipt-reply", "events.jsonl"), body)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentCopilot: {root}}}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+	const id = "copilot:receipt-reply"
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE sessions SET total_output_tokens=901, data_version=235 WHERE id=?`, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `PRAGMA user_version=235`)
+		return err
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	after, err := database.GetSessionFull(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 498, after.TotalOutputTokens)
+	assert.Equal(t, db.CurrentDataVersion(), database.GetSessionDataVersion(ctx, id))
+}
+
+func TestGeminiToolErrorUpgradeReparsesInPlace(t *testing.T) {
+	scope := db.ScopedDataVersionProviders(243, 244)
+	require.Contains(t, scope, parser.AgentGemini)
+	version := db.CurrentDataVersion()
+	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root, claude := t.TempDir(), t.TempDir()
+	const chat = "tmp/project/chats/session-2026-06-20T12-00-errors.json"
+	body, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "gemini", chat))
+	require.NoError(t, err)
+	dbtest.WriteTestFile(t, filepath.Join(root, chat), body)
+	dbtest.WriteTestFile(t, filepath.Join(claude, "project", "unchanged.jsonl"), []byte(testjsonl.NewSessionBuilder().AddClaudeUser("2026-06-20T12:00:00Z", "unaffected").String()))
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentGemini: {root}, parser.AgentClaude: {claude}}}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+
+	// Version 243 kept only response.output, even on cancellation.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, fmt.Sprintf(`
+			DELETE FROM tool_result_events WHERE tool_use_id='read';
+			UPDATE tool_result_events SET status='', source='', content='Running tests', content_length=13 WHERE tool_use_id='run';
+			UPDATE tool_calls SET result_content='', result_content_length=0 WHERE tool_use_id='read';
+			UPDATE tool_calls SET result_content='Running tests', result_content_length=13 WHERE tool_use_id='run';
+			UPDATE sessions SET data_version=%d;
+			PRAGMA user_version=%d`, version-1, version-1))
+		return err
+	}))
+	const id = "gemini:tool-errors"
+	before, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, before, 2)
+	calls := before[1].ToolCalls
+	require.Len(t, calls, 2)
+	require.Empty(t, calls[0].ResultContent)
+	require.Equal(t, "Running tests", calls[1].ResultContent)
+	other, err := database.GetAllMessages(ctx, "unchanged")
+	require.NoError(t, err)
+	require.Len(t, other, 1)
+
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	after, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, after, 2)
+	require.Len(t, after[1].ToolCalls, 2)
+	for i, want := range []string{"File not found", "Running tests\nUser cancelled"} {
+		call := after[1].ToolCalls[i]
+		assert.Equal(t, calls[i].ToolUseID, call.ToolUseID)
+		assert.Equal(t, want, call.ResultContent)
+		require.Len(t, call.ResultEvents, 1)
+		assert.Equal(t, "errored", call.ResultEvents[0].Status)
+	}
+	unchanged, err := database.GetAllMessages(ctx, "unchanged")
+	require.NoError(t, err)
+	assert.Equal(t, other, unchanged)
+}
+
+func TestReadManyFilesUpgradeRemovesArchivedFileContents(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(245))
+	const secret = "synthetic-file-body-7f3a"
+	const start = "2026-10-08T12:00:00Z"
+	for _, agent := range []parser.AgentType{parser.AgentGemini, parser.AgentQwen} {
+		t.Run(string(agent), func(t *testing.T) {
+			ctx := t.Context()
+			database := dbtest.OpenTestDB(t)
+			root := t.TempDir()
+			write := func(sessionID string) string {
+				if agent == parser.AgentGemini {
+					path := filepath.Join(root, "tmp", "app", "chats", "session-"+sessionID+".json")
+					dbtest.WriteTestFile(t, path, []byte(testjsonl.GeminiSessionJSON(sessionID, "app", start, start, []map[string]any{
+						testjsonl.GeminiUserMsg("u1", start, "read the files"),
+						testjsonl.GeminiAssistantMsg("a1", start, "done", &testjsonl.GeminiMsgOpts{ToolCalls: []testjsonl.GeminiToolCall{
+							{ID: "call", Name: "read_many_files", ResultOutput: secret},
+						}}),
+					})))
+					return path
+				}
+				path := filepath.Join(root, "app", "chats", sessionID+".jsonl")
+				head := `"sessionId":"` + sessionID + `","timestamp":"` + start + `","cwd":"/work/app"`
+				dbtest.WriteTestFile(t, path, []byte(testjsonl.JoinJSONL(
+					`{"uuid":"u1","type":"user",`+head+`,"message":{"role":"user","parts":[{"text":"read the files"}]}}`,
+					`{"uuid":"a1","type":"assistant",`+head+`,"message":{"role":"model","parts":[{"functionCall":{"id":"call","name":"read_many_files","args":{}}}]}}`,
+					`{"uuid":"t1","type":"user",`+head+`,"message":{"role":"user","parts":[{"functionResponse":{"id":"call","name":"read_many_files","response":{"output":"`+secret+`"}}}]}}`,
+				)))
+				return path
+			}
+			present := write("11111111-2222-4333-8444-555555555555")
+			missing := write("66666666-7777-4888-8999-000000000000")
+
+			// An older build stored these results as "Other", which is not blocked.
+			cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{agent: {root}}, DisableFilesystemProjectDiscovery: true}
+			engine := sync.NewEngine(ctx, database, cfg)
+			require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+			engine.Close()
+			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, `UPDATE tool_calls SET category='Other'; UPDATE sessions SET data_version=244; PRAGMA user_version=244`)
+				return err
+			}))
+
+			type archived struct {
+				session  string
+				messages []int64
+				result   string
+			}
+			read := func(source string) archived {
+				var a archived
+				require.NoError(t, database.Reader().QueryRow(ctx, "SELECT id FROM sessions WHERE file_path=?", source).Scan(&a.session))
+				messages, err := database.GetAllMessages(ctx, a.session)
+				require.NoError(t, err)
+				for _, m := range messages {
+					a.messages = append(a.messages, m.ID)
+					for _, call := range m.ToolCalls {
+						a.result += call.ResultContent
+						for _, event := range call.ResultEvents {
+							a.result += event.Content
+						}
+					}
+				}
+				return a
+			}
+			search := func() []string {
+				page, err := database.SearchContent(ctx, db.ContentSearchFilter{Pattern: secret, Sources: []string{"tool_result"}, IncludeOneShot: true})
+				require.NoError(t, err)
+				var ids []string
+				for _, match := range page.Matches {
+					ids = append(ids, match.SessionID)
+				}
+				return ids
+			}
+			before, kept := read(present), read(missing)
+			require.Contains(t, before.result, secret)
+			require.Contains(t, kept.result, secret)
+			require.ElementsMatch(t, []string{before.session, kept.session}, search())
+			require.NoError(t, os.Remove(missing))
+
+			path := database.Path()
+			require.NoError(t, database.Close())
+			database, err := db.OpenIsolated(ctx, path)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, database.Close()) })
+			cfg.BlockedResultCategories = []string{"Read", "Glob"}
+			engine = sync.NewEngine(ctx, database, cfg)
+			t.Cleanup(engine.Close)
+			stats := engine.SyncAll(ctx, nil)
+			require.Zero(t, stats.Failed)
+			require.Equal(t, 1, stats.Synced)
+
+			after := read(present)
+			assert.Equal(t, before.session, after.session)
+			assert.Equal(t, before.messages, after.messages)
+			assert.NotContains(t, after.result, secret)
+			assert.Equal(t, kept, read(missing))
+			assert.Equal(t, []string{kept.session}, search())
+		})
+	}
+}
+
+func TestEditPathUpgradeRestoresNotebookHistory(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(248))
+	ctx := t.Context()
+	root := t.TempDir()
+	const id = "c0000000-0000-4000-8000-000000000242"
+	source := filepath.Join(root, "project", id+".jsonl")
+	body := testjsonl.NewSessionBuilder().AddClaudeUserWithSessionID("2026-10-08T12:00:00Z", "Edit notebook", id).String()
+	dbtest.WriteTestFile(t, source, []byte(body+"\n"+`{"type":"assistant","timestamp":"2026-10-08T12:00:01Z","message":{"content":[{"type":"tool_use","name":"NotebookEdit","id":"edit","input":{"notebook_path":"/work/a.ipynb"}}]}}`+"\n"))
+	database := dbtest.OpenTestDB(t)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}}}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+	var session string
+	require.NoError(t, database.Reader().QueryRow(ctx, "SELECT id FROM sessions").Scan(&session))
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE tool_calls SET file_path=''; UPDATE sessions SET data_version=247; PRAGMA user_version=247`)
+		return err
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err := db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	require.False(t, database.NeedsResync())
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	assert.Equal(t, source, database.GetSessionFilePath(ctx, session))
+	history, err := database.FileHistory(ctx, db.FileHistoryParams{Path: "/work/a.ipynb", WritesOnly: true, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, history.Calls, 1)
+	assert.Equal(t, session, history.Calls[0].SessionID)
+}
+
+func TestLocalCommandUpgradeReparsesInPlace(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	for id, content := range map[string]string{"exit": "<command-name>/exit</command-name><command-message>exit</command-message>", "shell": "<bash-input>git status</bash-input>", "plain": "Hello"} {
+		line := fmt.Sprintf(`{"type":"user","uuid":"u1","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":%q}}`, content)
+		dbtest.WriteTestFile(t, filepath.Join(root, "project", id+".jsonl"), []byte(line+"\n"))
+	}
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}}, DisableFilesystemProjectDiscovery: true}
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, stmt := range []string{"UPDATE sessions SET data_version = 252", "UPDATE messages SET source_subtype = ''", "PRAGMA user_version = 252"} {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err := db.OpenIsolatedWithArchiveContent(ctx, path, config.ArchiveContentFull)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	assert.Equal(t, 2, stats.Synced)
+	assert.Equal(t, 1, stats.Skipped)
+	for id, want := range map[string]string{"exit": parser.SourceSubtypeLocalCommand, "shell": parser.SourceSubtypeLocalCommand, "plain": ""} {
+		messages, err := database.GetAllMessages(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, messages, 1)
+		assert.Equal(t, want, messages[0].SourceSubtype, id)
+	}
 }

@@ -69,8 +69,11 @@ type ProviderConfig struct {
 	// directory inside its home also watches that home's database. Raw sync
 	// sets it at runtime; local sync keeps its resolved roots.
 	RawCaptureHermesSpellings bool
-	Roots                     []string
-	Machine                   string
+	// RawCaptureMaxEntries replaces the RawCaptureMaxEntries default for
+	// custody with other manifest limits. Zero keeps the default.
+	RawCaptureMaxEntries int
+	Roots                []string
+	Machine              string
 	// StableSourceSnapshots reports that source files cannot change during
 	// parsing. Bounded capture enables it after copying quiescent transcripts
 	// so providers can classify an invalid end-of-file record as durable.
@@ -830,6 +833,9 @@ func watchRootMetadata(roots []WatchRoot) []WatchRoot {
 type WatchRoot struct {
 	Path      string
 	Recursive bool
+	// FollowSymlinkFiles allows metadata polls to compare regular file
+	// targets when discovery and changed-path sync both follow file links.
+	FollowSymlinkFiles bool
 	// Optional roots remain watched but do not make an audit incomplete while
 	// the path is absent. Providers use this for directories that may be created
 	// after an archive or home becomes available.

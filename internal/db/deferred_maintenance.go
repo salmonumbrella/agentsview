@@ -9,6 +9,10 @@ import (
 	"strings"
 )
 
+const sourceFreshnessIndexSQL = `CREATE INDEX IF NOT EXISTS idx_sessions_source_freshness
+	ON sessions(file_path, agent, project, data_version, file_mtime, file_size, deleted_at, source_missing_at)
+	WHERE file_path IS NOT NULL`
+
 // deferredPartialIndexSpecs holds non-required SQLite indexes created or
 // repaired in the background after daemon HTTP readiness. Indexes referenced
 // by INDEXED BY or required by OpenReadOnly stay synchronous during open.
@@ -16,6 +20,12 @@ var deferredPartialIndexSpecs = []struct {
 	name string
 	ddl  string
 }{
+	{"idx_sessions_source_freshness", sourceFreshnessIndexSQL},
+	{
+		"idx_messages_direct_skills",
+		`CREATE INDEX IF NOT EXISTS idx_messages_direct_skills
+ ON messages(session_id) WHERE direct_skills <> ''`,
+	},
 	{
 		"idx_messages_reporting_hour",
 		`CREATE INDEX IF NOT EXISTS idx_messages_reporting_hour
@@ -105,6 +115,11 @@ var deferredPartialIndexSpecs = []struct {
 		 ON sessions(automation_audit) WHERE automation_audit = 1`,
 	},
 	{
+		"idx_sessions_signals_pending",
+		`CREATE INDEX IF NOT EXISTS idx_sessions_signals_pending
+		 ON sessions(signals_pending_since) WHERE signals_pending_since IS NOT NULL`,
+	},
+	{
 		"idx_sessions_parentless_workers",
 		`CREATE INDEX IF NOT EXISTS idx_sessions_parentless_workers
 		 ON sessions(id) WHERE ` + ParentlessWorkerSQL,
@@ -119,6 +134,16 @@ var deferredPartialIndexSpecs = []struct {
 		"idx_sessions_activity",
 		`CREATE INDEX IF NOT EXISTS idx_sessions_activity
 		 ON sessions(` + SQLiteQueryDialect().cursorActivityExpr + ` DESC, id DESC)`,
+	},
+	{
+		"idx_sessions_recent_utc",
+		`CREATE INDEX IF NOT EXISTS idx_sessions_recent_utc
+		 ON sessions(` + sqliteInstant(activityCoalesceSQLite) + ` DESC, id DESC)`,
+	},
+	{
+		"idx_sessions_without_end",
+		`CREATE INDEX IF NOT EXISTS idx_sessions_without_end
+		 ON sessions(id) WHERE ended_at IS NULL OR ended_at = ''`,
 	},
 	{
 		"idx_sessions_id_tail",
@@ -144,6 +169,12 @@ var deferredMigrationIndexSpecs = []struct {
 		`CREATE INDEX IF NOT EXISTS idx_tool_calls_file_path
 		 ON tool_calls(file_path)
 		 WHERE file_path IS NOT NULL`,
+	},
+	{
+		"idx_tool_calls_category_file_path",
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_category_file_path
+		 ON tool_calls(category, file_path, session_id, message_id, call_index, tool_name, tool_use_id)
+		 WHERE file_path IS NOT NULL AND file_path <> ''`,
 	},
 	{
 		"idx_tool_calls_session_tool_use",
@@ -187,7 +218,7 @@ var widenedArchiveIndexSpecs = []struct {
 		messageVelocityIndexColumns,
 		`CREATE INDEX IF NOT EXISTS idx_messages_velocity
 		 ON messages(session_id, ordinal, role, timestamp, content_length,
-		             model, is_system, source_subtype)`,
+	             model, is_system, source_subtype, source_type, has_thinking, ` + VelocityCharsSQL + `)`,
 	},
 	{
 		"idx_sessions_search_recency",

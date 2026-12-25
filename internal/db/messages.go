@@ -1,7 +1,6 @@
 package db
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -51,7 +50,7 @@ const (
 		model, reasoning_effort, token_usage, context_tokens, output_tokens, provider_id,
 		has_context_tokens, has_output_tokens,
 		claude_message_id, claude_request_id,
-		source_type, source_subtype, prompt_source, source_uuid,
+		source_type, source_subtype, prompt_source, direct_skills, source_uuid,
 		source_parent_uuid, is_sidechain, is_compact_boundary`
 
 	insertMessageCols = `session_id, ordinal, role, content,
@@ -61,7 +60,7 @@ const (
 		model, reasoning_effort, token_usage, context_tokens, output_tokens, provider_id,
 		has_context_tokens, has_output_tokens,
 		claude_message_id, claude_request_id,
-		source_type, source_subtype, prompt_source, source_uuid,
+		source_type, source_subtype, prompt_source, direct_skills, source_uuid,
 		source_parent_uuid, is_sidechain, is_compact_boundary,
 		usage_output_tokens, usage_web_search_requests`
 
@@ -77,7 +76,7 @@ const (
 	// Keep multi-row INSERT statements below SQLite's historic
 	// 999-variable limit so binaries built against older SQLite
 	// versions still work.
-	messageInsertRowsPerStmt         = 31  // 32 params per row
+	messageInsertRowsPerStmt         = 30  // 33 params per row
 	toolCallInsertRowsPerStmt        = 62  // 16 params per row
 	toolResultEventInsertRowsPerStmt = 70  // 14 params per row
 	toolCallAgentStateRowsPerStmt    = 142 // 7 params per row
@@ -98,7 +97,7 @@ type ToolCall struct {
 	Category            string            `json:"category"`
 	ToolUseID           string            `json:"tool_use_id,omitempty"`
 	InputJSON           string            `json:"input_json,omitempty"`
-	FilePath            string            `json:"-"`
+	FilePath            string            `json:"file_path,omitempty"`
 	CallIndex           int               `json:"call_index"`
 	SkillName           string            `json:"skill_name,omitempty"`
 	ResultContentLength int               `json:"result_content_length,omitempty"`
@@ -597,6 +596,8 @@ type Message struct {
 	SourceParentUUID  string         `json:"source_parent_uuid,omitempty"`
 	IsSidechain       bool           `json:"is_sidechain,omitempty"`
 	IsCompactBoundary bool           `json:"is_compact_boundary,omitempty"`
+
+	DirectSkills SkillInvocations `json:"-"`
 
 	legacyPinOrdinal *int
 
@@ -1398,7 +1399,7 @@ func insertMessagesTx(
 	for start := 0; start < len(msgs); start += messageInsertRowsPerStmt {
 		end := min(start+messageInsertRowsPerStmt, len(msgs))
 		batch := msgs[start:end]
-		args := make([]any, 0, len(batch)*32)
+		args := make([]any, 0, len(batch)*33)
 		for i, m := range batch {
 			id := nextID + int64(start+i)
 			ids[start+i] = id
@@ -1408,7 +1409,7 @@ func insertMessagesTx(
 		query := fmt.Sprintf(
 			"INSERT INTO messages (id, %s) VALUES %s",
 			insertMessageCols,
-			multiRowPlaceholders(len(batch), 32),
+			multiRowPlaceholders(len(batch), 33),
 		)
 		if _, err := tx.Exec(query, args...); err != nil {
 			first := batch[0].Ordinal
@@ -2219,6 +2220,7 @@ func (db *DB) LastClaudeAssistantOrdinal(
 // follows a message across ordinal shifts that leave the group
 // intact, where a saved ordinal would name a different occurrence.
 type savedPin struct {
+	timestamp           string
 	sourceUUID          string
 	role                string
 	content             string
@@ -2965,7 +2967,7 @@ func savePinsTx(tx transactionQueries, sessionID string, incoming []Message) ([]
 			if m.legacyPinOrdinal == nil || m.SourceUUID == "" || m.IsSystem {
 				continue
 			}
-			if pin := legacy[*m.legacyPinOrdinal]; pin != nil && pin.role == m.Role && pin.content == cmp.Or(m.PriorContent, m.Content) {
+			if pin := legacy[*m.legacyPinOrdinal]; pin != nil && pin.role == m.Role && (pin.content == m.PriorContent || m.PriorContent == "" && pin.content == m.Content) {
 				pin.sourceUUID, pin.sourceUUIDCount = m.SourceUUID, 1
 			}
 		}
@@ -2973,7 +2975,39 @@ func savePinsTx(tx transactionQueries, sessionID string, incoming []Message) ([]
 	if err := identifyLegacyVSCodePinsTx(tx, sessionID, pins, incoming); err != nil {
 		return nil, err
 	}
+	for _, pin := range legacy {
+		if pin.sourceUUID == "" && pin.role == "assistant" {
+			pin.content = renderedPinContent(pin, incoming)
+		}
+	}
 	return pins, nil
+}
+
+// Use the new rendering only when the whole pinned group changed alike.
+// Restore still checks its size and occurrence rank against the inserted rows.
+func renderedPinContent(pin *savedPin, incoming []Message) string {
+	var content string
+	count := 0
+	for i := range incoming {
+		m := &incoming[i]
+		if m.IsSystem || m.Role != pin.role {
+			continue
+		}
+		if m.Content == pin.content {
+			return pin.content
+		}
+		if m.PriorContent != "" && (m.PriorContent == pin.content || parser.NormalizeUnicode(m.Content) == pin.content) {
+			if count > 0 && content != m.Content {
+				return pin.content
+			}
+			content = m.Content
+			count++
+		}
+	}
+	if count == pin.legacyIdentityCount {
+		return content
+	}
+	return pin.content
 }
 
 // LegacyVSCodeReplyAnchor identifies a request by its prompt and timestamp.
@@ -3106,7 +3140,7 @@ func savePinsFromSchemaTx(tx transactionQueries, schema, sessionID string, fromO
 	// the old message before it is deleted.
 	pinRows, err := tx.Query(fmt.Sprintf(`
 		SELECT p.ordinal, COALESCE(m.source_uuid, ''),
-			COALESCE(m.role, ''), COALESCE(m.content, ''),
+			COALESCE(m.role, ''), COALESCE(m.content, ''), COALESCE(m.timestamp, ''),
 			CASE WHEN m.id IS NULL THEN 0 ELSE 1 END,
 			(
 				SELECT COUNT(*)
@@ -3182,7 +3216,7 @@ func savePinsFromSchemaTx(tx transactionQueries, schema, sessionID string, fromO
 	for pinRows.Next() {
 		var sp savedPin
 		if err := pinRows.Scan(
-			&sp.ordinal, &sp.sourceUUID, &sp.role, &sp.content,
+			&sp.ordinal, &sp.sourceUUID, &sp.role, &sp.content, &sp.timestamp,
 			&sp.messageFound, &sp.sourceUUIDCount,
 			&sp.sourceIdentityCount, &sp.sourceIdentityRank,
 			&sp.legacyIdentityCount, &sp.legacyIdentityRank,
@@ -3317,27 +3351,38 @@ func restorePinBySourceUUIDTx(
 // edit to the pinned message itself — means the pinned message can no
 // longer be identified and the pin is dropped. For a prompt without an
 // attachment, match by text and rank if the prompt group retains its size.
+// Splitting out an attachment can change both the path and the text.
+// Qwen stored typed and attached text joined; else use the timestamp.
 func restoreLegacyPinByRankTx(
 	tx transactionQueries, sessionID string, sp savedPin,
 ) error {
 	if _, images := parser.SplitUserImageLines(sp.content); sp.promptIdentityCount > 0 && images == "" {
 		_, err := tx.Exec(`
 			WITH prompts AS (
-				SELECT id, ordinal, content, agentsview_prompt_pin_text(content) AS text
+				SELECT id, ordinal, timestamp, content, agentsview_prompt_pin_text(content) AS text
 				FROM messages WHERE session_id = ? AND role = 'user' AND is_system = 0
 			), matching AS (
-				SELECT id, ordinal, content,
-					COUNT(*) OVER () AS size, ROW_NUMBER() OVER (ORDER BY ordinal) AS rank
+				SELECT id, ordinal, COUNT(*) OVER () AS size, ROW_NUMBER() OVER (ORDER BY ordinal) AS rank
 				FROM prompts WHERE text = ?
+			), attached AS (
+				SELECT p.id, p.ordinal, COUNT(*) OVER () AS size, ROW_NUMBER() OVER (ORDER BY p.ordinal) AS rank, s.agent = 'qwen' AND a.content != '' AS exact
+				FROM prompts p JOIN messages a ON a.session_id = ? AND a.ordinal = p.ordinal + 1
+				JOIN sessions s ON s.id = a.session_id
+				WHERE NOT EXISTS (SELECT 1 FROM matching)
+					AND s.agent IN ('gemini', 'qwen', 'codex')
+					AND a.role = 'tool' AND a.source_subtype = 'tool_result'
+					AND CASE WHEN exact THEN p.content || char(10) || a.content = ? ELSE p.timestamp != '' AND p.timestamp = ? END
 			)
 			INSERT OR IGNORE INTO pinned_messages (session_id, message_id, ordinal, note, created_at)
-			SELECT ?, id, ordinal, ?, ? FROM matching
-			WHERE size = ? AND rank = ?`,
-			sessionID, promptPinText(sp.content), sessionID, sp.note, sp.createdAt,
-			sp.promptIdentityCount, sp.promptIdentityRank,
+			SELECT ?, id, ordinal, ?, ? FROM matching WHERE size = ? AND rank = ?
+			UNION ALL
+			SELECT ?, id, ordinal, ?, ? FROM attached WHERE size = IIF(exact, ?, 1) AND rank = IIF(exact, ?, 1)`,
+			sessionID, promptPinText(sp.content), sessionID, sp.content, sp.timestamp,
+			sessionID, sp.note, sp.createdAt, sp.promptIdentityCount, sp.promptIdentityRank,
+			sessionID, sp.note, sp.createdAt, sp.legacyIdentityCount, sp.legacyIdentityRank,
 		)
 		if err != nil {
-			return fmt.Errorf("restoring image prompt pin ord=%d: %w", sp.ordinal, err)
+			return fmt.Errorf("restoring prompt pin ord=%d: %w", sp.ordinal, err)
 		}
 		return nil
 	}
@@ -3381,6 +3426,13 @@ func restoreLegacyPinByRankTx(
 func promptPinText(content string) string {
 	if text, images := parser.SplitUserImageLines(content); images != "" {
 		return text
+	}
+	return legacyCodexPinText(content)
+}
+
+func legacyCodexPinText(content string) string {
+	if command, ok := parser.CodexShellPrompt(content); ok {
+		return command
 	}
 	return parser.StripLegacyCodexImageWrappers(content)
 }
@@ -3644,7 +3696,7 @@ func scanMessages(rows MessageRows) ([]Message, error) {
 			&m.ProviderID,
 			&m.HasContextTokens, &m.HasOutputTokens,
 			&m.ClaudeMessageID, &m.ClaudeRequestID,
-			&m.SourceType, &m.SourceSubtype, &m.PromptSource, &m.SourceUUID,
+			&m.SourceType, &m.SourceSubtype, &m.PromptSource, &m.DirectSkills, &m.SourceUUID,
 			&m.SourceParentUUID, &m.IsSidechain, &m.IsCompactBoundary,
 		)
 		if err != nil {
@@ -3753,7 +3805,7 @@ func (db *DB) MessageTokenFingerprint(ctx context.Context, sessionID string) (st
 		`SELECT ordinal, model, reasoning_effort, provider_id, token_usage, context_tokens,
 			output_tokens, has_context_tokens, has_output_tokens,
 			claude_message_id, claude_request_id,
-			source_type, source_subtype, prompt_source, source_uuid,
+			source_type, source_subtype, prompt_source, direct_skills, source_uuid,
 			source_parent_uuid, is_sidechain, is_compact_boundary
 		 FROM messages
 		 WHERE session_id = ?
@@ -3772,7 +3824,7 @@ func (db *DB) MessageTokenFingerprint(ctx context.Context, sessionID string) (st
 			&r.ordinal, &r.model, &r.reasoningEffort, &r.providerID, &r.tokenUsage, &r.contextTokens,
 			&r.outputTokens, &r.hasContextTokens, &r.hasOutputTokens,
 			&r.claudeMessageID, &r.claudeRequestID,
-			&r.sourceType, &r.sourceSubtype, &r.promptSource, &r.sourceUUID,
+			&r.sourceType, &r.sourceSubtype, &r.promptSource, &r.directSkills, &r.sourceUUID,
 			&r.sourceParentUUID, &r.isSidechain, &r.isCompactBoundary,
 		); err != nil {
 			return "", err
@@ -4532,7 +4584,7 @@ func (db *DB) GetMessageByOrdinal(ctx context.Context,
 		&m.ProviderID,
 		&m.HasContextTokens, &m.HasOutputTokens,
 		&m.ClaudeMessageID, &m.ClaudeRequestID,
-		&m.SourceType, &m.SourceSubtype, &m.PromptSource, &m.SourceUUID,
+		&m.SourceType, &m.SourceSubtype, &m.PromptSource, &m.DirectSkills, &m.SourceUUID,
 		&m.SourceParentUUID, &m.IsSidechain, &m.IsCompactBoundary,
 	)
 	if err == sql.ErrNoRows {

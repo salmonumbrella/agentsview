@@ -548,31 +548,40 @@ func (t *toolset) sessionOverview(
 	// Tail of the conversation: how did it end? desc returns
 	// newest-first; collect the newest few then restore chronological
 	// order for display.
-	msgs, err := t.svc.Messages(ctx, detail.ID, service.MessageFilter{
-		Direction: "desc",
-		Limit:     overviewTailFetch,
-	})
-	if err != nil {
-		return nil, sessionOverviewOut{}, err
-	}
-	for _, m := range msgs.Messages {
-		if isSystemMessage(m) || !roleAllowed(m.Role, nil) {
-			continue
+	filter := service.MessageFilter{Direction: "desc", Limit: overviewTailFetch}
+	for {
+		msgs, err := t.svc.Messages(ctx, detail.ID, filter)
+		if err != nil {
+			return nil, sessionOverviewOut{}, err
 		}
-		content, cut := truncate(m.Content, overviewMaxChars)
-		out.LastMessages = append(out.LastMessages, overviewMessage{
-			Ordinal: m.Ordinal, Role: m.Role, Content: content, Truncated: cut,
-		})
-		if len(out.LastMessages) == overviewLastMessages {
+		if filter.From == nil && len(msgs.Messages) > 0 {
+			out.LastMessageAt = msgs.Messages[0].Timestamp
+		}
+		for _, m := range msgs.Messages {
+			if isSystemMessage(m) || !roleAllowed(m.Role, nil) {
+				continue
+			}
+			content, cut := truncate(m.Content, overviewMaxChars)
+			out.LastMessages = append(out.LastMessages, overviewMessage{
+				Ordinal: m.Ordinal, Role: m.Role, Content: content, Truncated: cut,
+			})
+			if len(out.LastMessages) == overviewLastMessages {
+				break
+			}
+		}
+		if len(out.LastMessages) == overviewLastMessages || len(msgs.Messages) < filter.Limit {
 			break
 		}
+		last := msgs.Messages[len(msgs.Messages)-1].Ordinal
+		if last == 0 {
+			break
+		}
+		next := last - 1
+		filter.From = &next
 	}
 	for i, j := 0, len(out.LastMessages)-1; i < j; i, j = i+1, j-1 {
 		out.LastMessages[i], out.LastMessages[j] =
 			out.LastMessages[j], out.LastMessages[i]
-	}
-	if len(msgs.Messages) > 0 {
-		out.LastMessageAt = msgs.Messages[0].Timestamp
 	}
 	exited := false
 	if n := len(out.LastMessages); n > 0 {
@@ -582,7 +591,7 @@ func (t *toolset) sessionOverview(
 	}
 	out.Status, out.StatusGuess = sessionStatus(
 		strval(detail.TerminationStatus),
-		cmp.Or(strval(detail.EndedAt), strval(detail.StartedAt)),
+		sessionActivity(detail.Session),
 		exited, replyState(detail.Session), t.clock(),
 	)
 	return nil, out, nil
@@ -693,7 +702,7 @@ type messageBodyCursor struct {
 	NextFrom       *int     `json:"n,omitempty"`
 	Roles          []string `json:"l,omitempty"`
 	TextMode       string   `json:"m,omitempty"` // Absent in stored-mode and legacy v2 cursors.
-	BodyHash       string   `json:"h,omitempty"` // Binds visible text independently of the transcript revision.
+	BodyHash       string   `json:"h,omitempty"` // Binds the cited text; legacy cursors without it bind the revision.
 }
 
 func messageBodyHash(text string) string {
@@ -773,9 +782,7 @@ func filterAndMapMessage(m db.Message, roles []string, mode string, maxChars int
 		Gap:        gap,
 		Truncated:  cut,
 	}
-	if mode == "visible" {
-		mo.bodyHash = messageBodyHash(text)
-	}
+	mo.bodyHash = messageBodyHash(text)
 	if cut {
 		mo.FullLength = utf8.RuneCountInString(text)
 	}
@@ -1103,10 +1110,18 @@ func (t *toolset) getMessageBodyContinuation(
 	}
 	in.SessionID = cursor.SessionID
 	zero := 0
+	// A cursor that carries the cited text's hash checks that text below, so
+	// messages appended to a running session leave it valid. A legacy cursor
+	// without the hash, or a request that names expected_revision, still
+	// requires the transcript revision the cursor was issued at.
+	expected := cursor.Revision
+	if cursor.BodyHash != "" && in.ExpectedRevision == "" {
+		expected = ""
+	}
 	res, err := t.svc.Messages(ctx, in.SessionID, service.MessageFilter{
 		IncludeDialogue: cursor.TextMode == "visible",
 		Around:          &cursor.Ordinal, Before: &zero, After: &zero,
-		ExpectedRevision: cursor.Revision, EvidenceSource: cursor.EvidenceSource,
+		ExpectedRevision: expected, EvidenceSource: cursor.EvidenceSource,
 	})
 	if err != nil {
 		return nil, getMessagesOut{}, err
@@ -1122,13 +1137,13 @@ func (t *toolset) getMessageBodyContinuation(
 	if !ok {
 		return nil, getMessagesOut{}, fmt.Errorf("%w: cited message is not available", service.ErrSourceChanged)
 	}
-	if cursor.TextMode == "visible" {
-		hash := messageBodyHash(text)
-		if cursor.BodyHash != "" && cursor.BodyHash != hash {
-			return nil, getMessagesOut{}, fmt.Errorf("%w: cited visible body changed", service.ErrSourceChanged)
-		}
-		cursor.BodyHash = hash
+	hash := messageBodyHash(text)
+	if cursor.BodyHash != "" && cursor.BodyHash != hash {
+		return nil, getMessagesOut{}, fmt.Errorf("%w: cited body changed", service.ErrSourceChanged)
 	}
+	cursor.BodyHash = hash
+	// The next cursor matches the revision this response reports.
+	cursor.Revision = cmp.Or(res.TranscriptRevision, cursor.Revision)
 	runes := []rune(text)
 	if cursor.Offset >= len(runes) {
 		return nil, getMessagesOut{}, errors.New("invalid body_cursor offset")
@@ -1163,27 +1178,29 @@ func (t *toolset) getMessageBodyContinuation(
 // --- search_content ---
 
 type searchContentIn struct {
-	Pattern          *string  `json:"pattern,omitempty" jsonschema:"Semantic/hybrid query, whitespace-separated literals for terms, substring, or regex over messages, thinking, and tools. Required without query/concepts/session_id. Fully quoted substring matches exact text."`
+	Operation        string   `json:"operation,omitempty" jsonschema:"Only calls that read or wrote files: read or write. Searches tool input; not with failed."`
+	Pattern          *string  `json:"pattern,omitempty" jsonschema:"Search text. Required without query, concepts, or session_id. Quote substring text for an exact match."`
 	Query            *string  `json:"query,omitempty" jsonschema:"Same as pattern."`
-	Concepts         []string `json:"concepts,omitempty" jsonschema:"Two to five concepts with evidence in the same session, possibly across messages. Always uses semantic mode, does not page, and is mutually exclusive with pattern and query."`
-	Mode             string   `json:"mode,omitempty" jsonschema:"substring (default), regex, terms, semantic, or hybrid. Prefer hybrid for contextual questions. Hybrid returns keyword matches with a note when search by meaning is unavailable; semantic requires a ready index."`
-	Scope            string   `json:"scope,omitempty" jsonschema:"Substring/regex/terms/semantic/hybrid result scope: top, all (default), or subordinate."`
+	Concepts         []string `json:"concepts,omitempty" jsonschema:"Two to five concepts with evidence in one session, possibly across messages. Always semantic and unpaged; excludes pattern and query."`
+	Mode             string   `json:"mode,omitempty" jsonschema:"substring (default), regex, literal, terms, semantic, or hybrid (best for contextual questions). Without a ready index, hybrid returns keyword matches with a note and semantic fails."`
+	Sources          []string `json:"sources,omitempty" jsonschema:"Search sources: messages, thinking, tool_input, or tool_result; requires a pattern or concepts."`
+	Scope            string   `json:"scope,omitempty" jsonschema:"Result scope: top, all (default), or subordinate."`
 	Project          string   `json:"project,omitempty" jsonschema:"Restrict to one project."`
 	ProjectKey       string   `json:"project_key,omitempty" jsonschema:"Key from resolve_project; replaces project."`
 	Agent            string   `json:"agent,omitempty" jsonschema:"Restrict to one agent."`
-	SessionID        string   `json:"session_id,omitempty" jsonschema:"Full stored session ID or raw UUID matching one session. Without pattern, query, or concepts, list its messages, ignoring mode and include flags and including active, one-shot, and automated sessions."`
+	SessionID        string   `json:"session_id,omitempty" jsonschema:"Full stored session ID or raw UUID of one session. Without pattern, query, or concepts, lists its messages, ignoring mode and include flags."`
 	GitBranch        string   `json:"git_branch,omitempty" jsonschema:"Restrict to one exact git branch."`
 	Failed           bool     `json:"failed,omitempty" jsonschema:"Only failed tool results."`
 	Tool             string   `json:"tool,omitempty" jsonschema:"Only calls to this exact tool."`
-	CurrentSessionID string   `json:"current_session_id,omitempty" jsonschema:"Exclude this full session ID or unique raw UUID instead of using recent activity. An unindexed ID is indexed from its transcript if one exists, else excluded as given."`
+	CurrentSessionID string   `json:"current_session_id,omitempty" jsonschema:"Exclude this full session ID or unique raw UUID instead of recent activity. An unindexed ID is indexed from its transcript when possible, else excluded as given."`
 	DateFrom         string   `json:"date_from,omitempty" jsonschema:"Only sessions on or after this date (YYYY-MM-DD)."`
 	DateTo           string   `json:"date_to,omitempty" jsonschema:"Only sessions on or before this date (YYYY-MM-DD)."`
 	Limit            int      `json:"limit,omitempty" jsonschema:"Max matches, default 10, max 50."`
 	Cursor           int      `json:"cursor,omitempty" jsonschema:"Pagination cursor from a previous next_cursor; also pass activity_cutoff when the recent-activity heuristic applies."`
 	ActivityCutoff   string   `json:"activity_cutoff,omitempty" jsonschema:"RFC3339 cutoff returned by the previous page. Required with a positive cursor when the recent-activity heuristic applies."`
-	IncludeActive    bool     `json:"include_active,omitempty" jsonschema:"Include sessions active in the last 10 minutes in searches. Default false to exclude the current conversation."`
-	IncludeOneShot   bool     `json:"include_one_shot,omitempty" jsonschema:"Include one-shot sessions in searches. Default false."`
-	IncludeAutomated bool     `json:"include_automated,omitempty" jsonschema:"Include automated sessions in searches. Default false."`
+	IncludeActive    bool     `json:"include_active,omitempty" jsonschema:"Include sessions active in the last 10 minutes. Default false, excluding the current conversation."`
+	IncludeOneShot   bool     `json:"include_one_shot,omitempty" jsonschema:"Include one-shot sessions. Default false."`
+	IncludeAutomated bool     `json:"include_automated,omitempty" jsonschema:"Include automated sessions. Default false."`
 	ExcludeSystem    *bool    `json:"exclude_system,omitempty" jsonschema:"Drop system messages such as hook output. Default true."`
 	Context          int      `json:"context,omitempty" jsonschema:"Messages of context before/after each match (max 10)."`
 }
@@ -1218,6 +1235,9 @@ func toContextMessages(msgs []db.Message, excludeSystem bool) []contextMessage {
 }
 
 type contentMatch struct {
+	ToolName        string   `json:"tool_name,omitempty" jsonschema:"Matched call's tool."`
+	FilePath        string   `json:"file_path,omitempty" jsonschema:"File the matched call read or wrote."`
+	Outcome         string   `json:"outcome,omitempty" jsonschema:"Matched call's outcome, when known."`
 	WebURL          string   `json:"web_url,omitempty" jsonschema:"Browser URL for this session; use this URL when linking to it."`
 	SessionID       string   `json:"session_id"`
 	Project         string   `json:"project,omitempty"`
@@ -1227,12 +1247,12 @@ type contentMatch struct {
 	Ordinal         int      `json:"ordinal"`
 	Timestamp       string   `json:"timestamp"`
 	Snippet         string   `json:"snippet"`
-	MatchedWords    int      `json:"matched_words" jsonschema:"Number of retained query words the match holds in ranked word search; unquoted stop words are dropped. Zero for other searches."`
+	MatchedWords    int      `json:"matched_words" jsonschema:"Retained query words the match holds in ranked word search, after dropping unquoted stop words. Zero for other searches."`
 	Score           *float64 `json:"score,omitempty" jsonschema:"Relevance score for semantic/hybrid modes; omitted for substring/regex/fts."`
-	OrdinalRange    [2]int   `json:"ordinal_range" jsonschema:"[start, end] ordinals of the conversation unit containing this match; equal to the match ordinal for single-message units."`
-	Subordinate     bool     `json:"subordinate,omitzero" jsonschema:"True when this match belongs to a subordinate unit: a sidechain run, or a subagent/fork session."`
-	Relationship    string   `json:"relationship,omitempty" jsonschema:"The matched session's relationship to its parent (for example subagent or fork), when it has one."`
-	ParentSessionID string   `json:"parent_session_id,omitempty" jsonschema:"The parent session ID, when the matched session has one."`
+	OrdinalRange    [2]int   `json:"ordinal_range" jsonschema:"[start, end] ordinals of the match's conversation unit; both equal ordinal for single-message units."`
+	Subordinate     bool     `json:"subordinate,omitzero" jsonschema:"True for a match in a sidechain run or subagent/fork session."`
+	Relationship    string   `json:"relationship,omitempty" jsonschema:"The matched session's relationship to its parent, such as subagent or fork."`
+	ParentSessionID string   `json:"parent_session_id,omitempty" jsonschema:"Parent session ID, when there is one."`
 	Sidechain       bool     `json:"is_sidechain,omitzero" jsonschema:"True when the matched message itself is flagged as a sidechain message."`
 	IsSystem        bool     `json:"is_system,omitzero" jsonschema:"True for a system message such as hook output."`
 	// ContextBefore/ContextAfter are populated when Context > 0: the N
@@ -1306,9 +1326,10 @@ func validateSearchDates(from, to string) error {
 }
 
 func (t *toolset) countContentMatches(ctx context.Context, req service.ContentSearchRequest, legacy bool, keep func(db.ContentMatch) bool) (int, bool, error) {
-	req.Context, req.Limit = 0, maxContentSearchLimit
+	req.Context = 0
 	cursor, total, scanned := 0, 0, 0
 	for {
+		req.Limit = contentTotalCap - scanned
 		req.Cursor = cursor
 		res, err := t.svc.SearchContent(ctx, req)
 		if err != nil {
@@ -1352,6 +1373,9 @@ func (t *toolset) searchContent(
 	}
 	listing := strings.TrimSpace(pattern) == "" && len(in.Concepts) == 0 && in.SessionID != ""
 	if listing {
+		if len(in.Sources) > 0 {
+			return nil, searchContentOut{}, errors.New("sources requires a pattern or concepts")
+		}
 		pattern, in.Mode = "^", "regex"
 		in.IncludeActive, in.IncludeOneShot, in.IncludeAutomated = true, true, true
 	} else if strings.TrimSpace(pattern) == "" && len(in.Concepts) == 0 {
@@ -1410,6 +1434,7 @@ func (t *toolset) searchContent(
 		Pattern:            pattern,
 		Concepts:           in.Concepts,
 		Mode:               mode,
+		Sources:            in.Sources,
 		KeywordFallback:    mode == "hybrid",
 		Scope:              scope,
 		Project:            in.Project,
@@ -1419,6 +1444,7 @@ func (t *toolset) searchContent(
 		GitBranchExact:     in.GitBranch,
 		FailedOnly:         in.Failed,
 		Tool:               in.Tool,
+		Operation:          in.Operation,
 		DateFrom:           in.DateFrom,
 		DateTo:             in.DateTo,
 		Limit:              limit,
@@ -1432,7 +1458,7 @@ func (t *toolset) searchContent(
 	}
 	// A listing reads messages, unless failed or tool asks for tool rows,
 	// which the tool filters pick as sources themselves.
-	listMessages := listing && !in.Failed && in.Tool == ""
+	listMessages := listing && !in.Failed && in.Tool == "" && in.Operation == ""
 	if listMessages {
 		req.Sources = []string{"messages"}
 	}
@@ -1490,6 +1516,7 @@ func (t *toolset) searchContent(
 		out.Matches = append(out.Matches, contentMatch{
 			WebURL: m.WebURL, SessionID: m.SessionID, Project: m.Project, Agent: m.Agent,
 			Location: m.Location, Role: m.Role, Ordinal: m.Ordinal,
+			ToolName: m.ToolName, FilePath: m.FilePath, Outcome: m.Outcome,
 			Timestamp: m.Timestamp, Snippet: m.Snippet, Score: m.Score,
 			MatchedWords: m.MatchedWords,
 			OrdinalRange: m.OrdinalRange, Subordinate: m.Subordinate,

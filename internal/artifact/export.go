@@ -54,7 +54,7 @@ type artifactExportStore interface {
 	ReserveArtifactCheckpointSequence(context.Context, string, int) (int, error)
 }
 
-const artifactExportBatchSize = 128
+var artifactExportBatchSize = 128
 
 // ExportOptions selects artifact publication work. The default and explicit-ID
 // modes process one bounded batch. Full drains bounded claim pages before
@@ -814,6 +814,9 @@ func exportMessageSegmentsToStore(
 			segmentVersion = max(segmentVersion, messageSegmentDialogueVersion)
 		}
 		if messageHasRepositoryTouch(message) {
+			segmentVersion = max(segmentVersion, messageSegmentRepositoryVersion)
+		}
+		if len(message.DirectSkills) > 0 {
 			segmentVersion = messageSegmentFormatVersion
 		}
 		if _, err := io.MultiWriter(spool, hasher).Write(data); err != nil {

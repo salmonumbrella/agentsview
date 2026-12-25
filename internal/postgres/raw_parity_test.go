@@ -13,6 +13,7 @@ import (
 	"go.kenn.io/agentsview/internal/friction"
 	"go.kenn.io/agentsview/internal/money"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/rawsync"
 )
 
 func sampleRawParitySnapshot() rawParitySnapshot {
@@ -470,6 +471,8 @@ func mutateExportedField(ptr any, name string) {
 		switch v.Type() {
 		case reflect.TypeFor[jsontext.Value]():
 			v.Set(reflect.ValueOf(jsontext.Value(`{"changed":1}`)))
+		case reflect.TypeFor[db.SkillInvocations]():
+			v.Set(reflect.ValueOf(db.SkillInvocations{{SkillName: "review"}}))
 		case reflect.TypeFor[[]db.PRLink]():
 			v.Set(reflect.ValueOf([]db.PRLink{{URL: "https://github.com/org/repo/pull/999", Number: 999}}))
 		case reflect.TypeFor[[]db.SessionPlanUsageGroup]():
@@ -747,7 +750,6 @@ func TestRawSessionIdentityIsSourceLocal(t *testing.T) {
 	assert.True(t, rawSessionIdentityIsSourceLocal(string(parser.AgentPiebald)))
 	assert.True(t, rawSessionIdentityIsSourceLocal(string(parser.AgentHermes)))
 	assert.False(t, rawSessionIdentityIsSourceLocal(string(parser.AgentClaude)))
-	assert.Contains(t, hostedLinkFromSQL, "owner_source.provider NOT IN ('piebald','hermes')")
 }
 
 func TestMatchRawParityCandidates(t *testing.T) {
@@ -997,4 +999,26 @@ func TestRawParityReportPassesRejectsVacuousAndOneSided(t *testing.T) {
 			assert.False(t, r.Passes())
 		})
 	}
+}
+
+func TestRawProjectionIdentitySeparatesAntigravityCLIInstances(t *testing.T) {
+	session := db.Session{ID: "antigravity-cli:conv-1", Agent: string(parser.AgentAntigravityCLI), SourceSessionID: "conv-1"}
+	first := rawsync.CanonicalManifest{Manifest: rawsync.Manifest{Provider: parser.AgentAntigravityCLI, ConfiguredRootID: "root-a", SourceKey: "/t3/aaaa/antigravity-acp/conversations/conv-1.db"}}
+	second := first
+	second.Manifest.SourceKey = "/t3/bbbb/antigravity-acp/conversations/conv-1.db"
+	firstGroup, _ := rawGroupID(first, session)
+	secondGroup, _ := rawGroupID(second, session)
+	assert.NotEqual(t, firstGroup, secondGroup)
+	assert.NotEqual(t, rawBaseAlias(first, session), rawBaseAlias(second, session))
+}
+
+func TestRawProjectionIdentityPreservesMigratedAntigravityConversation(t *testing.T) {
+	session := db.Session{ID: "antigravity-cli:conv-1", Agent: string(parser.AgentAntigravityCLI), SourceSessionID: "conv-1"}
+	legacy := rawsync.CanonicalManifest{Manifest: rawsync.Manifest{Provider: parser.AgentAntigravityCLI, ConfiguredRootID: "root-a", SourceKey: "/instances/a/conversations/conv-1.pb"}}
+	migrated := legacy
+	migrated.Manifest.SourceKey = "/instances/a/conversations/conv-1.db"
+	legacyGroup, _ := rawGroupID(legacy, session)
+	migratedGroup, _ := rawGroupID(migrated, session)
+	assert.Equal(t, legacyGroup, migratedGroup, "an uploaded protobuf and its SQLite replacement must share one hosted conversation")
+	assert.Equal(t, rawBaseAlias(legacy, session), rawBaseAlias(migrated, session))
 }

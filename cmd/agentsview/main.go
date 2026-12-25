@@ -56,12 +56,15 @@ var (
 )
 
 const (
-	periodicSyncInterval           = 15 * time.Minute
-	telemetryDailyCheckInterval    = time.Hour
-	unwatchedPollInterval          = 2 * time.Minute
-	watcherBatchDelay              = 500 * time.Millisecond
-	deferredStartupSyncGracePeriod = 30 * time.Second
+	periodicSyncInterval        = 15 * time.Minute
+	telemetryDailyCheckInterval = time.Hour
+	unwatchedPollInterval       = 2 * time.Minute
+	watcherBatchDelay           = 500 * time.Millisecond
 )
+
+// deferredStartupSyncGracePeriod is how long a daemon that skipped its initial
+// sync waits for a foreground request before syncing anyway.
+var deferredStartupSyncGracePeriod = 30 * time.Second
 
 const (
 	// archiveAuditInterval is the daily cadence for the full-archive audit: a
@@ -392,9 +395,9 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 
 	var ingestion *daemonIngestion
 	var frictionReviews *frictionReviewer
-	if !hosted && cfg.Friction.Enabled {
+	if !hosted && !archiveOnly && cfg.Friction.Enabled {
 		frictionReviews = newFrictionReviewer()
-		emitter = notifyTeeEmitter{primary: emitter, notify: frictionReviews.Notify}
+		emitter = sync.NotifyTeeEmitter{Primary: emitter, Notify: frictionReviews.Notify}
 	}
 
 	var engine *sync.Engine
@@ -421,6 +424,7 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 			BlockedResultCategories: cfg.ResultContentBlockedCategories,
 			ArchiveContent:          cfg.ArchiveContent,
 			FrictionEnabled:         cfg.Friction.Enabled,
+			NoTrailerScan:           cfg.NoTrailerScan,
 			Emitter:                 emitter,
 			DeferStartupMaintenance: deferStartupMaintenance(
 				skipInitialSync || startupRebuild, workerAfterListen,
@@ -432,7 +436,7 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		})
 		defer engine.Close()
 		if frictionReviews != nil {
-			frictionReviews.start(ctx, engine, idleTracker)
+			frictionReviews.start(ctx, func() *sync.Engine { return engine }, idleTracker)
 			defer frictionReviews.stop()
 			// Review sessions left stale before this start, such as an
 			// archive that has just enabled the setting.
@@ -714,13 +718,9 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		planRestart := func(ctx context.Context, current config.Config) (*foregroundRestartError, error) {
 			args := serveBackgroundArgsWithNoSync(serveReplacementArgs(opts.RestartArgs, current), cfg.NoSync)
 			args = append(args, serveHandoffPortArgs(0, restartExplicitPort)...)
-			flags := newServeCommand().Flags()
-			if err := flags.Parse(args); err != nil {
-				return nil, fmt.Errorf("parsing replacement flags: %w", err)
-			}
-			replacement, err := config.LoadSettingsRestartConfig(current, flags)
+			flags, replacement, err := loadServeReplacement(args, current)
 			if err != nil {
-				return nil, fmt.Errorf("loading replacement config: %w", err)
+				return nil, err
 			}
 			if err := prepareBackgroundReplacement(ctx, &replacement, nil, false); err != nil {
 				return nil, err
@@ -813,6 +813,9 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 	if ingestion != nil {
 		srvOpts = append(srvOpts, server.WithIngestionFreshness(ingestion))
 	}
+	if frictionReviews != nil && engine == nil {
+		srvOpts = append(srvOpts, server.WithOnDemandSyncDone(frictionReviews.Notify))
+	}
 	srv = server.New(cfg, database, engine, srvOpts...)
 	if !hosted && !database.ReadOnly() && cfg.AssetsMaxMB > 0 {
 		jobs = append(jobs, assetsCapJob(cfg.DataDir, cfg.AssetsMaxMB, database, srv))
@@ -835,6 +838,13 @@ func runServe(ctx context.Context, cfg config.Config, opts serveOptions, restart
 		requestRestart(nil)
 		waitFriction()
 	}()
+
+	if frictionReviews != nil && engine == nil {
+		frictionReviews.start(ctx, srv.OnDemandSyncEngine, idleTracker)
+		defer frictionReviews.stop()
+		// Review sessions left stale before this start.
+		frictionReviews.Notify()
+	}
 
 	stopAudit := func() {}
 	if engine != nil {
@@ -4297,7 +4307,7 @@ func (r *frictionReviewer) Notify() {
 // start runs reviews for engine. Each drain holds an idle work lease, so a
 // detached daemon does not shut down partway through a review backlog.
 func (r *frictionReviewer) start(
-	ctx context.Context, engine *sync.Engine, idle *server.IdleTracker,
+	ctx context.Context, engine func() *sync.Engine, idle *server.IdleTracker,
 ) {
 	ctx, r.cancel = context.WithCancel(ctx)
 	go func() {
@@ -4308,7 +4318,11 @@ func (r *frictionReviewer) start(
 				return
 			case <-r.kick:
 			}
-			idle.Do(func() { drainFrictionReviews(ctx, engine) })
+			idle.Do(func() {
+				if e := engine(); e != nil {
+					drainFrictionReviews(ctx, e)
+				}
+			})
 		}
 	}()
 }

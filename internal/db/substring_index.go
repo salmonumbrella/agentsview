@@ -169,6 +169,29 @@ func prepareToolSubstringIndex(ctx context.Context, w *writerHandle) (bool, erro
 	return pending, tx.Commit()
 }
 
+func toolIndexState(ctx context.Context, tx *sql.Tx) (int, sql.NullString, error) {
+	var count int
+	var state sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('tool_input_trigram_fts','tool_result_trigram_fts','tool_event_trigram_fts')), (SELECT CAST(value AS TEXT) FROM stats WHERE key=?)`, toolSubstringStateKey).Scan(&count, &state); err != nil {
+		return 0, state, err
+	}
+	return count, state, nil
+}
+
+func newerToolIndex(state sql.NullString) bool {
+	return state.Valid && !strings.HasPrefix(state.String, toolSubstringVersion+":")
+}
+
+func dropToolIndexTx(ctx context.Context, tx *sql.Tx) error {
+	for _, stmt := range dropToolSubstringSQL() {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM stats WHERE key=?", toolSubstringStateKey)
+	return err
+}
+
 func prepareToolSubstringIndexTx(ctx context.Context, tx *sql.Tx) (bool, error) {
 	// Lock before reading state so concurrent builders cannot stale the snapshot.
 	if _, err := tx.ExecContext(ctx, "UPDATE stats SET value=value WHERE key=?", toolSubstringStateKey); err != nil {
@@ -194,30 +217,24 @@ func prepareToolSubstringIndexTx(ctx context.Context, tx *sql.Tx) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	var count int
-	var state sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('tool_input_trigram_fts','tool_result_trigram_fts','tool_event_trigram_fts')), (SELECT CAST(value AS TEXT) FROM stats WHERE key=?)`, toolSubstringStateKey).Scan(&count, &state); err != nil {
+	count, state, err := toolIndexState(ctx, tx)
+	if err != nil {
 		return false, err
 	}
-	if state.Valid && !strings.HasPrefix(state.String, toolSubstringVersion+":") {
+	if newerToolIndex(state) {
 		return namesPending, nil
 	}
 	if count == len(toolSubstringFields) && state.Valid && state.String == toolSubstringReady {
 		return namesPending, nil
 	}
 	if count != len(toolSubstringFields) {
-		for _, stmt := range dropToolSubstringSQL() {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return false, err
-			}
+		if err := dropToolIndexTx(ctx, tx); err != nil {
+			return false, err
 		}
 		for _, f := range toolSubstringFields {
 			if _, err := tx.ExecContext(ctx, toolSubstringDDL(f)); err != nil {
 				return false, err
 			}
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM stats WHERE key=?", toolSubstringStateKey); err != nil {
-			return false, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO stats(key,value) VALUES(?, ?)", toolSubstringStateKey, toolSubstringVersion+":0:0"); err != nil {
@@ -277,7 +294,7 @@ func buildToolSubstringBatch(ctx context.Context, w *writerHandle, builder *tool
 	if err := tx.QueryRowContext(ctx, "SELECT (SELECT CAST(value AS TEXT) FROM stats WHERE key=?)", toolSubstringStateKey).Scan(&state); err != nil {
 		return false, err
 	}
-	if state.Valid && !strings.HasPrefix(state.String, toolSubstringVersion+":") {
+	if newerToolIndex(state) {
 		// A newer build's tool index leaves nothing here to build.
 		return true, tx.Commit()
 	}
@@ -582,7 +599,15 @@ func substringIndexDropped(err error) bool {
 // searchWithSubstringCandidates chooses index filters for literals and runs
 // search with them in the same snapshot. A missing index is retried as a scan.
 func searchWithSubstringCandidates[T any](
-	ctx context.Context, db *DB, f ContentSearchFilter, literals []string,
+	ctx context.Context, db *DB, f ContentSearchFilter, groups [][]string,
+	search func(*sql.Tx, substringCandidateFilters) (T, error),
+) (T, error) {
+	return searchWithSubstringProbe(ctx, db, f, groups, nil, search)
+}
+
+func searchWithSubstringProbe[T any](
+	ctx context.Context, db *DB, f ContentSearchFilter, groups [][]string,
+	probe func(*sql.Tx) (T, bool, error),
 	search func(*sql.Tx, substringCandidateFilters) (T, error),
 ) (T, error) {
 	attempt := func() (T, error) {
@@ -592,7 +617,13 @@ func searchWithSubstringCandidates[T any](
 			return zero, err
 		}
 		defer func() { _ = snapshot.Close() }()
-		candidates, err := db.substringCandidates(ctx, snapshot.tx, f, literals, substringMaterializeLimit, toolSubstringCandidateLimit, toolSubstringInitialLimit)
+		if probe != nil {
+			out, done, err := probe(snapshot.tx)
+			if err != nil || done {
+				return out, err
+			}
+		}
+		candidates, err := db.substringCandidates(ctx, snapshot.tx, f, groups, substringMaterializeLimit, toolSubstringCandidateLimit, toolSubstringInitialLimit)
 		if err != nil {
 			var zero T
 			return zero, err
@@ -651,6 +682,32 @@ func substringIndexQuery(literals ...string) (string, bool) {
 	return strings.Join(terms, " AND "), len(terms) > 0
 }
 
+// literalEscapedQuery widens query to rows holding LiteralEscapedText.
+func literalEscapedQuery(query string) string {
+	var b strings.Builder
+	b.WriteString("(" + query + ")")
+	for _, alt := range LiteralEscapedText {
+		alternate, _ := substringIndexQuery(alt)
+		b.WriteString(" OR (" + alternate + ")")
+	}
+	return b.String()
+}
+
+func substringIndexGroupsQuery(groups [][]string) (string, bool) {
+	if len(groups) == 1 {
+		return substringIndexQuery(groups[0]...)
+	}
+	var parts []string
+	for _, group := range groups {
+		query, ok := substringIndexQuery(group...)
+		if !ok {
+			return "", false
+		}
+		parts = append(parts, "("+query+")")
+	}
+	return strings.Join(parts, " OR "), true
+}
+
 // substringFilter is an optional SQL condition and its arguments.
 type substringFilter struct {
 	sql      string
@@ -692,7 +749,7 @@ const toolSubstringGrowthFactor = 16
 // Candidate counts use the whole index; tool thresholds use the session scope.
 // The limits are parameters so tests can exercise sizing with small fixtures.
 func (db *DB) substringCandidates(
-	ctx context.Context, tx *sql.Tx, f ContentSearchFilter, literals []string, limit, toolLimit, initialToolLimit int64,
+	ctx context.Context, tx *sql.Tx, f ContentSearchFilter, groups [][]string, limit, toolLimit, initialToolLimit int64,
 ) (substringCandidateFilters, error) {
 	var out substringCandidateFilters
 	sessions, err := newContentSessions(ctx, tx, f)
@@ -703,7 +760,7 @@ func (db *DB) substringCandidates(
 	if f.SessionID != "" {
 		return out, nil
 	}
-	query, ok := substringIndexQuery(literals...)
+	query, ok := substringIndexGroupsQuery(groups)
 	if !ok {
 		return out, nil
 	}
@@ -743,6 +800,9 @@ func (db *DB) substringCandidates(
 		}
 	}
 	if hasToolSubstringIndex(ctx, tx) {
+		if f.Mode == "literal" || f.Operation != "" {
+			query = literalEscapedQuery(query)
+		}
 		initialLimit := min(initialToolLimit, toolLimit)
 		branches := []struct {
 			field               toolSubstringField
@@ -769,6 +829,10 @@ func (db *DB) substringCandidates(
 			}
 			if n == 0 {
 				branch.filter.empty = true
+				continue
+			}
+			// Common operation matches fill a page faster by scanning than by growing the candidate list.
+			if f.Operation != "" && n > initialLimit {
 				continue
 			}
 			candidateLimit := initialLimit
@@ -817,7 +881,9 @@ func (db *DB) substringCandidates(
 			}
 		}
 	}
-	out.narrow = out.sessionNarrower(f, literals, db.readAhead)
+	if f.Mode != "literal" {
+		out.narrow = out.sessionNarrower(f, groups, db.readAhead)
+	}
 	return out, nil
 }
 
@@ -848,8 +914,9 @@ func candidateFilter(temp, alias, table string, n, threshold int64) substringFil
 	return filter
 }
 
-// sessionNarrower is available only when every searched branch has a bounded candidate set.
-func (c substringCandidateFilters) sessionNarrower(f ContentSearchFilter, literals []string, readAhead func(context.Context, messageRowsQuerier, string, ...any)) func(context.Context, *sql.Tx, []string) ([]contentSession, bool, error) {
+// sessionNarrower returns nil unless every searched branch has a
+// bounded candidate set.
+func (c substringCandidateFilters) sessionNarrower(f ContentSearchFilter, groups [][]string, readAhead func(context.Context, messageRowsQuerier, string, ...any)) func(context.Context, *sql.Tx, []string) ([]contentSession, bool, error) {
 	var queries, idQueries []string
 	var count int64
 	branches := []struct {
@@ -887,9 +954,23 @@ func (c substringCandidateFilters) sessionNarrower(f ContentSearchFilter, litera
 		var args []any
 		if images {
 			conditions := []string{"c.succeeded = 1"}
-			for _, literal := range capRegexLiterals(literals) {
-				conditions = append(conditions, "instr(lower(c.text), lower(?)) > 0")
-				args = append(args, literal)
+			var alternatives []string
+			var literalArgs []any
+			for _, group := range groups {
+				var terms []string
+				for _, literal := range capRegexLiterals(group) {
+					terms = append(terms, "instr(lower(c.text), lower(?)) > 0")
+					literalArgs = append(literalArgs, literal)
+				}
+				if len(terms) == 0 {
+					alternatives = nil
+					break
+				}
+				alternatives = append(alternatives, "("+strings.Join(terms, " AND ")+")")
+			}
+			if len(alternatives) > 0 {
+				conditions = append(conditions, "("+strings.Join(alternatives, " OR ")+")")
+				args = append(args, literalArgs...)
 			}
 			conditions = append(conditions, "EXISTS (SELECT 1 FROM sessions WHERE id = o.session_id AND ("+c.sessions.where+"))")
 			args = append(args, c.sessions.args...)
@@ -1003,4 +1084,35 @@ func (db *DB) termsIndexQueries(ctx context.Context, q recallQueryRower, f Conte
 		indexed[term] = termsIndexEntry{query: query, hits: hits}
 	}
 	return indexed, nil
+}
+
+// ToolIndexReady reports whether the tool text index is built and readable.
+func (db *DB) ToolIndexReady(ctx context.Context) bool {
+	return hasToolSubstringIndex(ctx, db.getReader())
+}
+
+// DropToolIndex lets the first import defer indexing tool text until all sessions are visible.
+func (db *DB) DropToolIndex(ctx context.Context) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	tx, err := db.getWriter().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "UPDATE stats SET value=value WHERE key=?", toolSubstringStateKey); err != nil {
+		return err
+	}
+	_, state, err := toolIndexState(ctx, tx)
+	if err != nil || newerToolIndex(state) {
+		return err
+	}
+	if err := dropToolIndexTx(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	db.toolSubstringRepairPending.Store(false)
+	return nil
 }

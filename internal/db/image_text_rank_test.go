@@ -10,6 +10,7 @@ import (
 )
 
 func TestImageTextSearchPaginationByRelevance(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := testDB(t)
 	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
@@ -48,6 +49,28 @@ func TestImageTextSearchPaginationByRelevance(t *testing.T) {
 	require.Equal(t, "name", ids[6])
 	require.Equal(t, 1, ordinals["image-b"])
 	require.Equal(t, -1, ordinals["name"])
+}
+
+func TestImageAndMissingPhraseTie(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := testDB(t)
+	require.NoError(t, d.BackfillImageTextOccurrences(ctx))
+	image := testInlineImageContent()
+	insertSession(t, d, "a-message", "demo")
+	insertSession(t, d, "z-image", "demo")
+	require.NoError(t, d.InsertMessages(ctx, []Message{
+		{SessionID: "a-message", Role: "assistant", Content: "violet amber"},
+		{SessionID: "z-image", Role: "assistant", Content: "other words", ToolCalls: []ToolCall{{ToolName: "Read", ResultContent: image}}},
+	}))
+	identity, err := ocr.NewIdentity("test", "model", "revision")
+	require.NoError(t, err)
+	require.NoError(t, d.SaveImageText(ctx, RetainedToolResultImages(image)[0].SHA256, identity, "violet amber other words", false))
+	page, err := d.Search(ctx, SearchFilter{Query: "amber violet", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, page.Results, 2)
+	require.InDelta(t, page.Results[0].Rank, page.Results[1].Rank, 1e-12)
+	require.Equal(t, "a-message", page.Results[0].SessionID)
 }
 
 func TestImageTextCanOutrankMessageInSameSession(t *testing.T) {

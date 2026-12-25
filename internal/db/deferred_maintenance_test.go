@@ -15,6 +15,7 @@ import (
 )
 
 func TestWarmDaemonOpenSkipsSettledMaintenance(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	d, err := Open(ctx, path)
@@ -28,6 +29,7 @@ func TestWarmDaemonOpenSkipsSettledMaintenance(t *testing.T) {
 }
 
 func TestDeferredMaintenanceBackfillsReadPaths(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := testDB(t)
 	path := d.Path()
@@ -79,9 +81,11 @@ func TestSettledMarkerQueuesDeferredMaintenance(t *testing.T) {
 		"missing cursor index",
 		"missing cursor cache index",
 		"missing session activity index",
+		"missing pending signals index",
 		"narrow message count index",
 		"missing message reporting hour index",
 		"missing tool reporting hour index",
+		"missing recent files index",
 	} {
 		t.Run(signal, func(t *testing.T) {
 			ctx := t.Context()
@@ -98,12 +102,16 @@ func TestSettledMarkerQueuesDeferredMaintenance(t *testing.T) {
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_messages_reporting_hour`)
 			case "missing tool reporting hour index":
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_tool_result_events_reporting_hour`)
+			case "missing recent files index":
+				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_tool_calls_category_file_path`)
 			case "missing cursor cache index":
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_cursor_usage_events_cache_source`)
 			case "missing cursor index":
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_cursor_usage_events_account_time`)
 			case "missing session activity index":
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_sessions_activity`)
+			case "missing pending signals index":
+				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_sessions_signals_pending`)
 			case "narrow message count index":
 				_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_sessions_message_count; CREATE INDEX idx_sessions_message_count ON sessions(message_count)`)
 			}
@@ -124,6 +132,7 @@ func TestSettledMarkerQueuesDeferredMaintenance(t *testing.T) {
 }
 
 func TestSettledDaemonRequeuesInvalidArtifactPublications(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	d, err := Open(ctx, path)
@@ -170,6 +179,7 @@ func TestSettledDaemonRequeuesInvalidArtifactPublications(t *testing.T) {
 }
 
 func TestRepositoryProjectRepairDoesNotQueueFullMaintenance(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	d, err := Open(ctx, path)
@@ -200,6 +210,7 @@ func TestRepositoryProjectRepairDoesNotQueueFullMaintenance(t *testing.T) {
 }
 
 func TestSettledDaemonOptimizesAfterArchiveGrows(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	d, err := Open(ctx, path)
@@ -281,6 +292,7 @@ func TestInterruptedDeferredMaintenanceRetry(t *testing.T) {
 }
 
 func TestDaemonOpenDefersPushLinksScan(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -327,6 +339,7 @@ func TestDaemonOpenDefersPushLinksScan(t *testing.T) {
 }
 
 func TestDaemonOpenDefersMaintenanceAndDrains(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -477,6 +490,7 @@ func TestDaemonOpenDefersMaintenanceAndDrains(t *testing.T) {
 }
 
 func TestWarmOpenDoesNotRebuildInsightsLookupIndex(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -501,6 +515,7 @@ func TestWarmOpenDoesNotRebuildInsightsLookupIndex(t *testing.T) {
 }
 
 func TestClearImageTextFastNoOpWhenEmpty(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := testDB(t)
 	// Closing the writer proves ClearImageText does not acquire a write lock or
@@ -510,6 +525,7 @@ func TestClearImageTextFastNoOpWhenEmpty(t *testing.T) {
 }
 
 func TestClearImageTextWaitsAcrossWriterHandoff(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		d := testDB(t)
@@ -561,6 +577,7 @@ func TestClearImageTextWaitsAcrossWriterHandoff(t *testing.T) {
 }
 
 func TestDaemonUpgradePreservesStructuredPRLinksAcrossConcurrentWrite(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -629,6 +646,7 @@ func TestDaemonUpgradePreservesStructuredPRLinksAcrossConcurrentWrite(t *testing
 }
 
 func TestDeferredDialogueDedupeResumesAndRestoresTriggers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -697,6 +715,7 @@ func TestDeferredDialogueDedupeResumesAndRestoresTriggers(t *testing.T) {
 }
 
 func TestEnsureIndexColumnsTransactionSafeForConcurrentReader(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -762,6 +781,7 @@ func TestEnsureIndexColumnsTransactionSafeForConcurrentReader(t *testing.T) {
 }
 
 func TestDaemonOpenScopesLegacyDevinSourceUUIDsSynchronously(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -801,6 +821,7 @@ func TestDaemonOpenScopesLegacyDevinSourceUUIDsSynchronously(t *testing.T) {
 }
 
 func TestDeferredConversationUsageKeyBackfillInitializesNewRowsAndPublishesLegacyEdits(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -878,6 +899,7 @@ func TestDeferredConversationUsageKeyBackfillInitializesNewRowsAndPublishesLegac
 }
 
 func TestDeferredConversationUsageKeyRestoreThenTokenUpdatePublishesRevision(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -967,6 +989,7 @@ func TestDeferredConversationUsageKeyRestoreThenTokenUpdatePublishesRevision(t *
 }
 
 func TestVectorUnavailableErrorSurfacesOnSemanticAndHybridSearch(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := testDB(t)
 
@@ -1160,4 +1183,37 @@ func TestDeferredConversationUsageKeyRewrites(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestSourceFreshnessIndexDeferredOnUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	d, err := Open(ctx, path)
+	require.NoError(t, err)
+	require.NoError(t, d.UpsertSession(ctx, Session{ID: "a", Project: "p", Machine: "m", Agent: "claude"}))
+	_, err = d.getWriter().ExecContext(ctx, `DROP INDEX idx_sessions_source_freshness`)
+	require.NoError(t, err)
+	require.NoError(t, d.Close())
+
+	daemon, err := OpenDaemonWithProgress(ctx, path, config.ArchiveContentFull, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, daemon.Close()) })
+	var count int
+	indexCount := func() int {
+		require.NoError(t, daemon.getReader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_source_freshness'`).Scan(&count))
+		return count
+	}
+	require.Zero(t, indexCount())
+	require.True(t, daemon.DeferredMaintenancePending())
+	rows, err := daemon.getReader().QueryContext(ctx, sourceFreshnessSessionsQuery+`(?) AND file_path IN (SELECT value FROM json_each(?))`, "claude", `["/example"]`)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.NoError(t, daemon.RunDeferredMaintenance(ctx))
+	require.Equal(t, 1, indexCount())
+	require.False(t, daemon.DeferredMaintenancePending())
 }

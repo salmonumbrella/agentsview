@@ -33,6 +33,7 @@ type RawMessage struct {
 // Timestamp is the call's time when known; zero falls back to the
 // owning message's timestamp.
 type RawToolCall struct {
+	ToolUseID           string
 	MessageOrdinal      int
 	CallIndex           int
 	ToolName            string
@@ -76,7 +77,7 @@ type SessionInput struct {
 
 func (c RawToolCall) row() signals.ToolCallRow {
 	return signals.ToolCallRow{
-		ToolName:            c.ToolName,
+		ToolName: c.ToolName, ToolUseID: c.ToolUseID,
 		Category:            c.Category,
 		InputJSON:           c.InputJSON,
 		FilePath:            c.FilePath,
@@ -145,7 +146,7 @@ func BuildSessionInput(subjectID string, dims Dims, isSubAgent bool, msgs []RawM
 		// Interpret the producer's result here so backfill also repairs findings
 		// for already archived transcripts whose source files are gone.
 		if c.EventStatus == "completed" && isCodexPatchOutput(dims.Agent, c.ToolName, c.LastEventSource) {
-			failed = codexPatchFailed(c.LastEventContent)
+			failed = CodexPatchFailed(c.LastEventContent)
 		}
 		in.Messages = append(in.Messages, Message{
 			Ordinal: c.MessageOrdinal, Role: "tool", Text: text,

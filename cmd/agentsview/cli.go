@@ -19,6 +19,7 @@ import (
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/importer"
 	"go.kenn.io/agentsview/internal/server"
+	"go.kenn.io/agentsview/internal/timeutil"
 	"golang.org/x/term"
 )
 
@@ -310,6 +311,20 @@ func serveReplacementArgs(args []string, current config.Config) []string {
 	})
 }
 
+// loadServeReplacement resolves the flags and configuration that a restarting
+// server hands to its replacement.
+func loadServeReplacement(args []string, current config.Config) (*pflag.FlagSet, config.Config, error) {
+	flags := newServeCommand().Flags()
+	if err := flags.Parse(args); err != nil {
+		return nil, config.Config{}, fmt.Errorf("parsing replacement flags: %w", err)
+	}
+	replacement, err := config.LoadSettingsRestartConfig(current, flags)
+	if err != nil {
+		return nil, config.Config{}, fmt.Errorf("loading replacement config: %w", err)
+	}
+	return flags, replacement, nil
+}
+
 func applyServeRestartPort(cfg config.Config, port int) (config.Config, int) {
 	requestedPort := cfg.Port
 	if port > 0 {
@@ -501,11 +516,17 @@ func newPruneCommand() *cobra.Command {
 
 func newPruneCommandWithRunner(run func(context.Context, PruneConfig)) *cobra.Command {
 	var agent, project, before, firstMessage string
+	var ids []string
 	var maxMessages int
 	var dryRun, yes bool
 	cmd := &cobra.Command{
-		Use:          "prune",
-		Short:        "Delete sessions matching filters",
+		Use:   "prune",
+		Short: "Delete sessions matching filters",
+		Long: "Prune sessions from the local archive using the selected filters.\n" +
+			"Sessions it keeps also keep their subagents, unless you name them with --id.\n" +
+			"Pruning also deletes the agents' original transcript files from disk. It keeps\n" +
+			"files still used by sessions you aren't pruning, and databases where an app\n" +
+			"stores many sessions. Use --dry-run to see how many files it would delete.",
 		GroupID:      groupCore,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
@@ -513,12 +534,19 @@ func newPruneCommandWithRunner(run func(context.Context, PruneConfig)) *cobra.Co
 			if cmd.Flags().Changed("agent") && agent == "" {
 				return errors.New("--agent must not be empty")
 			}
+			if cmd.Flags().Changed("before") && !timeutil.IsValidDate(before) {
+				return cliValidationError(
+					fmt.Errorf("invalid --before %q", before),
+					"use a valid calendar date as YYYY-MM-DD",
+				)
+			}
 			var mm *int
 			if maxMessages != -1 {
 				mm = &maxMessages
 			}
 			run(cmd.Context(), PruneConfig{
 				Filter: db.PruneFilter{
+					IDs:          ids,
 					Agent:        agent,
 					Project:      project,
 					MaxMessages:  mm,
@@ -532,6 +560,7 @@ func newPruneCommandWithRunner(run func(context.Context, PruneConfig)) *cobra.Co
 		},
 	}
 	cmd.Flags().StringVar(&agent, "agent", "", "Exact agent name; includes matching trash")
+	cmd.Flags().StringArrayVar(&ids, "id", nil, "Exact session ID, including trash (repeatable)")
 	cmd.Flags().StringVar(&project, "project", "", "Sessions whose project contains this substring")
 	cmd.Flags().IntVar(&maxMessages, "max-messages", -1, "Sessions with at most N user messages")
 	cmd.Flags().StringVar(&before, "before", "", "Sessions that ended before this date (YYYY-MM-DD)")

@@ -63,6 +63,7 @@ func timedCall(category, toolUseID, started, completed string) ToolCall {
 }
 
 func TestConversationExportToolSummaryTotalsStoredCalls(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "chat",
 		// Two overlapping commands: 10:01:00-10:01:40 and 10:01:20-10:02:00.
@@ -75,6 +76,11 @@ func TestConversationExportToolSummaryTotalsStoredCalls(t *testing.T) {
 		ToolCall{ToolName: "Skill", Category: "Skill", ToolUseID: "skill-3", SkillName: "commit"},
 		ToolCall{ToolName: "Skill", Category: "Skill", ToolUseID: "skill-4", SkillName: "  "},
 	)
+	msgs, err := d.GetAllMessages(t.Context(), "chat")
+	require.NoError(t, err)
+	require.Len(t, msgs, 2)
+	msgs[0].DirectSkills = SkillInvocations{{SkillName: "review-change"}, {SkillName: "review-change"}}
+	require.NoError(t, d.ReplaceSessionMessages(t.Context(), "chat", msgs))
 	// Sync pays nothing for the journal until the archive's first export.
 	var journaled int
 	require.NoError(t, d.getReader().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM conversation_tool_changes`).Scan(&journaled))
@@ -101,7 +107,7 @@ func TestConversationExportToolSummaryTotalsStoredCalls(t *testing.T) {
 			{Category: "Read", Calls: 1, Observed: 1, Errored: 0, Timed: 1, DurationMs: 20_000},
 			{Category: "Skill", Calls: 4, Observed: 0, Errored: 0, Timed: 0, DurationMs: 0},
 		},
-		Skills: []ConversationSkillUse{{Name: "commit", Calls: 1}, {Name: "review-change", Calls: 2}},
+		Skills: []ConversationSkillUse{{Name: "commit", Calls: 1}, {Name: "review-change", Calls: 4}},
 	}, *change.ToolSummary)
 	assert.Len(t, others, 2, "the two messages are still listed")
 
@@ -117,6 +123,7 @@ func TestConversationExportToolSummaryTotalsStoredCalls(t *testing.T) {
 }
 
 func TestConversationExportToolSummaryCatchesUpAfterWalkWithoutIt(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "first", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "a"})
 	toolSession(t, d, "second", ToolCall{ToolName: "Read", Category: "Read", ToolUseID: "b"})
@@ -364,6 +371,7 @@ func TestConversationExportToolSummaryIsUnavailableUnderUsagePolicy(t *testing.T
 }
 
 func TestConversationExportToolSummaryFollowsMeasuredTime(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "chat",
 		timedCall("Bash", "a", "2026-03-01T10:00:10Z", "2026-03-01T10:01:10Z"),
@@ -426,6 +434,7 @@ func TestConversationExportToolSummaryFollowsMeasuredTime(t *testing.T) {
 }
 
 func TestConversationExportToolSummaryAfterRebuildListsEverySession(t *testing.T) {
+	t.Parallel()
 	source := testDB(t)
 	toolSession(t, source, "one", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "a"})
 	_, _, _ = toolSummaryChanges(t, source, ConversationExportOptions{ToolSummaries: true})
@@ -444,6 +453,7 @@ func TestConversationExportToolSummaryAfterRebuildListsEverySession(t *testing.T
 }
 
 func TestConversationExportToolSummaryOfCopiedSession(t *testing.T) {
+	t.Parallel()
 	source := testDB(t)
 	toolSession(t, source, "copied", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "a"})
 	_, err := source.ExportConversationChanges(t.Context(), ConversationExportOptions{})
@@ -463,6 +473,7 @@ func TestConversationExportToolSummaryOfCopiedSession(t *testing.T) {
 }
 
 func TestConversationExportToolSummaryOnArchiveFromOlderVersion(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "chat", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "a"})
 	_, _, checkpoint := toolSummaryChanges(t, d, ConversationExportOptions{})
@@ -509,6 +520,7 @@ func TestConversationExportToolSummaryOnArchiveFromOlderVersion(t *testing.T) {
 }
 
 func TestConversationExportToolSummaryOfRemovedSessions(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "trashed", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "a"})
 	toolSession(t, d, "deleted", ToolCall{ToolName: "Bash", Category: "Bash", ToolUseID: "b"})
@@ -550,6 +562,7 @@ func TestConversationExportToolSummaryOfRemovedSessions(t *testing.T) {
 }
 
 func TestConversationRepositoriesCheckpoint(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	first := export.ProjectReference{DisplayLabel: "app", Identity: &export.ProjectIdentity{Key: "app", Kind: export.ProjectKindGitRemote, RootKey: "private-root"}}
 	second := export.ProjectReference{DisplayLabel: "lib", Identity: &export.ProjectIdentity{Key: "lib", Kind: export.ProjectKindGitRemote}}
@@ -588,6 +601,7 @@ func TestConversationRepositoriesCheckpoint(t *testing.T) {
 }
 
 func TestConversationRepositoriesSkipTouchWithoutIdentity(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "chat", ToolCall{ToolName: "Read", ToolUseID: "call", RepositoryTouches: []export.ProjectReference{
 		{DisplayLabel: "unknown"},
@@ -613,6 +627,7 @@ func TestConversationRepositoriesCursorKeepsFlag(t *testing.T) {
 }
 
 func TestConversationRepositoriesReplayKeepsSummaryRevision(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	toolSession(t, d, "chat", ToolCall{ToolName: "Read", ToolUseID: "call", RepositoryTouches: []export.ProjectReference{
 		{DisplayLabel: "app", Identity: &export.ProjectIdentity{Key: "app", Kind: export.ProjectKindGitRemote}},

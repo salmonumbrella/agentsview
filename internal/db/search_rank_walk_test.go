@@ -60,12 +60,12 @@ func TestSearchRankWalkMatchesFullRanking(t *testing.T) {
 		insertMessages(t, d, userMsg(id, 2, "handler"))
 	}
 
-	walk, _, err := walkSearchRanks(ctx, d.getReader(), "messages_fts", "messages_fts.rendered MATCH ?", []any{`"handler"`}, 2, math.MinInt64)
+	walk, _, err := walkSearchRanks(ctx, d.getReader(), "messages_fts", "messages_fts.rendered MATCH ?", []any{`"handler"`}, "handler", 2, math.MinInt64)
 	require.NoError(t, err)
 	require.NotNil(t, walk, "the walk must serve a page with distinct ranks")
 	assert.False(t, walk.complete)
 
-	walk, _, err = walkSearchRanks(ctx, d.getReader(), "messages_fts", "messages_fts.rendered MATCH ?", []any{`"deploy"`}, 1, math.MinInt64)
+	walk, _, err = walkSearchRanks(ctx, d.getReader(), "messages_fts", "messages_fts.rendered MATCH ?", []any{`"deploy"`}, "deploy", 1, math.MinInt64)
 	require.NoError(t, err)
 	require.NotNil(t, walk, "the walk must finish the tie group for one session")
 	assert.True(t, walk.complete)
@@ -283,13 +283,13 @@ func TestSearchRankWalkTiers(t *testing.T) {
 	t.Run("small posting list filtered pages", func(t *testing.T) {
 		_, err := d.getWriter().ExecContext(ctx, `
 			INSERT INTO sessions(id, project, started_at, ended_at, deleted_at) VALUES
-			('page-a', 'pages', '2026-06-01', '2026-06-03', NULL),
-			('page-b', 'pages', '2026-06-01', '2026-06-02', NULL),
-			('page-c', 'pages', '2026-06-01', '2026-06-01', NULL),
-			('page-other', 'other', '2026-06-01', '2026-06-04', NULL),
-			('page-old', 'pages', '2026-05-01', '2026-05-02', NULL),
-			('page-deleted', 'pages', '2026-06-01', '2026-06-05', '2026-06-06'),
-			('page-hidden', 'pages', '2026-06-01', '2026-06-06', NULL);
+			('page-a', 'pages', '2026-06-01T00:00:00Z', '2026-06-03T00:00:00Z', NULL),
+			('page-b', 'pages', '2026-06-01T00:00:00Z', '2026-06-02T00:00:00Z', NULL),
+			('page-c', 'pages', '2026-06-01T00:00:00Z', '2026-06-01T00:00:00Z', NULL),
+			('page-other', 'other', '2026-06-01T00:00:00Z', '2026-06-04T00:00:00Z', NULL),
+			('page-old', 'pages', '2026-05-01T00:00:00Z', '2026-05-02T00:00:00Z', NULL),
+			('page-deleted', 'pages', '2026-06-01T00:00:00Z', '2026-06-05T00:00:00Z', '2026-06-06T00:00:00Z'),
+			('page-hidden', 'pages', '2026-06-01T00:00:00Z', '2026-06-06T00:00:00Z', NULL);
 			INSERT INTO messages(session_id, ordinal, role, content, is_system) VALUES
 			('page-a', 0, 'user', 'pageword alpha', 0),
 			('page-b', 0, 'user', 'pageword bravo', 0),

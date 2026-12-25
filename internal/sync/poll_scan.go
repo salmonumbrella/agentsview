@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	gosync "sync"
@@ -26,8 +27,9 @@ const (
 	// pollScanMaxChangedPaths caps changed-path work for one root. A larger
 	// change set is cheaper to reconcile than to sync path by path.
 	pollScanMaxChangedPaths = 1024
-	pollScanPageSize        = 256
 )
+
+var pollScanPageSize = 256
 
 // errPollScanIneligible means a metadata scan cannot stand in for
 // reconciliation of a root on this pass.
@@ -328,9 +330,9 @@ type pollScanResult struct {
 }
 
 // scanPollRoots lists every file the plan covers and compares it with
-// previous. Any entry the scan cannot read, a symbolic link, a platform
-// without change times, more than maxRows files, or more than maxChanged
-// changes makes the root ineligible.
+// previous. Providers may opt in to comparing regular file targets of
+// matching symlinks on non-Windows platforms. Other relevant links, unreadable
+// entries, missing change times and exceeded limits force reconciliation.
 func scanPollRoots(
 	ctx context.Context, seed maphash.Seed, plan []parser.WatchRoot,
 	previous []pollScanRow, maxRows, maxChanged int,
@@ -355,8 +357,11 @@ func scanPollRoots(
 				if pollScanLinkIgnored(path, entry.Name(), watch) {
 					continue
 				}
-				// Discovery may follow links and junctions that this scan does not.
-				return fmt.Errorf("%w: linked entry %s", errPollScanIneligible, path)
+				if !watch.FollowSymlinkFiles || runtime.GOOS == "windows" ||
+					entry.Type() != fs.ModeSymlink || !pollScanMatches(watch.IncludeGlobs, entry.Name()) {
+					return fmt.Errorf("%w: linked entry %s", errPollScanIneligible, path)
+				}
+				// Compare the target but route changes through the original link path.
 			case entry.IsDir():
 				if watch.Recursive {
 					if err := visit(path, watch); err != nil {
@@ -368,7 +373,7 @@ func scanPollRoots(
 				continue
 			}
 			signature, err := pollScanFileSignature(path, entry)
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) && entry.Type()&fs.ModeSymlink == 0 {
 				// Removed after listing: a previous row reports it as vanished.
 				continue
 			}
@@ -397,8 +402,7 @@ func scanPollRoots(
 		return nil
 	}
 	for _, watch := range plan {
-		// A linked root is a configured location, often polled for good;
-		// links below it stay ineligible.
+		// A configured root may itself be a directory link.
 		info, err := os.Stat(watch.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
