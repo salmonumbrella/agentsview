@@ -532,19 +532,24 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 }
 
 // musePersonalShellResult returns a finished shell result as its stdout, then
-// stderr, then any non-zero exit code. Any other payload, such as a background
-// start, is returned as written.
+// stderr, then any non-zero exit code or the signal that killed it. Any other
+// payload, such as a background start, is returned as written.
 func musePersonalShellResult(output string) string {
 	var result struct {
-		Stdout   *string `json:"stdout"`
-		Stderr   string  `json:"stderr"`
-		ExitCode *int    `json:"exitCode"`
+		Stdout     *string `json:"stdout"`
+		Stderr     string  `json:"stderr"`
+		ExitCode   *int    `json:"exitCode"`
+		ExitSignal *int    `json:"exitSignal"`
 	}
-	if json.Unmarshal([]byte(output), &result) != nil || result.Stdout == nil || result.ExitCode == nil {
+	if json.Unmarshal([]byte(output), &result) != nil || result.Stdout == nil ||
+		(result.ExitCode == nil && result.ExitSignal == nil) {
 		return output
 	}
 	footer := ""
-	if *result.ExitCode != 0 {
+	switch {
+	case result.ExitCode == nil:
+		footer = "[exit signal " + strconv.Itoa(*result.ExitSignal) + "]"
+	case *result.ExitCode != 0:
 		footer = "[exit code " + strconv.Itoa(*result.ExitCode) + "]"
 	}
 	return joinOnNewLine(joinOnNewLine(*result.Stdout, result.Stderr), footer)

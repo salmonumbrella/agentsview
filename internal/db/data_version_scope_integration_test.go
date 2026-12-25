@@ -2614,7 +2614,7 @@ func TestMusePersonalShellResultUpgradeReparsesInPlace(t *testing.T) {
 	const payload = `{"cwd":"/home/me","durationMs":12,"exitCode":0,"stdout":"blue.txt\nred.txt\n"}`
 	msgs, err := database.GetAllMessages(ctx, id)
 	require.NoError(t, err)
-	require.Len(t, msgs, 6)
+	require.Len(t, msgs, 7)
 	call := &msgs[1].ToolCalls[0]
 	call.ResultContent, call.ResultContentLength = payload, len(payload)
 	require.Len(t, call.ResultEvents, 1)
@@ -2639,7 +2639,7 @@ func TestMusePersonalShellResultUpgradeReparsesInPlace(t *testing.T) {
 
 	msgs, err = database.GetAllMessages(ctx, id)
 	require.NoError(t, err)
-	require.Len(t, msgs, 6, "the reparse keeps the session identity and messages")
+	require.Len(t, msgs, 7, "the reparse keeps the session identity and messages")
 	assert.Equal(t, "blue.txt\nred.txt\n", msgs[1].ToolCalls[0].ResultContent)
 }
 

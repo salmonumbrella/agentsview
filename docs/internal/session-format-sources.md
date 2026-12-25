@@ -8339,13 +8339,17 @@ schemas keep their existing ordering behavior.
   index keys.
 - **Shell results:** `exec` and `process.poll` outputs are JSON object strings
   with the command output in `stdout`, sometimes `stderr`, and a numeric
-  `exitCode`; a background start has `status` `running` and neither `stdout`
-  nor `exitCode`. Evidence is
+  `exitCode`. A command killed by a signal has a null `exitCode` and a numeric
+  `exitSignal`; a non-zero exit has no `exitSignal` key. A truncated `exec`
+  still holds the full output in `stdout`, and `tail` only repeats its end. A
+  background start has `status` `running` and neither `stdout` nor `exitCode`.
+  Evidence is
   [issue #4734](https://github.com/kenn-io/agentsview/issues/4734) and the
   Muse Personal assistant's own report of its runtime views, read 2026-12-25;
-  neither is a capture. Agentsview stores a paired result of the finished
-  shape as `stdout`, then `stderr`, then `[exit code N]` for a non-zero code,
-  and any other payload as written. Status still comes from `success`.
+  neither is a capture. Agentsview stores a paired result of the finished or
+  killed shape as `stdout`, then `stderr`, then `[exit code N]` for a non-zero
+  code or `[exit signal N]` for a kill, and any other payload as written.
+  Status still comes from `success`.
 - **Usage and cost:** None emitted. `context_window_usage` is a context
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured

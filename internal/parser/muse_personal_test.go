@@ -323,6 +323,7 @@ func TestMusePersonalShellResultText(t *testing.T) {
 		{"failed without output", "exec", `{"exitCode":1,"stdout":"","stderr":""}`, "[exit code 1]", false},
 		{"finished process poll", "process.poll", `{"status":"completed","exitCode":-1,"stdout":"built","stderr":""}`, "built\n[exit code -1]", false},
 		{"succeeded without output", "exec", `{"exitCode":0,"stdout":""}`, "", false},
+		{"killed by signal", "exec", `{"exitCode":null,"exitSignal":15,"failureKind":"subprocess.sigterm","stdout":"kite one\n","stderr":""}`, "kite one\n[exit signal 15]", false},
 		{"background start", "exec", `{"status":"running","sessionId":"proc_synthetic","note":"Synthetic note."}`, "", true},
 		{"plain text", "exec", "blue.txt\n", "", true},
 		{"broken JSON", "exec", `{"exitCode":0,"stdout":"blue`, "", true},
