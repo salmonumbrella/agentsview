@@ -29,7 +29,7 @@ func runsOnly(input string, match func(words []string) bool) bool {
 
 func scriptRunsOnly(script string, match func([]string) bool) bool {
 	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
-	if err != nil || len(file.Stmts) != 1 {
+	if err != nil || len(file.Stmts) != 1 || hasSubstitution(file) {
 		return false
 	}
 	stmt := file.Stmts[0]
@@ -55,6 +55,20 @@ func isHC(words []string, subcommand string) bool {
 	}
 	args := words[1:]
 	return args[0] == subcommand || len(args) > 1 && args[0] == "--json" && args[1] == subcommand
+}
+
+// hasSubstitution reports whether a script also runs commands through a
+// command or process substitution.
+func hasSubstitution(file *syntax.File) bool {
+	found := false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // isTerminalRead matches one command's words. capture-pane prints the screen
