@@ -8374,22 +8374,32 @@ schemas keep their existing ordering behavior.
   per first-user source; none is a capture.
   `TestMusePersonalSessionKindUsesFirstUserItem` covers sessions with no user
   item and other edge cases inline.
+  [Issue #4723](https://github.com/kenn-io/agentsview/issues/4723) is the
+  evidence for three more first-user sources that open runs with no person in
+  them: `runtime.flight_tracking` (a flight check), `runtime.event_hook` (a run
+  started by an event hook) and `runtime.muse_mail` (a mail task handed over by
+  another agent). It also reports a `runtime.proactivity` user item later in a
+  chat, a prompt asking Muse to decide whether to follow up.
 - **Agentsview:** `internal/parser/muse_personal.go` and
   `internal/parser/muse_personal_provider.go` require UUID layout and matching
   version-1 header identity. Recognized future transcript versions and
   duplicate session identities leave discovery incomplete so they cannot
   authorize raw custody tombstones. Sessions use `muse-personal:<session_id>`.
   Visible assistant commentary participates in dialogue search and export. The
-  first user item, in sequence order, classifies the session. Scheduled and
+  first user item, in sequence order, classifies the session. Scheduled,
+  event-hook, flight-check and
   upkeep sources are stored as `session_kind` `muse-background` and count as
-  automated at any message count. `runtime.browser_input`, plain-`runtime`
+  automated at any message count. `runtime.browser_input`,
+  `runtime.muse_mail`, plain-`runtime`
   sessions whose first line is one of the two assignment openers and
   plain-`runtime` subagent envelopes are stored as `non-interactive`, which
   makes them Subagent workers. A subagent envelope needs the whole banner as
   its first line. The envelope is that line plus the `- Field: value.` lines
   after it. When its `- Requester agent id:` lines name exactly one other
   session, the run links to it as its parent; otherwise the worker stays
-  parentless. All other sessions keep an empty kind. Items are sorted by
+  parentless. All other sessions keep an empty kind; in those, a later
+  `runtime.proactivity` user item is stored as a system message and left out
+  of the user message count. Items are sorted by
   sequence before pairing; ties keep physical order. Only byte-identical
   same-sequence records are deduplicated. A checkpoint is anchored after the
   highest preceding physical item sequence; it does not replay nested history

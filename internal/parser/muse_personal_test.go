@@ -80,16 +80,21 @@ func TestMusePersonalSourceSessionKind(t *testing.T) {
 		{"runtime-self-improvement", SessionKindMuseBackground, 1},
 		{"runtime-feed", SessionKindMuseBackground, 1},
 		{"runtime-proactivity", SessionKindMuseBackground, 1},
+		{"runtime-flight-tracking", SessionKindMuseBackground, 1},
+		{"runtime-event-hook", SessionKindMuseBackground, 1},
 		// Delegated browser work and subagent runs are headless workers.
 		{"runtime-browser-input", SessionKindNonInteractive, 1},
 		{"runtime-subagent", SessionKindNonInteractive, 1},
 		{"runtime-carry-out", SessionKindNonInteractive, 2},
 		{"runtime-task-updates", SessionKindNonInteractive, 1},
+		{"runtime-muse-mail", SessionKindNonInteractive, 1},
 		// Conversations with the person. A context item can come before the
 		// first user item and carry a different source.
 		{"chat-after-context-stamp", "", 2},
 		{"voice-call", "", 1},
 		{"onboarding", "", 1},
+		// Muse's later follow-up prompt is not a second user message.
+		{"chat-later-proactivity", "", 1},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join("testdata", "muse_personal", "sources", tc.fixture+".jsonl"))
@@ -163,6 +168,33 @@ func TestMusePersonalSessionKindUsesFirstUserItem(t *testing.T) {
 			sess := out.Results[0].Result.Session
 			assert.Equal(t, tc.wantKind, sess.SessionKind)
 			assert.Equal(t, tc.wantFirst, sess.FirstMessage, "the preview comes from the same first user item")
+		})
+	}
+	// In a chat, a later proactivity item is Muse prompting itself. A run keeps
+	// its later prompts.
+	const followUp = "[AFTER THE CONVERSATION] Decide whether to follow up."
+	for _, tc := range []struct {
+		name, firstSource string
+		wantRole          RoleType
+		wantUsers         int
+	}{
+		{"later proactivity in a voice chat", "runtime.voice_audio", RoleSystem, 1},
+		{"later proactivity in a background run", "scheduler.cron", RoleUser, 2},
+		{"later proactivity in a delegated run", "runtime.browser_input", RoleUser, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := musePersonalTestProvider(t, item(0, tc.firstSource, "user", "hello")+item(1, "runtime.proactivity", "user", followUp))
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			result := out.Results[0].Result
+			require.Len(t, result.Messages, 2)
+			later := result.Messages[1]
+			assert.Equal(t, tc.wantRole, later.Role)
+			assert.Equal(t, tc.wantRole == RoleSystem, later.IsSystem)
+			assert.Equal(t, followUp, later.Content)
+			assert.Equal(t, "runtime.proactivity", later.SourceType)
+			assert.Equal(t, tc.wantUsers, result.Session.UserMessageCount)
+			assert.Equal(t, "hello", result.Session.FirstMessage)
 		})
 	}
 }

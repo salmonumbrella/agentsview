@@ -164,14 +164,16 @@ func (record *musePersonalRecord) UnmarshalJSON(data []byte) error {
 }
 
 // musePersonalBackgroundSources are the item sources Muse stamps on the first
-// user item of scheduled jobs and of its own upkeep. These runs are automated,
-// like roborev.
+// user item of scheduled jobs, hook-started runs, flight checks and its own
+// upkeep. These runs are automated, like roborev.
 var musePersonalBackgroundSources = map[string]bool{
 	"scheduler.cron":           true,
 	"runtime.action":           true,
 	"runtime.self_improvement": true,
 	"runtime.feed":             true,
 	"runtime.proactivity":      true,
+	"runtime.flight_tracking":  true,
+	"runtime.event_hook":       true,
 }
 
 // musePersonalSubagentBanner is the whole first line of a Muse subagent run's
@@ -248,14 +250,15 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 }
 
 // musePersonalSessionKind classifies a session from its first user item.
-// Delegated work and subagent runs are headless workers: the non-interactive
-// kind makes them Subagent sessions. Real conversations use plain runtime,
-// voice sources or runtime.onboarding and keep an empty kind.
+// Delegated work, including mail tasks from another agent, and subagent runs are
+// headless workers: the non-interactive kind makes them Subagent sessions. Real
+// conversations use plain runtime, voice sources or runtime.onboarding and keep
+// an empty kind.
 func musePersonalSessionKind(source, content string) string {
 	switch {
 	case musePersonalBackgroundSources[source]:
 		return SessionKindMuseBackground
-	case source == "runtime.browser_input":
+	case source == "runtime.browser_input", source == "runtime.muse_mail":
 		return SessionKindNonInteractive
 	case musePersonalSubagentEnvelope(source, content), musePersonalAssignment(source, content):
 		return SessionKindNonInteractive
@@ -492,6 +495,11 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 			}
 		}
 		msg.ContentLength = len(msg.Content)
+		// In a chat, a later proactivity item is Muse prompting itself.
+		if msg.Role == RoleUser && rec.Source == "runtime.proactivity" && sess.UserMessageCount > 0 && sess.SessionKind == "" {
+			msg.Role = RoleSystem
+			msg.IsSystem = true
+		}
 		if msg.Role == RoleUser {
 			sess.UserMessageCount++
 			if sess.UserMessageCount == 1 {
