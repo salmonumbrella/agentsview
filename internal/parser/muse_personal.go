@@ -283,7 +283,7 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 	if err != nil {
 		return nil, nil, err
 	}
-	sess := &ParsedSession{ID: "muse-personal:" + h.SessionID, SourceSessionID: h.SessionID, SourceVersion: "1", Agent: AgentMusePersonal, Machine: machine, StartedAt: h.CreatedAt, EndedAt: h.CreatedAt, TranscriptFidelity: "full", File: FileInfo{Path: path, Size: info.Size(), Mtime: info.ModTime().UnixNano()}}
+	sess := &ParsedSession{ID: "muse-personal:" + h.SessionID, SourceSessionID: h.SessionID, SourceVersion: "1", Project: "muse_personal", Agent: AgentMusePersonal, Machine: machine, StartedAt: h.CreatedAt, EndedAt: h.CreatedAt, TranscriptFidelity: "full", File: FileInfo{Path: path, Size: info.Size(), Mtime: info.ModTime().UnixNano()}}
 	// Freeze the observed length so concurrent appends are retried as one full
 	// source. Check framing separately because the shared reader discards the
 	// delimiter when it skips an oversized line.
