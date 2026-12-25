@@ -957,6 +957,18 @@ func TestExtractProjectFromCwdWithBranch(t *testing.T) {
 			want:   "my_app",
 		},
 		{
+			name:   "HerdrWorktreeFlat",
+			cwd:    filepath.FromSlash("/Users/user-a/.herdr/worktrees/kites/fix-tail"),
+			branch: "fix/tail",
+			want:   "kites",
+		},
+		{
+			name:   "HerdrWorktreeSubdir",
+			cwd:    filepath.FromSlash("/Users/user-a/.herdr/worktrees/kites/fix-tail/cmd/app"),
+			branch: "fix/tail",
+			want:   "kites",
+		},
+		{
 			name: "GenericClientGitHubWorktree",
 			cwd: filepath.FromSlash(
 				"/Users/user-a/.config/worktree-client/worktrees/github.com/example-org/sampleapp/pr-205",
