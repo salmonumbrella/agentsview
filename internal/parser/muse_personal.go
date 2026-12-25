@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 const (
@@ -264,6 +266,42 @@ func musePersonalSessionKind(source, content string) string {
 	}
 }
 
+// musePersonalWidgetMarker is where Muse draws a widget's buttons or card
+// inside a reply.
+var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:[^\[\]\s]+\]\]`)
+
+// musePersonalOptionList writes create_options choices one per line inside a
+// code fence, so Markdown in a label, such as "__init__", shows as written.
+func musePersonalOptionList(arguments string) string {
+	var lines []string
+	for _, option := range gjson.Get(arguments, "options").Array() {
+		lines = append(lines, "• "+option.Str)
+	}
+	return "```\n" + strings.Join(lines, "\n") + "\n```"
+}
+
+// musePersonalShowWidgets replaces each widget marker outside Markdown code
+// with that widget's list, or a short label when there is none. Muse puts a
+// marker on its own line, so the list needs no added newlines.
+func musePersonalShowWidgets(reply string, lists map[string]string) string {
+	markers := musePersonalWidgetMarker.FindAllStringIndex(reply, -1)
+	if markers == nil {
+		return reply
+	}
+	for _, code := range markdownCodeRanges([]byte(reply)) {
+		markers = slices.DeleteFunc(markers, func(m []int) bool { return code.Start <= m[0] && m[0] < code.Stop })
+	}
+	// Back to front, so earlier positions stay valid.
+	for _, m := range slices.Backward(markers) {
+		shown := "[Widget]"
+		if list := lists[reply[m[0]+len("[[hatch_widget:"):m[1]-2]]; list != "" {
+			shown = list
+		}
+		reply = reply[:m[0]] + shown + reply[m[1]:]
+	}
+	return reply
+}
+
 // parseMusePersonalSession streams original records into the supported normalized
 // projection. Opaque metadata stays in raw custody, never arbitrary system text.
 func parseMusePersonalSession(ctx context.Context, path, machine string) (*ParsedSession, []ParsedMessage, error) {
@@ -397,6 +435,7 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 	// decoded projection; raw lines and opaque payloads are never retained.
 	// Unsequenced boundaries stay after their preceding sequence high-water mark.
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].order < entries[j].order })
+	widgetLists := make(map[string]string)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -438,13 +477,20 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					msg.Content = musePersonalUnsupportedContent
 				}
 				if !strings.HasPrefix(msg.SourceSubtype, "unsupported:") {
-					msg.Content = item.Text
+					// Only the assistant's own text places widgets.
+					shown := func(text string) string {
+						if msg.Role != RoleAssistant {
+							return text
+						}
+						return musePersonalShowWidgets(text, widgetLists)
+					}
+					msg.Content = shown(item.Text)
 					if item.Type == "message_parts" {
 						var parts []string
 						for _, part := range item.Parts {
 							switch part.Type {
 							case "text":
-								parts = append(parts, part.Text)
+								parts = append(parts, shown(part.Text))
 							case "file_ref":
 								parts = append(parts, fmt.Sprintf("[File: %s (%s), path: %s]", part.Filename, part.MimeType, part.Path))
 							default:
@@ -478,6 +524,9 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					}
 					call := &messages[candidates[0]].ToolCalls[0]
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
+					if call.ToolName == "create_options" && item.Success {
+						widgetLists[gjson.Get(item.Output, "widget_id").Str] = musePersonalOptionList(call.InputJSON)
+					}
 					delete(pending, item.CallID)
 					continue
 				}

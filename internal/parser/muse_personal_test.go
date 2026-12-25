@@ -311,6 +311,46 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalWidgetMarkers(t *testing.T) {
+	t.Parallel()
+	const (
+		marker = "[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]"
+		other  = "[[hatch_widget:widget-00000000-8888-4777-8666-555555555555]]"
+	)
+	for _, tc := range []struct {
+		name, tool, role, text, want string
+		success                      bool
+		file                         string
+	}{
+		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n```\n• [x] Confirm\n• __init__\n```", true, ""},
+		{"unclosed marker", "create_options", "assistant", "[[hatch_widget:broken\n\n" + other, "[[hatch_widget:broken\n\n[Widget]", true, ""},
+		{"failed result", "create_options", "assistant", marker, "[Widget]", false, ""},
+		{"other widget", "ui.create_navigation_widget", "assistant", "Look:\n\n" + marker, "Look:\n\n[Widget]", true, ""},
+		{"inline code", "create_options", "assistant", "`" + marker + "` draws them.\n\n" + marker + "\n\nTell me which.", "`" + marker + "` draws them.\n\n```\n• [x] Confirm\n• __init__\n```\n\nTell me which.", true, ""},
+		{"text part beside a file", "create_options", "assistant", "Pick a kite:\n\n" + marker, "Pick a kite:\n\n```\n• [x] Confirm\n• __init__\n```\n[File: kites.txt (text/plain), path: files/kites.txt]", true, "kites.txt"},
+		{"user text", "create_options", "user", marker, marker, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const arguments = `{"options":["[x] Confirm","__init__"]}`
+			output := fmt.Sprintf(`{"ok":%t,"kind":"option","widget_id":"widget-99999999-8888-4777-8666-555555555555","embed_token":%q}`, tc.success, marker)
+			reply := fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)
+			if tc.file != "" {
+				reply = fmt.Sprintf(`{"type":"message_parts","role":%q,"parts":[{"type":"text","text":%q},{"type":"file_ref","filename":%q,"mime_type":"text/plain","path":%q}]}`, tc.role, tc.text, tc.file, "files/"+tc.file)
+			}
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"c","name":%q,"arguments":%q}`, tc.tool, arguments))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"c","output":%q,"success":%t}`, output, tc.success))+
+					musePersonalTestItem(2, reply))
+			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
+			require.Len(t, msgs, 2)
+			assert.Equal(t, tc.want, msgs[1].Content)
+			assert.Equal(t, tc.want, *msgs[1].DialogueText)
+			assert.Equal(t, len(tc.want), msgs[1].ContentLength)
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)
