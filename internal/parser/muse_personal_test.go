@@ -256,6 +256,7 @@ func TestMusePersonalTitles(t *testing.T) {
 		{"photo with blank text parts", "runtime", photo + "," + text("") + "," + text(" "), "", "kite.jpg", photoLine + "\n\n "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			p, _ := musePersonalTestProvider(t, fmt.Sprintf(`{"type":"item","seq":0,"source":%q,"created_at":"2026-10-05T15:04:06Z","item":{"type":"message_parts","role":"user","parts":[%s]}}`+"\n", tc.source, tc.parts))
 			out := musePersonalTestParse(t, p)
 			require.Len(t, out.Results, 1)
