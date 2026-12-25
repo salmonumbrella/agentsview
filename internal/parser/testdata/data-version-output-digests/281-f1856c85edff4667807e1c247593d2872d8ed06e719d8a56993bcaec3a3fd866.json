@@ -1,0 +1,9 @@
+{
+  "version": 281,
+  "digest": "f1856c85edff4667807e1c247593d2872d8ed06e719d8a56993bcaec3a3fd866",
+  "providers": {
+    "claude": {
+      "project/pasted_content.jsonl": "0536c80f6dffeaa1e1cf129bf258e4c455806e1c5d17c46ffc7dd68981219e50"
+    }
+  }
+}

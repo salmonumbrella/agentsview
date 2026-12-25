@@ -192,6 +192,11 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	279: {parser.AgentCline, parser.AgentGoose, parser.AgentForge, parser.AgentRooCode, parser.AgentZCode, parser.AgentKiloLegacy, parser.AgentQwen, parser.AgentCopilot},
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
+	282: {
+		parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate,
+		parser.AgentMuse, parser.AgentFx, parser.AgentOpenClaude, parser.AgentTau,
+		parser.AgentDeepSeekHarness, parser.AgentCodexCloud, parser.AgentOpenCodeReview,
+	},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -213,6 +218,8 @@ var dataVersionSessionScopes = map[int]string{
 	269: transcriptContains("<user_shell_command>"),
 	275: transcriptContains("bashExecution"),
 	281: transcriptContains("history_base"),
+	// The other providers change only in their title, which can be matched directly.
+	282: "CASE WHEN agent IN ('claude', 'cowork', 'qoder', 'icodemate') THEN " + transcriptContains("<pasted_content") + " ELSE first_message GLOB '<pasted_content id=*' END",
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.

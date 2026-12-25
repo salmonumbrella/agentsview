@@ -1802,7 +1802,7 @@ func extractMessagesFrom(
 				// internal/db/analytics.go) don't count these as
 				// assistant replies. is_system + source_subtype
 				// let the UI and filters route them correctly.
-				messages = append(messages, ParsedMessage{
+				msg := ParsedMessage{
 					Ordinal:          ordinal,
 					Role:             RoleUser,
 					Content:          text,
@@ -1816,7 +1816,9 @@ func extractMessagesFrom(
 					SourceParentUUID: e.parentUuid,
 					IsSidechain:      gjson.Get(e.line, "isSidechain").Bool(),
 					PromptSource:     strings.Clone(gjson.Get(e.line, "promptSource").Str),
-				})
+				}
+				images.appendTo(&msg)
+				messages = append(messages, msg)
 				ordinal++
 				continue
 			}
@@ -2489,8 +2491,8 @@ func queuedCommandMessage(
 	q claudeAttachment,
 ) ParsedMessage {
 	q.prompt = stripLeadingClaudeSystemReminderContent(q.prompt)
-	if subtype := classifyClaudeSystemMessage(q.prompt); subtype != "" {
-		return ParsedMessage{
+	if subtype := classifyClaudeUserMessage("", q.prompt); subtype != "" {
+		msg := ParsedMessage{
 			Role:          RoleUser,
 			Content:       q.prompt,
 			Timestamp:     q.timestamp,
@@ -2500,6 +2502,8 @@ func queuedCommandMessage(
 			SourceSubtype: subtype,
 			PromptSource:  q.promptSource,
 		}
+		q.images.appendTo(&msg)
+		return msg
 	}
 	subtype := "queued_command"
 	if isHarnessMessage(q.prompt) {
@@ -3322,7 +3326,7 @@ func extractMessagesContext(
 		// these as inputs, not assistant replies.
 		if e.entryType == "user" {
 			if subtype := classifyClaudeUserMessage(e.line, text); subtype != "" {
-				emit(ParsedMessage{
+				msg := ParsedMessage{
 					Ordinal:          ordinal,
 					Role:             RoleUser,
 					Content:          text,
@@ -3336,7 +3340,9 @@ func extractMessagesContext(
 					SourceParentUUID: e.parentUuid,
 					IsSidechain:      gjson.Get(e.line, "isSidechain").Bool(),
 					PromptSource:     strings.Clone(gjson.Get(e.line, "promptSource").Str),
-				})
+				}
+				images.appendTo(&msg)
+				emit(msg)
 				continue
 			}
 			// The VS Code extension sometimes prepends an IDE-context
@@ -3818,6 +3824,10 @@ func firstMessageAndUserCountContext(
 		userCount++
 		preview, _ := SplitUserImageLines(m.Content)
 		if firstMsg == "" && !IsSkippablePreviewCommand(preview) {
+			// Titles drop a paste wrapper; stored content keeps it.
+			if body, ok := unwrapClaudePastedContent(preview); ok {
+				preview = body
+			}
 			if m.claudeChannelOrigin {
 				preview = claudeChannelPreview(preview)
 			}
@@ -3952,8 +3962,33 @@ func extractCompactSummary(line string) string {
 	return content.Str
 }
 
+var claudePastedContentOpenRe = regexp.MustCompile(`^<pasted_content id="([0-9a-f]{4})">\n`)
+
+// unwrapClaudePastedContent returns the body of a message that is one complete
+// <pasted_content> wrapper. Typed text beside a wrapper, or a second wrapper,
+// leaves the message as it is.
+func unwrapClaudePastedContent(content string) (string, bool) {
+	text := strings.TrimSpace(content)
+	open := claudePastedContentOpenRe.FindStringSubmatch(text)
+	if open == nil {
+		return "", false
+	}
+	end := "\n</pasted_content id=\"" + open[1] + "\">"
+	body, ok := strings.CutSuffix(text[len(open[0]):], end)
+	if !ok || strings.Contains(body, end) {
+		return "", false
+	}
+	return body, true
+}
+
 func classifyClaudeUserMessage(line, content string) string {
 	if gjson.Get(line, "origin.kind").Str == "peer" {
+		return "peer_message"
+	}
+	// Peer messages can arrive by paste. Nothing else about a pasted body is
+	// classified: it is the user's text.
+	if body, ok := unwrapClaudePastedContent(content); ok &&
+		classifyClaudeSystemMessage(body) == "peer_message" {
 		return "peer_message"
 	}
 	return classifyClaudeSystemMessage(content)

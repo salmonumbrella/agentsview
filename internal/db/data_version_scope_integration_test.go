@@ -4360,6 +4360,75 @@ func TestLocalCommandUpgradeReparsesInPlace(t *testing.T) {
 	}
 }
 
+func TestPastedContentUpgradeReparsesInPlace(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(282))
+	ctx := t.Context()
+	root := t.TempDir()
+	const wrapped = "<pasted_content id=\"ab12\">\nPlease mend the kite\n</pasted_content id=\"ab12\">"
+	// encoding/json writes "<" as \u003c; Claude Code writes it unescaped.
+	escaped, err := json.Marshal(wrapped)
+	require.NoError(t, err)
+	for id, content := range map[string]string{"raw": fmt.Sprintf("%q", wrapped), "escaped": string(escaped), "plain": `"Hello"`} {
+		line := fmt.Sprintf(`{"type":"user","uuid":"u1","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":%s}}`, content)
+		dbtest.WriteTestFile(t, filepath.Join(root, "project", id+".jsonl"), []byte(line+"\n"))
+	}
+	// Tau narrows on the stored title, which keeps the wrapper on one line.
+	tauRoot := t.TempDir()
+	for id, content := range map[string]string{"wrapped": wrapped, "plain": "Hello", "untitled": "Hello"} {
+		lines := fmt.Sprintf(`{"type":"session_info","id":"s1","cwd":"/work/kite"}`+"\n"+
+			`{"type":"message","id":"u1","parent_id":"s1","message":{"role":"user","content":%q}}`+"\n", content)
+		dbtest.WriteTestFile(t, filepath.Join(tauRoot, "project", id+".jsonl"), []byte(lines))
+	}
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}, parser.AgentTau: {tauRoot}}, DisableFilesystemProjectDiscovery: true}
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 6, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+	const allIDs = "SELECT group_concat(id) FROM (SELECT id FROM sessions ORDER BY id)"
+	var before, after string
+	require.NoError(t, database.Reader().QueryRow(ctx, allIDs).Scan(&before))
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			"UPDATE sessions SET data_version = 281, first_message = 'stale'",
+			`UPDATE sessions SET first_message = '<pasted_content id="ab12"> Please mend the kite </pasted_content id="ab12">' WHERE id = 'tau:wrapped'`,
+			"UPDATE sessions SET first_message = NULL WHERE id = 'tau:untitled'",
+			"PRAGMA user_version = 281",
+		} {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolatedWithArchiveContent(ctx, path, config.ArchiveContentFull)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	require.False(t, database.NeedsResync())
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	assert.Equal(t, 3, stats.Synced)
+	assert.Equal(t, 3, stats.Skipped)
+	require.NoError(t, database.Reader().QueryRow(ctx, allIDs).Scan(&after))
+	assert.Equal(t, before, after)
+	for id, want := range map[string]string{
+		"raw": "Please mend the kite", "escaped": "Please mend the kite", "plain": "stale",
+		"tau:wrapped": "Please mend the kite", "tau:plain": "stale",
+	} {
+		session, err := database.GetSessionFull(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		require.NotNil(t, session.FirstMessage, id)
+		assert.Equal(t, want, *session.FirstMessage, id)
+	}
+	untitled, err := database.GetSessionFull(ctx, "tau:untitled")
+	require.NoError(t, err)
+	require.NotNil(t, untitled)
+	assert.Nil(t, untitled.FirstMessage)
+}
+
 func TestArchivedOpenCodeSubagentUsage(t *testing.T) {
 	t.Run("in place", func(t *testing.T) { checkArchivedOpenCodeUsage(t, false) })
 	t.Run("full rebuild", func(t *testing.T) { checkArchivedOpenCodeUsage(t, true) })

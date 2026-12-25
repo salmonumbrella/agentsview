@@ -1,0 +1,6 @@
+{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00Z","message":{"role":"user","content":"<pasted_content id=\"ab12\">\n<cross-session-message from=\"uds:/tmp/synthetic/peer.sock\" from-name=\"synthetic-peer\">\nSynthetic peer request.\n</cross-session-message>\n</pasted_content id=\"ab12\">"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-12-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"Reviewing."}]}}
+{"type":"attachment","uuid":"q1","parentUuid":"a1","timestamp":"2026-12-01T10:00:02Z","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"<pasted_content id=\"ab12\">\nPlease mend the kite\n</pasted_content id=\"ab12\">"}}
+{"type":"user","uuid":"u2","parentUuid":"a1","timestamp":"2026-12-01T10:00:03Z","message":{"role":"user","content":"<pasted_content id=\"ab12\">\nPlease fly the kite\n</pasted_content id=\"ab12\">"}}
+{"type":"assistant","uuid":"a2","parentUuid":"u2","timestamp":"2026-12-01T10:00:04Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}
+{"type":"user","uuid":"u3","parentUuid":"a2","timestamp":"2026-12-01T10:00:05Z","message":{"role":"user","content":"Explain this wrapper:\n<pasted_content id=\"ab12\">\ntext\n</pasted_content id=\"ab12\">"}}
