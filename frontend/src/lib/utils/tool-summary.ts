@@ -1,7 +1,7 @@
 // ABOUTME: Builds a structured one-line summary for a tool call header.
 // ABOUTME: Pure; reads input_json + result_content, conservative on counts.
 import type { DbToolCall as ToolCall } from "../api/generated/index.js";
-import { editLines, isAbsolutePath, pathDisplayValue } from "./tool-params.js";
+import { editLines, editTexts, isAbsolutePath, pathDisplayValue } from "./tool-params.js";
 
 const MAX = 100;
 
@@ -183,8 +183,7 @@ export function summarizeToolCall(toolCall: ToolCall): string | null {
   if (key === "Edit") {
     const file = fileArg(toolCall, p);
     if (!file) return null;
-    const oldS = p.old_string ?? p.oldString;
-    const newS = p.new_string ?? p.newString;
+    const { oldStr: oldS, newStr: newS } = editTexts(p);
     let suffix = "";
     if (typeof oldS === "string" && typeof newS === "string") {
       const added = editLines(newS).length;

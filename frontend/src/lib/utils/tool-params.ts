@@ -210,6 +210,19 @@ export function editLines(text: string): string[] {
   return body.split("\n");
 }
 
+/** The text an edit replaces and its replacement, under whichever names the
+ *  agent gave them. */
+export function editTexts(params: Params): { oldStr: unknown; newStr: unknown } {
+  // Claude Code: old_string/new_string; OpenCode: oldString/newString (camelCase);
+  // Muse Personal: old_text/new_text
+  return {
+    oldStr:
+      params.old_string ?? params.old_str ?? params.oldString ?? params.oldStr ?? params.old_text,
+    newStr:
+      params.new_string ?? params.new_str ?? params.newString ?? params.newStr ?? params.new_text,
+  };
+}
+
 /** Generate displayable content from input params when
  *  the regex-captured content is empty. */
 export function generateFallbackContent(toolName: string, params: Params): string | null {
@@ -222,9 +235,7 @@ export function generateFallbackContent(toolName: string, params: Params): strin
   const isEdit = toolName === "Edit" || params.command === "strReplace";
   if (isEdit) {
     const lines: string[] = [];
-    // Claude Code: old_string/new_string; OpenCode: oldString/newString (camelCase)
-    const oldStr = params.old_string ?? params.old_str ?? params.oldString ?? params.oldStr;
-    const newStr = params.new_string ?? params.new_str ?? params.newString ?? params.newStr;
+    const { oldStr, newStr } = editTexts(params);
     // Kiro IDE: pre-computed unified diff from Go parser
     const diffText = params.diff;
     if (!lines.length && typeof diffText === "string" && diffText) return diffText;
@@ -314,8 +325,7 @@ function copyTextFor(name: string, params: Params): string | null {
   if (name === "Edit" || params.command === "strReplace") {
     const diff = params.diff ?? params.patch ?? params.patch_text ?? params.patchText;
     if (typeof diff === "string" && diff) return diff;
-    const oldStr = params.old_string ?? params.old_str ?? params.oldString ?? params.oldStr;
-    const newStr = params.new_string ?? params.new_str ?? params.newString ?? params.newStr;
+    const { oldStr, newStr } = editTexts(params);
     if (oldStr != null || newStr != null) {
       const oldText = paramText(oldStr ?? "");
       const newText = paramText(newStr ?? "");

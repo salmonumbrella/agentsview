@@ -296,8 +296,11 @@ describe("extractToolParamMeta", () => {
 });
 
 describe("generateFallbackContent", () => {
-  it("renders and copies newline-terminated edits without extra lines", () => {
-    const params = { file_path: "a.txt", old_string: "red\n", new_string: "blue\n" };
+  it.each([
+    { file_path: "a.txt", old_string: "red\n", new_string: "blue\n" },
+    // Muse Personal
+    { path: "kite.md", old_text: "red\n", new_text: "blue\n" },
+  ])("renders and copies newline-terminated edits without extra lines", (params) => {
     const expected = "@@ -1,1 +1,1 @@\n-red\n+blue";
     expect(generateFallbackContent("Edit", params)).toBe(expected);
     expect(toolCopyText("Edit", "Edit", params)).toBe(expected);

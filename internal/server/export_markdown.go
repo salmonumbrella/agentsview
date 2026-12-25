@@ -599,8 +599,8 @@ func editDiff(
 		if patch != "" {
 			return finish(patch), []string{patchKey}
 		}
-		oldKey, oldText := firstField(params, "old_string", "old_str", "oldString", "oldStr")
-		newKey, newText := firstField(params, "new_string", "new_str", "newString", "newStr")
+		oldKey, oldText := firstField(params, "old_string", "old_str", "oldString", "oldStr", "old_text")
+		newKey, newText := firstField(params, "new_string", "new_str", "newString", "newStr", "new_text")
 		if oldText != "" || newText != "" {
 			var oldLines, newLines []string
 			for line := range strings.Lines(oldText) {
