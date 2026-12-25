@@ -2596,7 +2596,7 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 }
 
 func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
-	scope := db.ScopedDataVersionProviders(281, 282)
+	scope := db.ScopedDataVersionProviders(282, 283)
 	assert.ElementsMatch(t, []parser.AgentType{parser.AgentMusePersonal}, scope)
 	version := db.CurrentDataVersion()
 	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
@@ -2628,7 +2628,7 @@ func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
 	require.Equal(t, 2, stats.Synced)
 	engine.Close()
 
-	// Reproduce the version-281 archive: the call named no child session.
+	// Reproduce the version-282 archive: the call named no child session.
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
 		for _, query := range []string{
 			`UPDATE tool_calls SET subagent_session_id = NULL`,
