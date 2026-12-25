@@ -1645,8 +1645,13 @@ appear as boundaries without deleting earlier history. File references stay as
 inert text: AgentsView never opens their recorded paths. A final line still
 being written delays publication until it is complete.
 
-AgentsView does not infer titles, public model names, token usage, or costs from
-these files. The only parent links come from a subagent run's
+Muse Personal writes no session names. AgentsView names a scheduled run by the
+`job_id` line of its `[WORKER TASK]` header and a subagent run by its `- Label:`
+field. A session with neither is listed by its first message: the typed text,
+or the file names when there is no text.
+
+AgentsView does not infer public model names, token usage, or costs from these
+files. The only parent links come from a subagent run's
 `- Requester agent id:` field; see [Activity](/docs/activity/).
 Context-window snapshots and opaque metadata stay in raw custody. The maintainer
 [format evidence](https://github.com/kenn-io/agentsview/blob/main/docs/internal/session-format-sources.md#muse-personal-muse-personal)

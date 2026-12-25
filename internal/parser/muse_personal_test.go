@@ -116,7 +116,7 @@ func TestMusePersonalSessionKindUsesFirstUserItem(t *testing.T) {
 		return fmt.Sprintf(`{"type":"item","seq":%d,%s"created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":%q,"text":%q}}`+"\n", seq, sourceField, role, text)
 	}
 	const (
-		banner   = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status."
+		banner   = musePersonalTestBanner
 		subagent = banner + "\n\nSummarize the notes."
 		carryOut = "Carry out this assignment end to end, then report the result.\n\nRead the status page."
 		task     = "## Task and updates\nRead the status page."
@@ -171,7 +171,7 @@ func TestMusePersonalSubagentParentLink(t *testing.T) {
 	const (
 		parent   = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
 		other    = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
-		envelope = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status.\n"
+		envelope = musePersonalTestBanner + "\n"
 	)
 	t.Run("fixture", func(t *testing.T) {
 		body, err := os.ReadFile(filepath.Join("testdata", "muse_personal", "sources", "runtime-subagent.jsonl"))
@@ -229,6 +229,46 @@ func TestMusePersonalSubagentParentLink(t *testing.T) {
 	}
 }
 
+func TestMusePersonalTitles(t *testing.T) {
+	t.Parallel()
+	const (
+		workerTask = "[WORKER TASK]\njob_id: kite-weather\nmode: task\n\nThe scheduled task is described below."
+		envelope   = musePersonalTestBanner + "\n"
+		labelled   = envelope + "- Depth: 1/2.\n- Label: Count kites.\n\nCount the kites."
+		question   = "What kind of kite is this?"
+		photoLine  = "[File: kite.jpg (image/jpeg), path: workspace/user/files/kite.jpg]"
+		photo      = `{"type":"file_ref","mime_type":"image/jpeg","filename":"kite.jpg","path":"workspace/user/files/kite.jpg"}`
+	)
+	text := func(body string) string { return fmt.Sprintf(`{"type":"text","text":%q}`, body) }
+	for _, tc := range []struct {
+		name, source, parts, wantName, wantFirst, wantContent string
+	}{
+		{"scheduled run", "scheduler.cron", text(workerTask), "kite-weather", workerTask, workerTask},
+		{"worker task header on another source", "runtime", text(workerTask), "", workerTask, workerTask},
+		{"job id without the header", "scheduler.cron", text("job_id: kite-weather"), "", "job_id: kite-weather", "job_id: kite-weather"},
+		{"job id after the header", "scheduler.cron", text("[WORKER TASK]\nmode: task\n\njob_id: kite-weather"), "", "[WORKER TASK]\nmode: task\n\njob_id: kite-weather", "[WORKER TASK]\nmode: task\n\njob_id: kite-weather"},
+		{"labelled subagent run", "runtime", text(labelled), "Count kites", labelled, labelled},
+		{"label after a malformed requester", "runtime", text(envelope + "- Requester agent id: kite.\n- Label: Count kites."), "Count kites", envelope + "- Requester agent id: kite.\n- Label: Count kites.", envelope + "- Requester agent id: kite.\n- Label: Count kites."},
+		{"label only in the delegated task", "runtime", text(envelope + "- Depth: 1/2.\n\n- Label: Count kites."), "", envelope + "- Depth: 1/2.\n\n- Label: Count kites.", envelope + "- Depth: 1/2.\n\n- Label: Count kites."},
+		{"label outside a subagent envelope", "runtime", text("- Label: Count kites."), "", "- Label: Count kites.", "- Label: Count kites."},
+		{"photo and question", "runtime", photo + "," + text(question), "", question, photoLine + "\n" + question},
+		{"photo without text", "runtime", photo, "", "kite.jpg", photoLine},
+		{"photo with blank text parts", "runtime", photo + "," + text("") + "," + text(" "), "", "kite.jpg", photoLine + "\n\n "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := musePersonalTestProvider(t, fmt.Sprintf(`{"type":"item","seq":0,"source":%q,"created_at":"2026-10-05T15:04:06Z","item":{"type":"message_parts","role":"user","parts":[%s]}}`+"\n", tc.source, tc.parts))
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			result := out.Results[0].Result
+			assert.Equal(t, tc.wantName, result.Session.SessionName)
+			assert.Equal(t, tc.wantFirst, result.Session.FirstMessage)
+			require.Len(t, result.Messages, 1)
+			assert.Equal(t, tc.wantContent, result.Messages[0].Content, "the stored message keeps every part")
+		})
+	}
+}
+
 func TestMusePersonalSessionKindWaitsForCompleteTail(t *testing.T) {
 	t.Parallel()
 	run := `{"type":"item","seq":0,"source":"scheduler.cron","created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":"user","text":"run"}}`
@@ -253,6 +293,7 @@ func TestMusePersonalHeaderFieldsMatchExactJSONNames(t *testing.T) {
 }
 
 const (
+	musePersonalTestBanner = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status."
 	musePersonalTestID     = "11111111-2222-4333-8444-555555555555"
 	musePersonalTestHeader = `{"type":"session_header","version":1,"session_id":"11111111-2222-4333-8444-555555555555","agent_id":"66666666-7777-4888-8999-000000000000","created_at":"2026-10-05T15:04:05Z"}` + "\n"
 )
