@@ -828,7 +828,7 @@ timestamps.
 ### Messages between agents
 
 When one agent sends another text with [herdr](https://github.com/herdrdev/herdr-core)'s
-`hc send`, the local app links the two transcripts. The shell call shows **Open
+`hc send`, AgentsView links the two transcripts. The shell call shows **Open
 receiving session**, and the received message's card shows **Open sending
 session**. Each link names the other agent and session and opens it at that
 message. Neither session becomes a subagent of the other.
@@ -836,9 +836,10 @@ message. Neither session becomes a subagent of the other.
 A link appears only when one send and one received message match each other and
 nothing else. To match, their text must be identical, the message's time must be
 within 10 minutes either side of the call's recorded time, and they must be in
-different sessions. Trashed sessions and history a fork copied do not count. If
-two sessions send the same short text, or a loop sends one text to several
-terminals, the other side is ambiguous and no link appears.
+different sessions. On a server reading PostgreSQL or ClickHouse, both sessions
+must also come from the same pushed archive. Trashed sessions and history a fork
+copied do not count. If two sessions send the same short text, or a loop sends
+one text to several terminals, the other side is ambiguous and no link appears.
 
 AgentsView reads the sent text from the shell call without running it, so there
 is no link when:
@@ -859,9 +860,8 @@ sent a message, but another session has a readable `hc send` with an argument
 identical to the message, within the same 10 minutes. That call gets the link,
 even if it never ran or `hc` refused it.
 
-Links come from the local SQLite archive and are worked out when a row is shown,
-so if the other session is archived later, reopen this one to see its link.
-Servers reading PostgreSQL or ClickHouse show the messages without links.
+Links are worked out when a row is shown, so if the other session is archived
+later, reopen this one to see its link.
 
 ### Tool call groups
 

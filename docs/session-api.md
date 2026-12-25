@@ -597,9 +597,8 @@ Claude Code, Codex, or Pi format sessions, its `content` keeps the
 herdr message as `[{"session_id": "...", "agent": "...", "ordinal": 3}]`. With
 `call_index`, it lists the sessions that received the `hc send` commands of that
 tool call; without it, it lists the sender of the received message at
-`ordinal`. The list is empty when no pair is certain, and on PostgreSQL and
-ClickHouse servers. The [matching rules](/docs/usage/#messages-between-agents)
-apply.
+`ordinal`. The list is empty when no pair is certain. The
+[matching rules](/docs/usage/#messages-between-agents) apply.
 
 ______________________________________________________________________
 

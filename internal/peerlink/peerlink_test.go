@@ -165,7 +165,7 @@ func TestFind(t *testing.T) {
 				for _, other := range tc.want[i] {
 					want = append(want, links[other])
 				}
-				got, err := Find(t.Context(), reader, row.session, links[i].Ordinal, callIndex)
+				got, err := Find(t.Context(), Local(reader), row.session, links[i].Ordinal, callIndex)
 				require.NoError(t, err)
 				assert.Equal(t, want, got, "row %d", i)
 			}

@@ -39,9 +39,15 @@ func TestPeerLinksRoute(t *testing.T) {
 	assert.Equal(t, []peerlink.Link{{SessionID: "lead", Agent: "claude", Ordinal: 0}},
 		links("/api/v1/sessions/worker/messages/0/peers"))
 
-	// A server reading a mirror has no local archive to match in.
+	// A server reading a replica matches the rows that store reads.
 	cfg := config.Config{Host: "127.0.0.1"}
-	mirror := server.New(cfg, readOnlyTestStore{Store: te.db}, nil)
+	mirror := server.New(cfg, peerReplica{readOnlyTestStore{Store: te.db}, peerlink.Local(te.db.Reader())}, nil)
 	te.handler = wrapTestHandler(cfg, mirror.Handler())
-	assert.Empty(t, links("/api/v1/sessions/lead/messages/0/peers?call_index=1"))
+	assert.Equal(t, receiver, links("/api/v1/sessions/lead/messages/0/peers?call_index=1"))
+}
+
+// peerReplica is a read-only store that reads peer rows itself.
+type peerReplica struct {
+	readOnlyTestStore
+	peerlink.Source
 }

@@ -25,13 +25,47 @@ type Link struct {
 // limits neither the script before the send nor the receiver's queue.
 const delivery = 10 * time.Minute
 
+// Span names the rows one read returns: the row at Ordinal of SessionID, or
+// with no SessionID, the rows timed from From up to To, both whole seconds.
+type Span struct {
+	SessionID string
+	Ordinal   int
+	From, To  time.Time
+}
+
+// Row is a stored row that can hold one end of a peer message.
+type Row struct {
+	Link
+	Archive   string // the source archive of a replica's session, else empty
+	CallIndex int
+	At        time.Time
+	Body      string // a Bash call's input, or a received message's content
+}
+
+// Source reads those rows from one store, skipping trashed sessions and
+// history a fork copied. Every replica store is a Source.
+type Source interface {
+	PeerSends(context.Context, Span) ([]Row, error)
+	PeerReceipts(context.Context, Span) ([]Row, error)
+}
+
+// Of returns store's own reads for a replica, and SQLite's queries for the
+// local archive.
+func Of(store db.Store) Source {
+	if source, ok := store.(Source); ok {
+		return source
+	}
+	return Local(store.(*db.DB).Reader())
+}
+
+// Local reads a local SQLite archive.
+func Local(reader db.Reader) Source { return archive{reader} }
+
 // end is one end of a peer message: an hc send command or the message a
 // session received.
 type end struct {
-	Link
-	callIndex int
-	at        time.Time
-	text      string
+	Row
+	text string
 }
 
 // sendsSQL reads the Bash calls that can hold an hc send. It repeats the
@@ -65,27 +99,27 @@ const (
 	atTime = `m.timestamp >= ? AND m.timestamp < ?`
 )
 
-// archive reads one local SQLite archive.
-type archive struct{ reader db.Reader }
+// finder matches the rows of one store.
+type finder struct{ source Source }
 
 // Find returns the other ends of one transcript row: the receivers of the hc
 // send commands in the tool call at callIndex, or with a nil callIndex the
 // sender of the message received at ordinal. A send and a message link only
 // when neither could pair with anything else, so both directions agree.
 func Find(
-	ctx context.Context, reader db.Reader, sessionID string, ordinal int, callIndex *int,
+	ctx context.Context, source Source, sessionID string, ordinal int, callIndex *int,
 ) ([]Link, error) {
-	a := archive{reader}
-	read, match, matchBack := a.receipts, a.sendsExplaining, a.receiptsExplainedBy
+	f := finder{source}
+	read, match, matchBack := f.receipts, f.sendsExplaining, f.receiptsExplainedBy
 	if callIndex != nil {
-		read, match, matchBack = a.sends, a.receiptsExplainedBy, a.sendsExplaining
+		read, match, matchBack = f.sends, f.receiptsExplainedBy, f.sendsExplaining
 	}
-	ends, err := read(ctx, atRow, sessionID, ordinal)
+	ends, err := read(ctx, Span{SessionID: sessionID, Ordinal: ordinal})
 	if err != nil {
 		return nil, err
 	}
 	if callIndex != nil {
-		ends = slices.DeleteFunc(ends, func(e end) bool { return e.callIndex != *callIndex })
+		ends = slices.DeleteFunc(ends, func(e end) bool { return e.CallIndex != *callIndex })
 	}
 	links := []Link{}
 	for _, here := range ends {
@@ -110,68 +144,95 @@ func Find(
 
 // canExplain reports whether send could be how received arrived.
 func canExplain(send, received end) bool {
-	wait := received.at.Sub(send.at)
-	return send.SessionID != received.SessionID && send.text == received.text &&
-		wait.Abs() <= delivery
+	wait := received.At.Sub(send.At)
+	return send.SessionID != received.SessionID && send.Archive == received.Archive &&
+		send.text == received.text && wait.Abs() <= delivery
 }
 
-func (a archive) sendsExplaining(ctx context.Context, received end) ([]end, error) {
-	from, to := timeRange(received.at.Add(-delivery), received.at.Add(delivery))
-	sends, err := a.sends(ctx, atTime, from, to)
+func (f finder) sendsExplaining(ctx context.Context, received end) ([]end, error) {
+	sends, err := f.sends(ctx, around(received.At))
 	return slices.DeleteFunc(sends, func(send end) bool { return !canExplain(send, received) }), err
 }
 
-func (a archive) receiptsExplainedBy(ctx context.Context, send end) ([]end, error) {
-	from, to := timeRange(send.at.Add(-delivery), send.at.Add(delivery))
-	receipts, err := a.receipts(ctx, atTime, from, to)
+func (f finder) receiptsExplainedBy(ctx context.Context, send end) ([]end, error) {
+	receipts, err := f.receipts(ctx, around(send.At))
 	return slices.DeleteFunc(receipts, func(received end) bool { return !canExplain(send, received) }), err
 }
 
-// timeRange widens a range to whole seconds. Stored timestamps vary in
-// fraction digits, so only a prefix without them compares correctly as text.
-func timeRange(from, to time.Time) (string, string) {
-	const second = "2006-01-02T15:04:05"
-	return from.UTC().Format(second), to.UTC().Add(time.Second).Format(second)
+// around spans the times that can match a row at that time, widened to whole
+// seconds.
+func around(at time.Time) Span {
+	return Span{
+		From: at.Add(-delivery).UTC().Truncate(time.Second),
+		To:   at.Add(delivery).UTC().Truncate(time.Second).Add(time.Second),
+	}
 }
 
-func (a archive) sends(ctx context.Context, where string, args ...any) ([]end, error) {
-	return a.ends(ctx, sendsSQL+where, parser.HerdrSentTexts, args...)
+func (f finder) sends(ctx context.Context, span Span) ([]end, error) {
+	return ends(ctx, f.source.PeerSends, span, parser.HerdrSentTexts)
 }
 
-func (a archive) receipts(ctx context.Context, where string, args ...any) ([]end, error) {
-	return a.ends(ctx, receiptsSQL+where, func(content string) []string {
+func (f finder) receipts(ctx context.Context, span Span) ([]end, error) {
+	return ends(ctx, f.source.PeerReceipts, span, func(content string) []string {
 		if text, ok := parser.HerdrPeerText(content); ok {
 			return []string{text}
 		}
 		return nil
-	}, args...)
+	})
 }
 
-// ends runs a query and returns one end for each text a row holds.
-func (a archive) ends(
-	ctx context.Context, query string, texts func(string) []string, args ...any,
+// ends reads rows and returns one end for each text a row holds.
+func ends(
+	ctx context.Context, read func(context.Context, Span) ([]Row, error),
+	span Span, texts func(string) []string,
 ) ([]end, error) {
-	rows, err := a.reader.Query(ctx, query, args...)
+	rows, err := read(ctx, span)
+	var found []end
+	for _, row := range rows {
+		for _, text := range texts(row.Body) {
+			found = append(found, end{row, text})
+		}
+	}
+	return found, err
+}
+
+// archive reads one local SQLite archive.
+type archive struct{ reader db.Reader }
+
+func (a archive) PeerSends(ctx context.Context, span Span) ([]Row, error) {
+	return a.rows(ctx, sendsSQL, span)
+}
+
+func (a archive) PeerReceipts(ctx context.Context, span Span) ([]Row, error) {
+	return a.rows(ctx, receiptsSQL, span)
+}
+
+func (a archive) rows(ctx context.Context, query string, span Span) ([]Row, error) {
+	where, args := atRow, []any{span.SessionID, span.Ordinal}
+	if span.SessionID == "" {
+		// Stored timestamps vary in fraction digits, so only a prefix without
+		// them compares correctly as text.
+		const second = "2006-01-02T15:04:05"
+		where, args = atTime, []any{span.From.Format(second), span.To.Format(second)}
+	}
+	rows, err := a.reader.Query(ctx, query+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("querying peer messages: %w", err)
 	}
 	defer rows.Close()
-	var found []end
+	var found []Row
 	for rows.Next() {
-		var e end
-		var timestamp, body string
-		if err := rows.Scan(&e.SessionID, &e.Agent, &e.Ordinal, &timestamp, &e.callIndex, &body); err != nil {
+		var r Row
+		var timestamp string
+		if err := rows.Scan(&r.SessionID, &r.Agent, &r.Ordinal, &timestamp, &r.CallIndex, &r.Body); err != nil {
 			return nil, fmt.Errorf("scanning peer message: %w", err)
 		}
 		at, ok := db.ParseStoredTimestamp(timestamp)
 		if !ok {
 			continue
 		}
-		e.at = at
-		for _, text := range texts(body) {
-			e.text = text
-			found = append(found, e)
-		}
+		r.At = at
+		found = append(found, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading peer messages: %w", err)

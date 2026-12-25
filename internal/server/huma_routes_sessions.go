@@ -548,21 +548,16 @@ type peerLinksInput struct {
 	CallIndex optionalIntParam `query:"call_index" minimum:"0" doc:"Tool call whose hc send receivers to find; omit to find the sender of a received message"`
 }
 
-// humaPeerLinks answers from the local archive only, so a server reading a
-// mirror returns no links.
+// humaPeerLinks answers from the store the server reads, local or replica.
 func (s *Server) humaPeerLinks(
 	ctx context.Context,
 	in *peerLinksInput,
 ) (*jsonOutput[[]peerlink.Link], error) {
-	database, ok := s.db.(*db.DB)
-	if !ok {
-		return &jsonOutput[[]peerlink.Link]{Body: []peerlink.Link{}}, nil
-	}
 	var callIndex *int
 	if in.CallIndex.IsSet {
 		callIndex = &in.CallIndex.Value
 	}
-	links, err := peerlink.Find(ctx, database.Reader(), in.ID, in.Ordinal, callIndex)
+	links, err := peerlink.Find(ctx, peerlink.Of(s.db), in.ID, in.Ordinal, callIndex)
 	if err != nil {
 		return nil, serverError(err)
 	}

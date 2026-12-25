@@ -47,7 +47,7 @@ func TestSentPeerMessageLinksToReceivingSession(t *testing.T) {
 	require.Zero(t, engine.SyncAll(t.Context(), nil).Failed)
 
 	call := 0
-	fromSender, err := peerlink.Find(t.Context(), database.Reader(), "sender", 1, &call)
+	fromSender, err := peerlink.Find(t.Context(), peerlink.Local(database.Reader()), "sender", 1, &call)
 	require.NoError(t, err)
 	assert.Equal(t, []peerlink.Link{{SessionID: "codex:" + receiverID, Agent: "codex", Ordinal: 0}}, fromSender)
 
