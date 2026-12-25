@@ -198,14 +198,17 @@ The sending side is a shell call running `hc send`.
 also accepts `--json` before the command. AgentsView does not parse these
 options: any readable argument of `hc send` may be the text, and only an equal
 received message links. The command reads no stdin or file and prints no session
-ID or text, so the archive pairs a send with a received message by their text
-and times. `tagged` wraps the text unchanged, and writes no tag when notes are
-off, when either side does not report its status (for a send across machines,
-only the target is checked), or for a send to itself, so those messages cannot
-be linked. Delivery waits for the terminal to be quiet and for a person's
-unfinished draft, so a message can trail its call. A merged Claude response is
-stored with its last chunk's time, so a message can also carry an earlier time
-than its call. AgentsView pairs them within 10 minutes either side of the call's
+ID or text, so AgentsView pairs a send with a received message by their text and
+times.
+
+`tagged` wraps the text unchanged. It writes no tag when notes are off, when
+either side does not report its status (for a send across machines, only the
+target is checked), or for a send to itself, so those messages cannot be linked.
+
+A message's time can fall on either side of its call's. It can be later because
+delivery waits for the terminal to be quiet and for a person's unfinished draft.
+It can be earlier because a merged Claude response is stored with its last
+chunk's time. AgentsView pairs them within 10 minutes either side of the call's
 recorded time. That limit is its own choice; the producer bounds neither the
 script before the send nor the receiver's queue.
 

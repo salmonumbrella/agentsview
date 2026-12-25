@@ -19,10 +19,10 @@ type Link struct {
 	Ordinal   int    `json:"ordinal"`
 }
 
-// delivery bounds the time between a send's stored time and its message's, in
-// either order: a merged Claude response is stored with its last chunk's time.
-// It is a judgment: herdr bounds neither the script before the send nor the
-// receiver's queue.
+// delivery is the most a send's stored time and its message's may differ, in
+// either order: a merged Claude response is stored with its last chunk's time,
+// which can be after the message arrived. The value is a judgment, since herdr
+// limits neither the script before the send nor the receiver's queue.
 const delivery = 10 * time.Minute
 
 // end is one end of a peer message: an hc send command or the message a

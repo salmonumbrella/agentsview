@@ -33,8 +33,8 @@ func HerdrSentTexts(input string) []string {
 // not parsed.
 func herdrSendText(args []*syntax.Word) []string {
 	words, _ := shellWords(args)
-	// Lit refuses quotes inside hc and send, which the substring filters on
-	// stored input would not see through.
+	// Lit rejects quotes in hc and send. The filters that pick calls to read
+	// look for the plain words, so they would miss a quoted spelling.
 	if len(words) == 0 || path.Base(args[0].Lit()) != "hc" {
 		return nil
 	}

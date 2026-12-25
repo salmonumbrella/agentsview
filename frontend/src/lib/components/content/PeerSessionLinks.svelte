@@ -13,7 +13,7 @@
     ordinal: number;
     /** The hc send call to find receivers for; undefined finds the sender of a received message. */
     callIndex?: number;
-    /** The transcript data drawn; new data asks again. */
+    /** The transcript data shown; when it changes, the links are looked up again. */
     row: unknown;
   }
 
