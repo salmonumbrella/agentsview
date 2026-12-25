@@ -8322,7 +8322,13 @@ schemas keep their existing ordering behavior.
   `details_json` history is opaque. The version-1 index has a `sessions` array
   with identity, timestamps, transcript path, sequence-space counts and
   optional context-window snapshots. Unknown index keys are ignored. Its
-  `transcript_path` is never a filesystem authority.
+  `transcript_path` is never a filesystem authority. The `todo.write` tool
+  takes a `todos` array of items with `text` and `status`, according to
+  [issue #4736](https://github.com/kenn-io/agentsview/issues/4736) and a
+  report from Muse Personal's assistant; no capture was checked. The assistant
+  reported that all 324 of its own calls have only `todos`, whose items have
+  exactly those two fields, with status `pending`, `in_progress`, `completed`,
+  `blocked` or, rarely, `cancelled`.
 - **Evidence:** `no-public-source`.
 - **Upstream:** Meta documentation was checked 2026-11-02. Searches of Meta's
   public product and developer documentation did not locate this persistence
