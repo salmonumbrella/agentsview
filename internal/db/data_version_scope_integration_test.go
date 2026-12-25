@@ -2614,7 +2614,7 @@ func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
 		dbtest.WriteTestFile(t, filepath.Join(root, "agent-"+id, "sessions", id+".jsonl"), []byte(header+items))
 	}
 	write(parent, testjsonl.JoinJSONL(
-		`{"type":"item","seq":0,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"function_call","call_id":"d1","name":"delegate","arguments":"{\"message\":\"Count the red kites.\"}"}}`,
+		`{"type":"item","seq":0,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"function_call","call_id":"d1","name":"subagent.spawn","arguments":"{\"message\":\"Count the red kites.\"}"}}`,
 		`{"type":"item","seq":1,"source":"runtime","created_at":"2026-10-05T15:04:07Z","item":{"type":"function_call_output","call_id":"d1","output":"{\"ok\":true,\"agent_id\":\"`+child+`\"}","success":true}}`,
 	))
 	// A scheduled task names no requester, so only the spawn call can link it.
@@ -2631,7 +2631,7 @@ func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
 	// Reproduce the version-281 archive: the call named no child session.
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
 		for _, query := range []string{
-			`UPDATE tool_calls SET category = 'Other', subagent_session_id = NULL`,
+			`UPDATE tool_calls SET subagent_session_id = NULL`,
 			`UPDATE tool_result_events SET subagent_session_id = NULL`,
 			`UPDATE sessions SET relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL, spawn_linked = 0`,
 			fmt.Sprintf("UPDATE sessions SET data_version = %d; PRAGMA user_version=%d", version-1, version-1),

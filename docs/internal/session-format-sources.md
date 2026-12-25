@@ -8340,18 +8340,16 @@ schemas keep their existing ordering behavior.
 - **Usage and cost:** None emitted. `context_window_usage` is a context
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured
-  parent field; see run classification and spawn results for the derived
-  parent links.
-- **Spawn results:** a `subagent.spawn` or `delegate` call returns its result as
-  a JSON `output` string such as
+  parent field; see run classification for the derived subagent parent link.
+- **Spawn results:** a `subagent.spawn` call returns its result as a JSON
+  `output` string such as
   `{"ok":true,"agent_id":"<UUID>","agent_status":"running","note":"started"}`,
   and `agent_id` is also the child's session ID. This result shape comes from
   [issue #4724](https://github.com/kenn-io/agentsview/issues/4724); there is
   no dated capture of it. When the output record has `success` true and
   `agent_id` is a UUID other than the calling session's, the call and its
-  result event link to `muse-personal:<agent_id>` and the call takes the
-  `Task` category. The link also gives the child its parent when its own
-  transcript names none.
+  result event link to `muse-personal:<agent_id>`. The link also gives the
+  child its parent when its own transcript names none.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.

@@ -317,15 +317,15 @@ func TestMusePersonalSpawnResultLinksChildSession(t *testing.T) {
 		return fmt.Sprintf(`{"ok":true,"agent_id":%q,"agent_status":"running","note":"started"}`, id)
 	}
 	for _, tc := range []struct {
-		name, tool, output     string
-		success                bool
-		wantCategory, wantLink string
+		name, tool, output string
+		success            bool
+		wantLink           string
 	}{
-		{"spawn", "subagent.spawn", result(child), true, "Task", "muse-personal:" + child},
-		{"delegate", "delegate", result(child), true, "Task", "muse-personal:" + child},
-		{"failed result", "delegate", result(child), false, "Other", ""},
-		{"invalid ID", "delegate", result("kite-counter"), true, "Other", ""},
-		{"own session", "delegate", result(musePersonalTestID), true, "Other", ""},
+		{"spawn", "subagent.spawn", result(child), true, "muse-personal:" + child},
+		{"failed result", "subagent.spawn", result(child), false, ""},
+		{"invalid ID", "subagent.spawn", result("kite-counter"), true, ""},
+		{"own session", "subagent.spawn", result(musePersonalTestID), true, ""},
+		{"delegate", "delegate", result(child), true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, _ := musePersonalTestProvider(t,
@@ -337,7 +337,6 @@ func TestMusePersonalSpawnResultLinksChildSession(t *testing.T) {
 			require.Len(t, msgs, 1)
 			require.Len(t, msgs[0].ToolCalls, 1)
 			call := msgs[0].ToolCalls[0]
-			assert.Equal(t, tc.wantCategory, call.Category)
 			assert.Equal(t, tc.wantLink, call.SubagentSessionID)
 			require.Len(t, call.ResultEvents, 1)
 			assert.Equal(t, tc.wantLink, call.ResultEvents[0].SubagentSessionID)

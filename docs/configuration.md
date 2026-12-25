@@ -1646,8 +1646,8 @@ inert text: AgentsView never opens their recorded paths. A final line still
 being written delays publication until it is complete.
 
 AgentsView does not infer titles, public model names, token usage, or costs from
-these files. Parent links come from a subagent run's `- Requester agent id:`
-field and from successful `subagent.spawn` and `delegate` results; see
+these files. The only parent links come from a subagent run's
+`- Requester agent id:` field and successful `subagent.spawn` results; see
 [Activity](/docs/activity/).
 Context-window snapshots and opaque metadata stay in raw custody. The maintainer
 [format evidence](https://github.com/kenn-io/agentsview/blob/main/docs/internal/session-format-sources.md#muse-personal-muse-personal)

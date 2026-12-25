@@ -247,11 +247,11 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 	return parent
 }
 
-// musePersonalSpawnedSession returns the session that a subagent.spawn or
-// delegate result started, or "" when the result does not name another one.
+// musePersonalSpawnedSession returns the session that a subagent.spawn result
+// started, or "" when the result does not name another one.
 // The returned agent ID is also the ID of that agent's session.
 func musePersonalSpawnedSession(tool, output, sessionID string) string {
-	if tool != "subagent.spawn" && tool != "delegate" {
+	if tool != "subagent.spawn" {
 		return ""
 	}
 	var result struct {
@@ -493,10 +493,7 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					if item.Success {
 						status, child = "completed", musePersonalSpawnedSession(call.ToolName, item.Output, h.SessionID)
 					}
-					if child != "" {
-						// The transcript view shows a child only on a Task call.
-						call.Category, call.SubagentSessionID = "Task", child
-					}
+					call.SubagentSessionID = child
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts, SubagentSessionID: child})
 					delete(pending, item.CallID)
 					continue
