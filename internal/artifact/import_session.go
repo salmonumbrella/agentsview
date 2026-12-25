@@ -355,7 +355,8 @@ func sessionFromManifest(m manifest, messages []db.Message) db.Session {
 	session.HasContextData = m.SessionHasContextData
 	session.SessionName = m.SessionName
 	session.ApplyQualitySignals(m.SessionQualitySignals.dbQualitySignals())
-	session.SecretLeakCount, session.SecretsRulesVersion = 0, ""
+	session.SecretLeakCount = 0
+	session.SecretsRulesVersion = ""
 	db.ApplyPeerMessages(&session, messages)
 	return session
 }

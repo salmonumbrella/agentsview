@@ -3830,7 +3830,7 @@ func firstMessageAndUserCountContext(
 }
 
 // openingElement reads the opening tag that starts text and returns its name
-// and the text after it. It parses that tag only.
+// and the text after it.
 func openingElement(text string, strict bool) (xml.Name, string, bool) {
 	decoder := xml.NewDecoder(strings.NewReader(text))
 	decoder.Strict = strict
