@@ -320,23 +320,31 @@ func TestMusePersonalWidgetMarkers(t *testing.T) {
 	for _, tc := range []struct {
 		name, tool, role, text, want string
 		success                      bool
+		file                         string
 	}{
-		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n" + marker, "Pick a kite:\n\n• [x] Confirm\n• Blue\n", true},
-		{"text on the marker line", "create_options", "assistant", "Pick " + marker + " now", "Pick \n• [x] Confirm\n• Blue\n now", true},
-		{"unclosed marker", "create_options", "assistant", "[[hatch_widget:broken\n" + other, "[[hatch_widget:broken\n[Widget]", true},
-		{"failed result", "create_options", "assistant", marker, "[Widget]", false},
-		{"no matching result", "create_options", "assistant", "Pick " + other, "Pick [Widget]", true},
-		{"other widget", "create_card", "assistant", "Look:\n" + marker, "Look:\n[Widget]", true},
-		{"user text", "create_options", "user", marker, marker, true},
+		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n" + marker, "Pick a kite:\n\n• [x] Confirm\n• Blue\n", true, ""},
+		{"text on the marker line", "create_options", "assistant", "Pick " + marker + " now", "Pick \n• [x] Confirm\n• Blue\n now", true, ""},
+		{"unclosed marker", "create_options", "assistant", "[[hatch_widget:broken\n" + other, "[[hatch_widget:broken\n[Widget]", true, ""},
+		{"failed result", "create_options", "assistant", marker, "[Widget]", false, ""},
+		{"no matching result", "create_options", "assistant", "Pick " + other, "Pick [Widget]", true, ""},
+		{"other widget", "create_card", "assistant", "Look:\n" + marker, "Look:\n[Widget]", true, ""},
+		{"inline code", "create_options", "assistant", "`" + marker + "` draws " + marker, "`" + marker + "` draws \n• [x] Confirm\n• Blue\n", true, ""},
+		{"fenced code", "create_options", "assistant", "```\n" + marker + "\n```\n" + other, "```\n" + marker + "\n```\n[Widget]", true, ""},
+		{"attached file name", "create_options", "assistant", "Saved.", "Saved.\n[File: " + marker + " (text/plain), path: files/" + marker + "]", true, marker},
+		{"user text", "create_options", "user", marker, marker, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			const arguments = `{"options":["[x] Confirm","Blue"]}`
 			const output = `{"ok":true,"kind":"option","widget_id":"widget-99999999-8888-4777-8666-555555555555"}`
+			reply := fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)
+			if tc.file != "" {
+				reply = fmt.Sprintf(`{"type":"message_parts","role":%q,"parts":[{"type":"text","text":%q},{"type":"file_ref","filename":%q,"mime_type":"text/plain","path":%q}]}`, tc.role, tc.text, tc.file, "files/"+tc.file)
+			}
 			p, _ := musePersonalTestProvider(t,
 				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"c","name":%q,"arguments":%q}`, tc.tool, arguments))+
 					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"c","output":%q,"success":%t}`, output, tc.success))+
-					musePersonalTestItem(2, fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)))
+					musePersonalTestItem(2, reply))
 			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
 			require.Len(t, msgs, 2)
 			assert.Equal(t, arguments, msgs[0].ToolCalls[0].InputJSON)

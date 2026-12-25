@@ -268,7 +268,7 @@ func musePersonalSessionKind(source, content string) string {
 
 // musePersonalWidgetMarker is where Muse draws a widget's buttons or card
 // inside a reply.
-var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:([^\[\]\s]+)\]\]`)
+var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:[^\[\]\s]+\]\]`)
 
 // musePersonalOptionList writes create_options choices one per line. A
 // Markdown list would turn a label such as "[x] Confirm" into a checkbox.
@@ -280,16 +280,26 @@ func musePersonalOptionList(arguments string) string {
 	return strings.Join(lines, "\n")
 }
 
-// musePersonalShowWidgets replaces each widget marker with that widget's list,
-// or a short label when there is none. The newlines keep the list apart from
-// any text on the marker's line.
-func musePersonalShowWidgets(text string, lists map[string]string) string {
-	return musePersonalWidgetMarker.ReplaceAllStringFunc(text, func(marker string) string {
-		if list := lists[marker[len("[[hatch_widget:"):len(marker)-2]]; list != "" {
-			return "\n" + list + "\n"
+// musePersonalShowWidgets replaces each widget marker outside Markdown code
+// with that widget's list, or a short label when there is none. The newlines
+// keep the list apart from any text on the marker's line.
+func musePersonalShowWidgets(reply string, lists map[string]string) string {
+	markers := musePersonalWidgetMarker.FindAllStringIndex(reply, -1)
+	if markers == nil {
+		return reply
+	}
+	for _, code := range markdownCodeRanges([]byte(reply)) {
+		markers = slices.DeleteFunc(markers, func(m []int) bool { return code.Start <= m[0] && m[0] < code.Stop })
+	}
+	// Back to front, so earlier positions stay valid.
+	for _, m := range slices.Backward(markers) {
+		shown := "[Widget]"
+		if list := lists[reply[m[0]+len("[[hatch_widget:"):m[1]-2]]; list != "" {
+			shown = "\n" + list + "\n"
 		}
-		return "[Widget]"
-	})
+		reply = reply[:m[0]] + shown + reply[m[1]:]
+	}
+	return reply
 }
 
 // parseMusePersonalSession streams original records into the supported normalized
@@ -467,13 +477,20 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					msg.Content = musePersonalUnsupportedContent
 				}
 				if !strings.HasPrefix(msg.SourceSubtype, "unsupported:") {
-					msg.Content = item.Text
+					// Only the assistant's own text places widgets.
+					shown := func(text string) string {
+						if msg.Role != RoleAssistant {
+							return text
+						}
+						return musePersonalShowWidgets(text, widgetLists)
+					}
+					msg.Content = shown(item.Text)
 					if item.Type == "message_parts" {
 						var parts []string
 						for _, part := range item.Parts {
 							switch part.Type {
 							case "text":
-								parts = append(parts, part.Text)
+								parts = append(parts, shown(part.Text))
 							case "file_ref":
 								parts = append(parts, fmt.Sprintf("[File: %s (%s), path: %s]", part.Filename, part.MimeType, part.Path))
 							default:
@@ -482,9 +499,6 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 							}
 						}
 						msg.Content = strings.Join(parts, "\n")
-					}
-					if msg.Role == RoleAssistant {
-						msg.Content = musePersonalShowWidgets(msg.Content, widgetLists)
 					}
 					visible := msg.Content
 					msg.DialogueText = &visible
