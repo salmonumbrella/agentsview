@@ -110,7 +110,7 @@ func TestRawTranscriptPrefixAcceptsAGrownSessionTotalOnTheSameTranscript(t *test
 		{"total appended on exit", func(*ingest.PreparedSession) {}, func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, true},
 		{"total grew", func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, func(p *ingest.PreparedSession) { p.SessionTotal = total(50) }, true},
 		{"total shrank", func(p *ingest.PreparedSession) { p.SessionTotal = total(50) }, func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, false},
-		{"same total", func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, false},
+		{"same total", func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, func(p *ingest.PreparedSession) { p.SessionTotal = total(42) }, true},
 		{
 			"same cost, more cache tokens", func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 100) },
 			func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 150) }, true,
@@ -121,7 +121,7 @@ func TestRawTranscriptPrefixAcceptsAGrownSessionTotalOnTheSameTranscript(t *test
 		},
 		{
 			"same cost, same tokens", func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 100) },
-			func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 100) }, false,
+			func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 100) }, true,
 		},
 		{
 			"same cost, fewer tokens", func(p *ingest.PreparedSession) { p.SessionTotal = tokens(&money.Money{Microdollars: 42}, 150) },
@@ -139,7 +139,9 @@ func TestRawTranscriptPrefixAcceptsAGrownSessionTotalOnTheSameTranscript(t *test
 			assert.Equal(t, tc.matches, matches, "earlier capture extended by the later one")
 			reverse, err := rawTranscriptPrefix(after, before)
 			require.NoError(t, err)
-			assert.False(t, matches && reverse, "two captures never extend each other")
+			if matches && reverse {
+				assert.Equal(t, before, after, "only identical captures extend each other")
+			}
 		})
 	}
 }
@@ -297,6 +299,31 @@ func TestRawTranscriptPrefixMergesEqualLengthAutomatedUpgrade(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, matches)
 	})
+}
+
+// /model counts as typed input but supplies no title, so a copy that gained
+// only that still extends the peer-titled copy.
+func TestRawTranscriptPrefixLeavesPeerTitleOut(t *testing.T) {
+	peer := db.Message{
+		Ordinal: 0, Role: "user", Content: "Mend the kite tail",
+		IsSystem: true, SourceSubtype: parser.SourceSubtypePeerMessage,
+	}
+	reply := db.Message{Ordinal: 1, Role: "assistant", Content: "Done."}
+	short := ingest.PreparedSession{
+		Session: db.Session{
+			ID: "peers", Agent: "claude", FirstMessage: new("Mend the kite tail"),
+			MessageCount: 2, PeerMessageCount: 1,
+		},
+		Messages: []db.Message{peer, reply},
+	}
+	long := short
+	long.Session.FirstMessage = nil
+	long.Session.MessageCount, long.Session.UserMessageCount = 3, 1
+	long.Messages = []db.Message{peer, reply, {Ordinal: 2, Role: "user", Content: "/model opus"}}
+
+	matches, err := rawTranscriptPrefix(short, long)
+	require.NoError(t, err)
+	assert.True(t, matches)
 }
 
 func TestRawTranscriptPrefixDirectionalGrokProvenance(t *testing.T) {

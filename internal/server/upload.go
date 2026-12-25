@@ -211,6 +211,7 @@ func sessionBatchWriteFromParsed(
 		return db.SessionBatchWrite{}, err
 	}
 	dbSess.MessageCount = len(dbMsgs)
+	db.ApplyPeerMessages(&dbSess, dbMsgs)
 
 	// Signals and Findings are intentionally not computed for uploads:
 	// the upload path does not run the sync engine's derived-data

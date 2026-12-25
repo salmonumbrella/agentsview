@@ -415,7 +415,7 @@ type listSessionsIn struct {
 	DateFrom         string   `json:"date_from,omitempty" jsonschema:"Only sessions on or after this date (YYYY-MM-DD)."`
 	DateTo           string   `json:"date_to,omitempty" jsonschema:"Only sessions on or before this date (YYYY-MM-DD)."`
 	ActiveSince      string   `json:"active_since,omitempty" jsonschema:"Only sessions active since this RFC3339 timestamp."`
-	IncludeOneShot   *bool    `json:"include_one_shot,omitempty" jsonschema:"Include one-shot sessions (a single user message). Default false."`
+	IncludeOneShot   *bool    `json:"include_one_shot,omitempty" jsonschema:"Include one-shot sessions (at most one typed prompt and one peer message). Default false."`
 	IncludeAutomated *bool    `json:"include_automated,omitempty" jsonschema:"Include automated runs identified by roborev tags or matching prompt patterns. Default false."`
 	IncludeChildren  *bool    `json:"include_children,omitempty" jsonschema:"Include child sessions."`
 	Labels           []string `json:"labels,omitempty" jsonschema:"Only sessions carrying every one of these exact labels, such as ticket=example."`
@@ -1734,7 +1734,7 @@ type compactionSummariesIn struct {
 	Cursor           string   `json:"cursor,omitempty" jsonschema:"Session cursor; resume with the same active_since."`
 	Limit            uint     `json:"limit,omitempty" jsonschema:"Sessions per page; 0 uses the default 20, max 100."`
 	IncludeAutomated *bool    `json:"include_automated,omitempty" jsonschema:"Include automated runs (default true)."`
-	IncludeOneShot   *bool    `json:"include_one_shot,omitempty" jsonschema:"Include single-prompt sessions (default true)."`
+	IncludeOneShot   *bool    `json:"include_one_shot,omitempty" jsonschema:"Include one-shot sessions (default true)."`
 	IncludeChildren  *bool    `json:"include_children,omitempty" jsonschema:"Include child sessions (default true)."`
 	ExcludeLabels    []string `json:"exclude_labels,omitempty" jsonschema:"Skip sessions with any of these exact labels."`
 	LatestOnly       *bool    `json:"latest_only,omitempty" jsonschema:"Return just the newest valid summary per session."`

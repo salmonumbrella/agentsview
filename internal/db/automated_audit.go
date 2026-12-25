@@ -135,7 +135,7 @@ func auditAutomatedFull(ctx context.Context,
 			s.id,
 			s.session_kind,
 			s.entrypoint,
-			s.first_message,
+			CASE WHEN `+FirstMessageIsPromptSQL+` THEN s.first_message END,
 			s.user_message_count,
 			s.is_automated,
 			first_user.content AS first_user_message,
@@ -180,11 +180,13 @@ const auditAutomatedMatchingHashSQL = `SELECT
 			CASE
 				WHEN s.user_message_count <= 1
 				 AND s.first_message IS NOT NULL
+				 AND ` + FirstMessageIsPromptSQL + `
 				THEN substr(CAST(s.first_message AS BLOB), 1, ?)
 			END AS first_message_prefix,
 			CASE
 				WHEN s.user_message_count <= 1
 				 AND s.first_message IS NOT NULL
+				 AND ` + FirstMessageIsPromptSQL + `
 				THEN octet_length(s.first_message)
 			END AS first_message_length
 		 FROM sessions s
@@ -281,7 +283,7 @@ func auditAutomatedMatchingHash(ctx context.Context,
 				s.id,
 				s.session_kind,
 				s.entrypoint,
-				s.first_message,
+				CASE WHEN `+FirstMessageIsPromptSQL+` THEN s.first_message END,
 				s.user_message_count,
 				s.is_automated,
 				first_user.content AS first_user_message,

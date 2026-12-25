@@ -39,6 +39,7 @@ type incrementalUpdate struct {
 	terminationStatus    *string
 	msgCount             int // total (old + new)
 	userMsgCount         int // total (old + new)
+	peerMsgCount         int // stored; the write adds the appended rows
 	fileSize             int64
 	fileMtime            int64
 	fileHash             string
@@ -824,6 +825,7 @@ func (e *Engine) tryIncrementalJSONL(
 					terminationStatus:    terminationStatus,
 					msgCount:             inc.MsgCount,
 					userMsgCount:         inc.UserMsgCount,
+					peerMsgCount:         inc.PeerMsgCount,
 					fileSize:             newOffset,
 					fileMtime:            incMtime,
 					fileHash:             incHash,
@@ -916,6 +918,10 @@ func (e *Engine) tryIncrementalJSONL(
 		lease.Release()
 		return processResult{fullParseReason: "first real prompt after empty preview"}, false
 	}
+	if !e.db.ArchiveContent().UsageOnly() && chunkChangesPeerTitle(inc, newMsgs) {
+		lease.Release()
+		return processResult{fullParseReason: "peer message title change"}, false
+	}
 
 	newUserCount := countUserMsgs(newMsgs)
 	nextOrdinal := nextParsedOrdinal(inc.NextOrdinal, newMsgs)
@@ -947,6 +953,7 @@ func (e *Engine) tryIncrementalJSONL(
 			terminationStatus:    terminationStatus,
 			msgCount:             inc.MsgCount + len(newMsgs),
 			userMsgCount:         inc.UserMsgCount + newUserCount,
+			peerMsgCount:         inc.PeerMsgCount,
 			fileSize:             newOffset,
 			fileMtime:            incMtime,
 			fileHash:             incHash,
@@ -1038,7 +1045,8 @@ func (e *Engine) tryClaudeSplitSuffixUpdate(
 		len(toolCallUpdates) > 0 || len(messageUsageUpdates) > 0 {
 		return nil, nil
 	}
-	if inc.FirstMessage == "" && chunkHasRealUserPrompt(file.Agent, suffix) {
+	if (inc.FirstMessage == "" && chunkHasRealUserPrompt(file.Agent, suffix)) ||
+		chunkChangesPeerTitle(inc, suffix) {
 		return nil, nil
 	}
 	return &incrementalUpdate{

@@ -94,6 +94,12 @@ func (e *Engine) writeIncremental(ctx context.Context,
 	msgCount := inc.msgCount - filtered
 	userFiltered := countUserMsgs(inc.msgs) - newUser
 	userMsgCount := inc.userMsgCount - userFiltered
+	peerMsgCount := inc.peerMsgCount
+	for _, m := range dbMsgs {
+		if m.SourceSubtype == parser.SourceSubtypePeerMessage {
+			peerMsgCount++
+		}
+	}
 	var endedAt *string
 	if !inc.endedAt.IsZero() {
 		s := inc.endedAt.Format(time.RFC3339Nano)
@@ -219,6 +225,7 @@ func (e *Engine) writeIncremental(ctx context.Context,
 			TerminationStatus:        inc.terminationStatus,
 			MsgCount:                 msgCount,
 			UserMsgCount:             userMsgCount,
+			PeerMsgCount:             peerMsgCount,
 			FileSize:                 inc.fileSize,
 			FileMtime:                inc.fileMtime,
 			FileHash:                 strPtr(inc.fileHash),

@@ -400,11 +400,11 @@ func refreshRawSessionAutomation(s db.Session, messages []db.Message, usageOnly 
 	if usageOnly || !rawPayloadHasPromptText(s, messages) {
 		return s.IsAutomated
 	}
-	return db.IsAutomatedTranscript(s.UserMessageCount, messages, s.FirstMessage)
+	return db.IsAutomatedTranscript(s.UserMessageCount, messages, s.PromptPreview())
 }
 
 func rawPayloadHasPromptText(s db.Session, messages []db.Message) bool {
-	if s.FirstMessage != nil && strings.TrimSpace(*s.FirstMessage) != "" {
+	if prompt := s.PromptPreview(); prompt != nil && strings.TrimSpace(*prompt) != "" {
 		return true
 	}
 	_, ok := db.FirstUserMessageContent(messages)

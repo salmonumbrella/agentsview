@@ -1588,6 +1588,10 @@ func (m *ParsedMessage) markInherited() {
 	m.HasContextTokens, m.HasOutputTokens = false, false
 }
 
+// SourceSubtypePeerMessage marks a message another agent sent into a session.
+// It is not a prompt the user typed.
+const SourceSubtypePeerMessage = "peer_message"
+
 // SourceSubtypeWithdrawn keeps rewound messages in the archive for usage and pins.
 const SourceSubtypeWithdrawn = "withdrawn"
 

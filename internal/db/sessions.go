@@ -51,7 +51,7 @@ const subagentParentRepairQueueStateKey = "subagent_parent_repair_queue_v1"
 const sessionBaseCols = `id, project, machine, agent,
 	agent_label, entrypoint, session_kind,
 	first_message, COALESCE(display_name, session_name) AS display_name, started_at, ended_at,
-	message_count, user_message_count,
+	message_count, user_message_count, peer_message_count,
 	parent_session_id, relationship_type,
 	total_output_tokens, peak_context_tokens,
 	has_total_output_tokens, has_peak_context_tokens,
@@ -98,7 +98,7 @@ const sessionLabelsSelectSQL = `(
 const sessionPruneCols = `id, project, machine, agent,
 	agent_label, entrypoint, session_kind,
 	first_message, COALESCE(display_name, session_name) AS display_name, started_at, ended_at,
-	message_count, user_message_count,
+	message_count, user_message_count, peer_message_count,
 	parent_session_id, relationship_type,
 	total_output_tokens, peak_context_tokens,
 	has_total_output_tokens, has_peak_context_tokens,
@@ -133,7 +133,7 @@ const sessionFullCols = sessionFullColsBeforeParent + "parent_session_id" + sess
 const sessionFullColsBeforeParent = `id, project, machine, agent,
 	agent_label, entrypoint, session_kind,
 	first_message, display_name, session_name, started_at, ended_at,
-	message_count, user_message_count,
+	message_count, user_message_count, peer_message_count,
 `
 
 const sessionFullColsAfterParent = `, parser_parent_session_id, ` + "relationship_type" + sessionFullColsAfterRelationship
@@ -205,7 +205,7 @@ func scanSessionRowWithSource(rs rowScanner, includeSource bool) (Session, error
 		&s.ID, &s.Project, &s.Machine, &s.Agent,
 		&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 		&s.FirstMessage, &s.DisplayName, &s.StartedAt, &s.EndedAt,
-		&s.MessageCount, &s.UserMessageCount,
+		&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 		&s.ParentSessionID, &s.RelationshipType,
 		&s.TotalOutputTokens, &s.PeakContextTokens,
 		&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -373,6 +373,7 @@ type Session struct {
 	EndedAt               *string  `json:"ended_at"`
 	MessageCount          int      `json:"message_count"`
 	UserMessageCount      int      `json:"user_message_count"`
+	PeerMessageCount      int      `json:"peer_message_count,omitempty"`
 	ParentSessionIDs      []string `json:"parent_session_ids,omitempty"`
 	ParentSessionID       *string  `json:"parent_session_id,omitempty"`
 	ParserParentSessionID *string  `json:"-"`
@@ -649,7 +650,7 @@ type SessionFilter struct {
 	MinMessages        int    // message_count >= N (0 = no filter)
 	MaxMessages        int    // message_count <= N (0 = no filter)
 	MinUserMessages    int    // user_message_count >= N (0 = no filter)
-	ExcludeOneShot     bool   // exclude sessions with user_message_count <= 1
+	ExcludeOneShot     bool   // exclude one-shot sessions
 	OneShotFilterSet   bool   // preserve an explicit one-shot exclusion with annotation filters
 	AutomatedFilterSet bool   // preserve an explicit automated exclusion with annotation filters
 	// ExcludeActiveSince keeps sessions whose last activity is at or before
@@ -1509,7 +1510,7 @@ func scanSessionFullRow(row interface{ Scan(...any) error }, id string) (*Sessio
 		&s.ID, &s.Project, &s.Machine, &s.Agent,
 		&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 		&s.FirstMessage, &s.DisplayName, &s.SessionName, &s.StartedAt, &s.EndedAt,
-		&s.MessageCount, &s.UserMessageCount,
+		&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 		&s.ParentSessionID, &s.ParserParentSessionID, &s.RelationshipType,
 		&s.TotalOutputTokens, &s.PeakContextTokens,
 		&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -1867,7 +1868,7 @@ const insertSessionSQL = `
 			id, project, machine, agent, first_message, session_name,
 			agent_label, entrypoint, session_kind,
 			started_at, ended_at, message_count,
-			user_message_count, parent_session_id,
+			user_message_count, peer_message_count, parent_session_id,
 			parser_parent_session_id,
 			relationship_type,
 			total_output_tokens, peak_context_tokens,
@@ -1884,7 +1885,7 @@ const insertSessionSQL = `
 			file_inode, file_device, file_hash,
 			pr_links, structured_pr_links, parser_relationship_type,
 			relationship_inferred
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // insertSessionIfAbsentSQL inserts a session only when its id does not already
 // exist, leaving an existing row untouched.
@@ -1909,6 +1910,7 @@ const upsertSessionBaseSQL = insertSessionSQL + `
 			ended_at = excluded.ended_at,
 			message_count = excluded.message_count,
 			user_message_count = excluded.user_message_count,
+			peer_message_count = excluded.peer_message_count,
 			parent_session_id = excluded.parent_session_id,
 			parser_parent_session_id = excluded.parser_parent_session_id,
 			relationship_type = excluded.relationship_type,
@@ -1979,9 +1981,9 @@ func sessionIsAutomated(s Session) bool {
 	return s.IsAutomated ||
 		IsAutomatedSessionMetadata(s.SessionKind, s.Entrypoint) ||
 		(s.UserMessageCount <= 1 &&
-			s.FirstMessage != nil &&
+			s.PromptPreview() != nil &&
 			SnapshotAutomationClassifier().patterns.matches(
-				*s.FirstMessage, s.acceptedPlanPrompt,
+				*s.PromptPreview(), s.acceptedPlanPrompt,
 			))
 }
 
@@ -2035,7 +2037,8 @@ func upsertSessionArgs(s Session) []any {
 		s.ID, s.Project, s.Machine, s.Agent, s.FirstMessage, s.SessionName,
 		s.AgentLabel, s.Entrypoint, s.SessionKind,
 		s.StartedAt, s.EndedAt, s.MessageCount,
-		s.UserMessageCount, s.ParentSessionID, parserParentSessionID(s),
+		s.UserMessageCount, s.PeerMessageCount,
+		s.ParentSessionID, parserParentSessionID(s),
 		s.RelationshipType,
 		s.TotalOutputTokens, s.PeakContextTokens,
 		s.HasTotalOutputTokens, s.HasPeakContextTokens,
@@ -3771,6 +3774,7 @@ type IncrementalInfo struct {
 	FileDevice           int64
 	MsgCount             int
 	UserMsgCount         int
+	PeerMsgCount         int
 	FirstMessage         string
 	TotalOutputTokens    int
 	PeakContextTokens    int
@@ -3802,6 +3806,7 @@ type IncrementalSessionUpdate struct {
 	TerminationStatus        *string
 	MsgCount                 int
 	UserMsgCount             int
+	PeerMsgCount             int
 	FileSize                 int64
 	FileMtime                int64
 	FileHash                 *string
@@ -3898,7 +3903,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 			file_size, file_mtime,
 			next_ordinal, last_entry_uuid, claude_linear_parse,
 			file_inode, file_device,
-			message_count, user_message_count,
+			message_count, user_message_count, peer_message_count,
 			first_message,
 			total_output_tokens, peak_context_tokens,
 			has_total_output_tokens, has_peak_context_tokens, s.is_truncated, s.data_version,
@@ -3936,7 +3941,7 @@ func (db *DB) GetSessionForIncremental(ctx context.Context,
 		&info.AgentLabel, &info.Entrypoint, &info.SessionKind,
 		&fs, &fm, &info.NextOrdinal, &lastEntryUUID, &linearParse,
 		&fi, &fd,
-		&info.MsgCount, &info.UserMsgCount,
+		&info.MsgCount, &info.UserMsgCount, &info.PeerMsgCount,
 		&firstMsg,
 		&info.TotalOutputTokens, &info.PeakContextTokens,
 		&info.HasTotalOutputTokens, &info.HasPeakContextTokens, &info.IsTruncated, &storedDataVersion,
@@ -4039,6 +4044,7 @@ func updateSessionIncrementalTx(ctx context.Context,
 			ended_at = COALESCE(?, ended_at),
 			message_count = ?,
 			user_message_count = ?,
+			peer_message_count = ?,
 			file_size = ?,
 			file_mtime = ?,
 			file_hash = COALESCE(?, file_hash),
@@ -4056,7 +4062,7 @@ func updateSessionIncrementalTx(ctx context.Context,
 			last_write_incremental = 1
 		WHERE id = ?`,
 		update.EndedAt, update.MsgCount, update.UserMsgCount,
-		update.FileSize, update.FileMtime,
+		update.PeerMsgCount, update.FileSize, update.FileMtime,
 		update.FileHash,
 		update.NextOrdinal, lastEntryUUID,
 		update.TotalOutputTokens, update.PeakContextTokens,
@@ -4089,6 +4095,7 @@ func updateSessionIncrementalTx(ctx context.Context,
 type messageRangeTotals struct {
 	count        int
 	userCount    int
+	peerCount    int
 	outputTokens int64
 	hasOutput    bool
 	peakContext  int64
@@ -4103,6 +4110,7 @@ func messageRangeTotalsTx(ctx context.Context,
 		SELECT COUNT(*),
 			COALESCE(SUM(role = 'user' AND is_system = 0
 				AND source_subtype <> 'tool_result'), 0),
+			COALESCE(SUM(source_subtype = '`+parser.SourceSubtypePeerMessage+`'), 0),
 			COALESCE(SUM(CASE WHEN has_output_tokens != 0
 				THEN output_tokens ELSE 0 END), 0),
 			COALESCE(MAX(has_output_tokens != 0), 0),
@@ -4112,7 +4120,7 @@ func messageRangeTotalsTx(ctx context.Context,
 		FROM messages
 		WHERE session_id = ? AND ordinal >= ?`,
 		sessionID, fromOrdinal,
-	).Scan(&t.count, &t.userCount, &t.outputTokens,
+	).Scan(&t.count, &t.userCount, &t.peerCount, &t.outputTokens,
 		&t.hasOutput, &t.peakContext, &t.hasContext)
 	if err != nil {
 		return messageRangeTotals{}, fmt.Errorf(
@@ -4150,6 +4158,7 @@ func replaceSessionIncrementalTx(ctx context.Context,
 			ended_at = COALESCE(?, ended_at),
 			message_count = message_count - ? + ?,
 			user_message_count = user_message_count - ? + ?,
+			peer_message_count = peer_message_count - ? + ?,
 			total_output_tokens = total_output_tokens - ? + ?,
 			has_total_output_tokens = CASE WHEN ? THEN (
 				SELECT COALESCE(MAX(has_output_tokens != 0), 0)
@@ -4174,6 +4183,7 @@ func replaceSessionIncrementalTx(ctx context.Context,
 		update.EndedAt,
 		removed.count, added.count,
 		removed.userCount, added.userCount,
+		removed.peerCount, added.peerCount,
 		removed.outputTokens, added.outputTokens,
 		recomputeOutput, id, added.hasOutput,
 		recomputePeak, id, added.peakContext,
@@ -6718,9 +6728,9 @@ func projectsSQL(excludeOneShot, excludeAutomated bool) string {
 		  AND deleted_at IS NULL`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = 1)"
+			q += " AND (" + NotOneShotSQL("") + " OR is_automated = 1)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -6791,9 +6801,9 @@ func agentsSQL(excludeOneShot, excludeAutomated bool) string {
 		  AND relationship_type NOT IN ('subagent', 'fork')`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = 1)"
+			q += " AND (" + NotOneShotSQL("") + " OR is_automated = 1)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -6817,9 +6827,9 @@ func (db *DB) GetMachines(
 	q := "SELECT DISTINCT machine FROM sessions WHERE deleted_at IS NULL"
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = 1)"
+			q += " AND (" + NotOneShotSQL("") + " OR is_automated = 1)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -6865,9 +6875,9 @@ func (db *DB) GetBranches(
 		  AND deleted_at IS NULL`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = 1)"
+			q += " AND (" + NotOneShotSQL("") + " OR is_automated = 1)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -6983,9 +6993,9 @@ func (db *DB) SearchBranchNames(
 	}
 	if query.ExcludeOneShot {
 		if !query.ExcludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = 1)"
+			q += " AND (" + NotOneShotSQL("") + " OR is_automated = 1)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + NotOneShotSQL("")
 		}
 	}
 	if query.ExcludeAutomated {
@@ -7183,7 +7193,7 @@ func (db *DB) FindPruneCandidates(ctx context.Context, f PruneFilter) ([]Session
 			&s.ID, &s.Project, &s.Machine, &s.Agent,
 			&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 			&s.FirstMessage, &s.DisplayName, &s.StartedAt, &s.EndedAt,
-			&s.MessageCount, &s.UserMessageCount,
+			&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 			&s.ParentSessionID, &s.RelationshipType,
 			&s.TotalOutputTokens, &s.PeakContextTokens,
 			&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -7649,7 +7659,7 @@ func (db *DB) ListSessionsModifiedBetween(
 			&s.ID, &s.Project, &s.Machine, &s.Agent,
 			&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 			&s.FirstMessage, &s.DisplayName, &s.SessionName, &s.StartedAt, &s.EndedAt,
-			&s.MessageCount, &s.UserMessageCount,
+			&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 			&s.ParentSessionID, &s.ParserParentSessionID, &s.RelationshipType,
 			&s.TotalOutputTokens, &s.PeakContextTokens,
 			&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -7858,7 +7868,7 @@ func (db *DB) ListSessionsForMirrorWindow(
 			&s.ID, &s.Project, &s.Machine, &s.Agent,
 			&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 			&s.FirstMessage, &s.DisplayName, &s.SessionName, &s.StartedAt, &s.EndedAt,
-			&s.MessageCount, &s.UserMessageCount,
+			&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 			&s.ParentSessionID, &s.ParserParentSessionID, &s.RelationshipType,
 			&s.TotalOutputTokens, &s.PeakContextTokens,
 			&s.HasTotalOutputTokens, &s.HasPeakContextTokens,

@@ -342,6 +342,11 @@ func schemaColumnMigrations() []columnMigration {
 			"adding sessions.forked_from_session_id",
 		},
 		{
+			"sessions", "peer_message_count",
+			`peer_message_count INT NOT NULL DEFAULT 0`,
+			"adding sessions.peer_message_count",
+		},
+		{
 			"sessions", "source_version",
 			`source_version TEXT NOT NULL DEFAULT ''`,
 			"adding sessions.source_version",

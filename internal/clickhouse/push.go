@@ -1598,6 +1598,7 @@ func (s *Sync) sessionRow(p sessionPayload, publication sessionPublication, vers
 		nullString(sess.FirstMessage), nullString(sess.DisplayName), nullString(sess.SessionName),
 		nullTime(sess.StartedAt), nullTime(sess.EndedAt),
 		int64(sess.MessageCount), int64(sess.UserMessageCount),
+		int64(sess.PeerMessageCount),
 		nullString(sess.FilePath), nullInt64(sess.FileSize), nullInt64(sess.FileMtime),
 		nullInt64(sess.FileInode), nullInt64(sess.FileDevice), nullString(sess.FileHash),
 		nullTime(sess.LocalModifiedAt), db.TranscriptRevisionValue(sess.TranscriptRevision),

@@ -51,7 +51,7 @@ func BuildUsageSessionFilter(f UsageFilter, b *QueryBuilder, sessionID string) [
 	falseLiteral := b.dialect.falseLiteral
 	automated := "COALESCE(s.is_automated, " + falseLiteral + ")"
 	if f.ExcludeOneShot {
-		pred := "s.user_message_count > 1"
+		pred := NotOneShotSQL("s.")
 		if scope != "human" {
 			pred = "(" + pred + " OR " + automated + " = " + b.dialect.trueLiteral + ")"
 		}

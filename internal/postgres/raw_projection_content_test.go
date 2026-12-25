@@ -209,6 +209,31 @@ func TestRawContentRevisionRetainsHiddenSemanticFields(t *testing.T) {
 	})
 }
 
+// Each set post-v1 field joins the revision, whatever its kind, except labels,
+// which the archive owns.
+func TestRawContentRevisionHashesSetPostV1SessionFields(t *testing.T) {
+	empty, err := rawContentRevision(ingest.PreparedSession{})
+	require.NoError(t, err)
+	for name := range rawPostV1SessionFields {
+		t.Run(name, func(t *testing.T) {
+			var p ingest.PreparedSession
+			switch f := reflect.ValueOf(&p.Session).Elem().FieldByName(name); f.Kind() {
+			case reflect.Int:
+				f.SetInt(2)
+			case reflect.String:
+				f.SetString("original")
+			case reflect.Slice:
+				f.Set(reflect.MakeSlice(f.Type(), 1, 1))
+			default:
+				require.Failf(t, "unhandled kind", "%s", f.Kind())
+			}
+			got, err := rawContentRevision(p)
+			require.NoError(t, err)
+			assert.Equal(t, name == "Labels", got == empty)
+		})
+	}
+}
+
 func TestRawContentRevisionIgnoresOnlyRecencyDerivedState(t *testing.T) {
 	p := ingest.PreparedSession{Session: db.Session{EndedAt: new("2026-09-11T12:00:00Z"), MessageCount: 3}, Messages: []db.Message{{Ordinal: 0, Role: "user", Content: "task"}, {Ordinal: 1, Role: "assistant", Content: "working"}, {Ordinal: 2, Role: "user", Content: "continue"}}}
 	p.Signals.Outcome, p.Signals.OutcomeConfidence = "unknown", "low"

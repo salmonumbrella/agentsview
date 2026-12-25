@@ -330,7 +330,7 @@ func decodeSessionPush(data []byte) (db.SessionPushReceipt, db.SessionBatchWrite
 		return zero, noWrite, err
 	}
 	receipt := db.SessionPushReceipt{SessionID: envelope.SessionID, SourceOrigin: m.Origin, PayloadHash: hashHex(canonical), ExternalParentSessionID: envelope.ExternalParentSessionID}
-	session := sessionFromManifest(m)
+	session := sessionFromManifest(m, messages)
 	for i := range messages {
 		messages[i].SessionID = session.ID
 		for j := range messages[i].ToolCalls {

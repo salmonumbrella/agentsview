@@ -2895,6 +2895,9 @@ func sessionPushFingerprint(
 	if sess.ForkedFromSessionID != "" {
 		fields = append(fields, "forked_from", sess.ForkedFromSessionID)
 	}
+	if sess.PeerMessageCount != 0 {
+		fields = append(fields, "peer_messages", strconv.Itoa(sess.PeerMessageCount))
+	}
 	fields = append(fields, usageEventFingerprint)
 	fields = append(fields, sess.Labels...)
 	var b strings.Builder
@@ -3122,7 +3125,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			pr_links, labels,
 			friction_count, friction_rules_version, friction_hash,
 			parser_relationship_type, relationship_inferred, spawn_linked, received_by_push,
-			forked_from_session_id,
+			forked_from_session_id, peer_message_count,
 			updated_at
 			)
 			SELECT
@@ -3143,7 +3146,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 				$52, $53, $54, $55, $56, $57, $58, $59, $60, $61,
 				$62, $63, $64, $65, $66, $67, $68,
 				$70, $71, $72, $72, $73, $74::text[], $75, $76, $77,
-				$80, $81, $82, $83, $84, NOW()
+				$80, $81, $82, $83, $84, $85, NOW()
 			WHERE NOT EXISTS (
 				SELECT 1 FROM excluded_session
 			)
@@ -3200,6 +3203,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			source_trash_includes_codex_pages = EXCLUDED.trash_includes_codex_pages,
 			message_count = EXCLUDED.message_count,
 			user_message_count = EXCLUDED.user_message_count,
+			peer_message_count = EXCLUDED.peer_message_count,
 			total_output_tokens = EXCLUDED.total_output_tokens,
 			peak_context_tokens = EXCLUDED.peak_context_tokens,
 			has_total_output_tokens = EXCLUDED.has_total_output_tokens,
@@ -3302,6 +3306,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 			OR sessions.deletion_cause IS DISTINCT FROM EXCLUDED.deletion_cause
 			OR sessions.message_count IS DISTINCT FROM EXCLUDED.message_count
 			OR sessions.user_message_count IS DISTINCT FROM EXCLUDED.user_message_count
+			OR sessions.peer_message_count IS DISTINCT FROM EXCLUDED.peer_message_count
 			OR sessions.total_output_tokens IS DISTINCT FROM EXCLUDED.total_output_tokens
 			OR sessions.peak_context_tokens IS DISTINCT FROM EXCLUDED.peak_context_tokens
 			OR sessions.has_total_output_tokens IS DISTINCT FROM EXCLUDED.has_total_output_tokens
@@ -3419,6 +3424,7 @@ func pgSessionUpsert(sess db.Session, markerID string, legacyMarkerMachines []st
 		parserRelationship, relationshipInferred, sess.SpawnLinked(),
 		options.ReceivedByPush,
 		sanitizePG(sess.ForkedFromSessionID),
+		sess.PeerMessageCount,
 	}
 	return query, args, nil
 }

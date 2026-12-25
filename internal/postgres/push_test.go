@@ -1189,6 +1189,13 @@ func TestSessionPushFingerprintDiffers(t *testing.T) {
 			},
 		},
 		{
+			name: "peer message count change",
+			modify: func(s db.Session) db.Session {
+				s.PeerMessageCount = 2
+				return s
+			},
+		},
+		{
 			name: "display name change",
 			modify: func(s db.Session) db.Session {
 				name := "new name"

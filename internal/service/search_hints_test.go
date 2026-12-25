@@ -687,3 +687,21 @@ func TestSearchContentHintsNamedSessionFailedClassProbe(t *testing.T) {
 	req := service.ContentSearchRequest{Pattern: "marker", SessionID: "s1", IncludeAutomated: true, ExcludeSystem: true}
 	assert.Empty(t, service.SearchContentHints(t.Context(), svc, req, &service.ContentSearchResult{}, false, nil))
 }
+
+func TestSearchContentHintsCountPeerSessionsAsOneShot(t *testing.T) {
+	d := dbtest.OpenTestDB(t)
+	dbtest.SeedSession(t, d, "pair", "proj", func(s *db.Session) { s.PeerMessageCount = 2 })
+	dbtest.SeedSession(t, d, "kid", "proj", func(s *db.Session) {
+		s.ParentSessionID, s.RelationshipType = new("pair"), "subagent"
+	})
+	require.NoError(t, d.InsertMessages(t.Context(), []db.Message{dbtest.UserMsg("kid", 0, "marker")}))
+	svc := service.NewDirectBackend(d, nil)
+
+	req := service.ContentSearchRequest{Pattern: "marker"}
+	res, err := svc.SearchContent(t.Context(), req)
+	require.NoError(t, err)
+	require.Empty(t, res.Matches)
+	hints := service.SearchContentHints(t.Context(), svc, req, res, true, nil)
+	require.Len(t, hints, 1)
+	assert.Equal(t, "excluded_children", hints[0].Code)
+}

@@ -51,8 +51,9 @@ The command gathers several categories of data:
 
 ## Automation scope
 
-By default, `agentsview report stats` excludes one-shot sessions (one user
-message or fewer) and automated sessions. Pass `--include-one-shot` to add
+By default, `agentsview report stats` excludes one-shot sessions (at most one
+typed prompt and at most one message from another agent) and automated
+sessions. Pass `--include-one-shot` to add
 one-shot sessions back, and pass `--include-automated` to add automated
 sessions back. Non-automated one-shot subagents count toward totals and mixes
 either way.
@@ -67,9 +68,8 @@ includes every session the command includes in the selected window.
 For the `user_messages.scope_human` distribution only, AgentsView omits
 sessions with fewer than two user messages from that distribution's mean and
 buckets because the human bucket set starts at two user messages. When those
-sessions are included, which by default requires `--include-one-shot`, they
-still contribute to `scope_all` and to the session totals according to their
-`is_automated` value.
+sessions are included, they still contribute to `scope_all` and to the session
+totals according to their `is_automated` value.
 
 ## Usage
 

@@ -2891,7 +2891,7 @@ func sessionAutomationStateTx(
 		SELECT
 			s.session_kind,
 			s.entrypoint,
-			s.first_message,
+			CASE WHEN `+FirstMessageIsPromptSQL+` THEN s.first_message END,
 			s.user_message_count,
 			s.is_automated,
 			first_user.content,

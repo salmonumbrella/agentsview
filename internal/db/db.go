@@ -873,9 +873,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 //
 // (281: omit inherited Codex fork usage-only counts.)
 // (282: count stored Crush and DeepSeek harness messages after tool pairing.)
+// (283: count peer messages and title sessions that have no typed prompt.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 282
+	dataVersion                         = 283
 )
 
 const archiveOnlyVersionBase = 1 << 20
@@ -3774,6 +3775,11 @@ func schemaColumnMigrations() []schemaColumnMigration {
 			"ALTER TABLE sessions ADD COLUMN spawn_linked INTEGER NOT NULL DEFAULT 0;" +
 				" UPDATE sessions SET spawn_linked = 1 WHERE " + legacySpawnLinkedSQL,
 		},
+		{
+			// backfillPeerMessagesTx fills it when it is added.
+			"sessions", "peer_message_count",
+			"ALTER TABLE sessions ADD COLUMN peer_message_count INTEGER NOT NULL DEFAULT 0",
+		},
 	}
 }
 
@@ -3993,14 +3999,15 @@ func applySchemaColumnMigrations(ctx context.Context, w *writerHandle, progress 
 			"creating provider_freshness side-table: %w", err)
 	}
 
-	if _, err := make(migrationColumns).applyColumnMigrations(
+	added, err := make(migrationColumns).applyColumnMigrations(
 		schemaColumnMigrations(),
 		func(query string, args ...any) rowScanner {
 			return tx.QueryRowContext(ctx, query, args...)
 		},
 		tx.Exec,
 		progress,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
 	if err := installSessionPRLinksTriggersTx(ctx, tx); err != nil {
@@ -4026,6 +4033,12 @@ func applySchemaColumnMigrations(ctx context.Context, w *writerHandle, progress 
 	}
 	if _, err := tx.ExecContext(ctx, dashboardGenerationTriggerSQL); err != nil {
 		return fmt.Errorf("installing dashboard generation triggers: %w", err)
+	}
+	// After the triggers, so the usage change journal records these rows.
+	if added["sessions.peer_message_count"] {
+		if err := backfillPeerMessagesTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("committing column migrations: %w", err)
@@ -4928,11 +4941,12 @@ END;
 const automationAuditSchemaSQL = `
 DROP TRIGGER IF EXISTS trg_sessions_automation_audit;
 CREATE TRIGGER IF NOT EXISTS trg_sessions_automation_audit
-AFTER UPDATE OF session_kind, entrypoint, first_message, user_message_count, is_automated, transcript_revision ON sessions
+AFTER UPDATE OF session_kind, entrypoint, first_message, user_message_count, peer_message_count, is_automated, transcript_revision ON sessions
 WHEN NEW.session_kind IS NOT OLD.session_kind
   OR NEW.entrypoint IS NOT OLD.entrypoint
   OR NEW.first_message IS NOT OLD.first_message
   OR NEW.user_message_count IS NOT OLD.user_message_count
+  OR NEW.peer_message_count IS NOT OLD.peer_message_count
   OR NEW.is_automated IS NOT OLD.is_automated
   OR NEW.transcript_revision IS NOT OLD.transcript_revision
 BEGIN

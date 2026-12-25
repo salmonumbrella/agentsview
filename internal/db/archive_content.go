@@ -142,7 +142,7 @@ func ProjectSessionForStoragePolicy(
 		// messages before the storage projection drops user text.
 		session.IsAutomated = sessionIsAutomated(session) ||
 			IsAutomatedTranscript(
-				session.UserMessageCount, messages, session.FirstMessage,
+				session.UserMessageCount, messages, session.PromptPreview(),
 			)
 		return sessionForStoragePolicy(session, policy), usageOnlyMessages(messages, session.Agent, false)
 	case config.ArchiveContentTranscripts:

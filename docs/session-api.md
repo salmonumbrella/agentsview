@@ -351,13 +351,14 @@ agentsview session list [flags]
 }
 ```
 
-By default, `session list` excludes one-shot, automated, and child sessions.
-When the first CLI page hides any of them, `session list` writes an advisory to
-stderr with the hidden count for each category and the flags that reveal them:
-`--include-one-shot` for one-shot sessions and `--include-automated` for
-automated sessions. For hidden child sessions, the notice names
-`--include-children` together with whichever of `--include-one-shot` and
-`--include-automated` are not already set, for example
+By default, `session list` excludes one-shot, automated, and child sessions. A
+session is one-shot when it has at most one typed prompt and at most one message
+from another agent. When the first CLI page hides any of them, `session list`
+writes an advisory to stderr with the hidden count for each category and the
+flags that reveal them: `--include-one-shot` for one-shot sessions and
+`--include-automated` for automated sessions. For hidden child sessions, the
+notice names `--include-children` together with whichever of
+`--include-one-shot` and `--include-automated` are not already set, for example
 `--include-one-shot --include-automated --include-children`. Human stdout stays
 unchanged and the JSON catalog is additive, so redirecting or piping structured
 output remains safe. The JSON `total` still describes the filtered result rather

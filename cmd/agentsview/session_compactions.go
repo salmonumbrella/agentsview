@@ -99,7 +99,7 @@ func newSessionCompactionsCommand() *cobra.Command {
 	cmd.Flags().Int("limit", service.DefaultCompactionSessionLimit, fmt.Sprintf("Sessions per page (0: default, max %d)", service.MaxCompactionSessionLimit))
 	cmd.Flags().String("cursor", "", "Resume value; use the same --active-since")
 	cmd.Flags().BoolVar(&includeAutomated, "include-automated", true, "Include automated runs with --active-since")
-	cmd.Flags().BoolVar(&includeOneShot, "include-one-shot", true, "Include single-prompt sessions with --active-since")
+	cmd.Flags().BoolVar(&includeOneShot, "include-one-shot", true, "Include one-shot sessions with --active-since")
 	cmd.Flags().BoolVar(&includeChildren, "include-children", true, "Include child sessions with --active-since")
 	cmd.Flags().StringArrayVar(&excludeLabels, "exclude-label", nil, "Skip sessions with this exact label (repeatable, with --active-since)")
 	cmd.Flags().BoolVar(&latestOnly, "latest-only", false, "Show only the newest summary per session with --active-since")

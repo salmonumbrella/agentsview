@@ -95,11 +95,14 @@ func TestSnapshotFingerprintTracksOptionalSessionFields(t *testing.T) {
 	forked.ForkedFromSessionID = "original"
 	cleared := base
 	cleared.Labels = []string{}
+	peers := base
+	peers.PeerMessageCount = 2
 
 	baseFP := fingerprint(base)
 	assert.NotEqual(t, baseFP, fingerprint(labeled), "label-only change")
 	assert.NotEqual(t, baseFP, fingerprint(linked), "pr-link-only change")
 	assert.NotEqual(t, baseFP, fingerprint(forked), "fork-source-only change")
+	assert.NotEqual(t, baseFP, fingerprint(peers), "peer-count-only change")
 	assert.Equal(t, baseFP, fingerprint(cleared),
 		"no labels and an emptied label set write the same row")
 }

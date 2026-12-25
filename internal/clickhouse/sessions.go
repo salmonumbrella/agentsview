@@ -11,7 +11,7 @@ import (
 const sessionCols = `id, project, project_assigned, machine, agent,
 	agent_label, entrypoint, session_kind,
 	first_message, COALESCE(display_name, session_name) AS display_name, created_at, started_at,
-	ended_at, message_count, user_message_count,
+	ended_at, message_count, user_message_count, peer_message_count,
 	parent_session_id, relationship_type,
 	total_output_tokens, peak_context_tokens,
 	has_total_output_tokens, has_peak_context_tokens,
@@ -63,7 +63,7 @@ func scanSessionProjection(
 		&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 		&s.FirstMessage, &s.DisplayName,
 		&createdAt, &startedAt, &endedAt,
-		&s.MessageCount, &s.UserMessageCount,
+		&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 		&s.ParentSessionID, &s.RelationshipType,
 		&s.TotalOutputTokens, &s.PeakContextTokens,
 		&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -395,9 +395,9 @@ func (s *Store) SearchBranchNames(ctx context.Context, query db.BranchQuery) (db
 	}
 	if query.ExcludeOneShot {
 		if !query.ExcludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = true)"
+			q += " AND (" + db.NotOneShotSQL("") + " OR is_automated = true)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if query.ExcludeAutomated {
@@ -439,9 +439,9 @@ func sessionWhere(relationshipFilter string, excludeOneShot, excludeAutomated bo
 	filter := `message_count > 0 AND deleted_at IS NULL AND ` + relationshipFilter
 	if excludeOneShot {
 		if !excludeAutomated {
-			filter += " AND (user_message_count > 1 OR is_automated = true)"
+			filter += " AND (" + db.NotOneShotSQL("") + " OR is_automated = true)"
 		} else {
-			filter += " AND user_message_count > 1"
+			filter += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {

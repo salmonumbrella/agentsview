@@ -1165,7 +1165,7 @@ func classifyCodeBuddyCBCUser(it codebuddyCBCItem) codebuddyCBCUserText {
 	out.system = strings.TrimSpace(strings.Join(systemParts, "\n\n"))
 	switch {
 	case pd.Get("teammateMessage").Exists() || strings.HasPrefix(out.prompt, "<teammate-message"):
-		out.subtype = "peer_message"
+		out.subtype = SourceSubtypePeerMessage
 	case pd.Get("backgroundTaskNotification").Bool() || strings.HasPrefix(out.prompt, "<task-notification>"):
 		out.subtype = "task_notification"
 	case pd.Get("isCompacted").Bool() || pd.Get("isSummary").Bool() || codebuddyCompactSummaryRe.MatchString(out.prompt):
@@ -1196,7 +1196,7 @@ func codebuddyTeamTaskAssignment(items []codebuddyCBCItem) (int, bool) {
 		if user.prompt == "" && len(user.imageLabels) == 0 {
 			continue
 		}
-		if user.subtype == "peer_message" && strings.HasPrefix(user.prompt, "<teammate-message") {
+		if user.subtype == SourceSubtypePeerMessage && strings.HasPrefix(user.prompt, "<teammate-message") {
 			return it.index, true
 		}
 		return 0, false

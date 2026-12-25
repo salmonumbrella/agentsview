@@ -340,9 +340,10 @@ has an empty `snippet`, `match_ordinal` set to `0`, and no `next_cursor`. Call
 stored ID with an older server.
 
 `list_sessions` and `search_content` also exclude one-shot and automated
-sessions by default. Set `include_one_shot: true` or `include_automated: true`
-to include them, as an empty result can otherwise hide a matching one-shot or
-automated session.
+sessions by default. A session is one-shot when it has at most one typed prompt
+and at most one message from another agent. Set `include_one_shot: true` or
+`include_automated: true` to include them, as an empty result can otherwise hide
+a matching one-shot or automated session.
 
 Archived system messages, such as hook output and context injected at session
 start, are left out by default, as `get_messages` leaves them out:

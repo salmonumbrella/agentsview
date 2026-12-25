@@ -744,6 +744,30 @@ func TestSessionPushKeepsRecordedSessionTotal(t *testing.T) {
 	assert.False(t, created, "a matching retry stays unchanged")
 }
 
+// The manifest carries no peer count, and an older sender stores no title, so
+// the receiver rebuilds both from the pushed transcript.
+func TestSessionPushCountsPeerMessages(t *testing.T) {
+	source := testDB(t)
+	session := db.Session{ID: "peers", Agent: "claude", Machine: "source", MessageCount: 1}
+	_, err := source.WriteSessionBatchAtomic(t.Context(), []db.SessionBatchWrite{{Session: session, Messages: []db.Message{
+		{SessionID: session.ID, Ordinal: 0, Role: "user", Content: "Mend the kite tail", IsSystem: true, SourceSubtype: "peer_message"},
+	}, ReplaceMessages: true}})
+	require.NoError(t, err)
+	packet, _, err := EncodeSessionPush(t.Context(), source, session.ID, "")
+	require.NoError(t, err)
+	receipt, write, err := DecodeSessionPush(packet)
+	require.NoError(t, err)
+	receiver := testDB(t)
+	_, err = receiver.ApplySessionPush(t.Context(), receipt, write)
+	require.NoError(t, err)
+	got, err := receiver.GetSession(t.Context(), session.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, 1, got.PeerMessageCount)
+	require.NotNil(t, got.FirstMessage)
+	assert.Equal(t, "Mend the kite tail", *got.FirstMessage)
+}
+
 func TestSessionPushRichRoundTripProperty(t *testing.T) {
 	hegel.Test(t, func(ht *hegel.T) {
 		text := db.SanitizeUTF8(hegel.Draw(ht, hegel.Text()))

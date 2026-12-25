@@ -975,6 +975,14 @@ func sessionModelPredicate(
 		b.Add(f.Model) + " AND " + usageModelEvidence + ") u WHERE u.sid = " + id + "))"
 }
 
+// NotOneShotSQL holds for sessions that are not one-shot: more than one typed
+// prompt, or more than one peer message. prefix qualifies the columns and is
+// empty or ends with a dot.
+func NotOneShotSQL(prefix string) string {
+	return "(" + prefix + "user_message_count > 1 OR " +
+		prefix + "peer_message_count > 1)"
+}
+
 // SessionTreeMemberPredicate is the visibility every descendant in a session
 // tree view must pass: not trashed, not empty, and inside the automation
 // scope. The tree CTEs and the label and pull request ancestor walk share it
@@ -999,7 +1007,7 @@ func SessionTreeMemberPredicate(
 		pred += " AND " + scope
 	}
 	if f.OneShotFilterSet && f.ExcludeOneShot && f.HasAnnotationFilter() {
-		pred += " AND " + sessionAlias + ".user_message_count > 1"
+		pred += " AND " + NotOneShotSQL(sessionAlias+".")
 	}
 	return pred
 }
@@ -1257,8 +1265,8 @@ func appendSessionVisibilityPredicates(
 	return preds, oneShotPred
 }
 
-// oneShotPredicate builds the ExcludeOneShot predicate: sessions with a
-// single user message are dropped unless automated (outside "human" scope)
+// oneShotPredicate builds the ExcludeOneShot predicate: sessions with at most
+// one typed prompt and at most one peer message are dropped unless automated (outside "human" scope)
 // or, when ChildExemptOneShot is set (semantic/hybrid content-search scope
 // only), the session is a child — nearly all non-automated subagent
 // transcripts carry exactly one user message, so without the carve-out the
@@ -1268,7 +1276,7 @@ func appendSessionVisibilityPredicates(
 func oneShotPredicate(
 	f SessionFilter, b *QueryBuilder, q func(string) string, scope string,
 ) string {
-	conds := []string{q("user_message_count") + " > 1"}
+	conds := []string{NotOneShotSQL(q(""))}
 	if scope != "human" && (!f.OneShotFilterSet || !f.HasAnnotationFilter()) {
 		conds = append(conds,
 			q("is_automated")+" = "+b.dialect.trueLiteral)

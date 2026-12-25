@@ -115,7 +115,12 @@ func rawTranscriptPrefix(short, long ingest.PreparedSession) (bool, error) {
 		s := &p.Session
 		if !sameTotalEqualLength {
 			s.EndedAt, s.TerminationStatus = nil, nil
-			s.MessageCount, s.UserMessageCount = 0, 0
+			// A peer title is derived from messages that are already
+			// compared, so it is left out of the comparison.
+			if s.UserMessageCount == 0 && s.PeerMessageCount > 0 {
+				s.FirstMessage = nil
+			}
+			s.MessageCount, s.UserMessageCount, s.PeerMessageCount = 0, 0, 0
 			s.TotalOutputTokens, s.PeakContextTokens = 0, 0
 			s.HasTotalOutputTokens, s.HasPeakContextTokens = false, false
 			// Plan usage and the agent's session total are later reports about
@@ -162,13 +167,12 @@ func rawAutomationNormalizationRank(s db.Session) int {
 	}
 }
 
-// rawNormalizationBlocks reports whether an equal-length capture is no older
-// than long. Captures that differ only in decoding metadata have no order, so
-// they extend each other.
+// rawNormalizationBlocks reports whether an equal-length capture carries a newer
+// normalization than long. Captures of equal rank have no order, so they extend
+// each other when they compare equal.
 func rawNormalizationBlocks(short, long db.Session) bool {
 	rank, longRank := rawAutomationNormalizationRank(short), rawAutomationNormalizationRank(long)
-	return rank > longRank || rank == longRank &&
-		short.SourceVersion == long.SourceVersion && short.TranscriptFidelity == long.TranscriptFidelity
+	return rank > longRank
 }
 
 // rawSessionTotalGrew reports whether next is a later cumulative snapshot of

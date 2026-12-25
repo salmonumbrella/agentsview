@@ -72,10 +72,12 @@ const (
 	// installs and Cursor usage facts so daily-total and hourly reads avoid
 	// full-table scans.
 	// Version 26 rechecks coverage that may still include trashed sessions.
-	usageCacheFormatVersion = 26
-	// Formats 21 through 25 are audited sources for format 26.
+	// Version 27 keeps each session's peer message count with its rollups for
+	// one-shot filtering.
+	usageCacheFormatVersion = 27
+	// Formats 21 through 26 are audited sources for format 27.
 	usageCacheUpgradeFrom               = 21
-	usageCacheUpgradeTo                 = 26
+	usageCacheUpgradeTo                 = 27
 	usageCacheApplicationID             = 0x41565543
 	usageCacheKind                      = "agentsview-usage-facts"
 	usageCacheRetirementProtocolVersion = 1
@@ -107,6 +109,7 @@ var usageDayTotalsColumns = []struct {
 	{"git_branch", "TEXT NOT NULL", "i.git_branch", true, false},
 	{"is_automated", "INTEGER NOT NULL", "i.is_automated", true, false},
 	{"user_message_count", "INTEGER NOT NULL", "i.user_message_count", true, false},
+	{"peer_message_count", "INTEGER NOT NULL", "i.peer_message_count", true, false},
 	{"reported_model", "TEXT NOT NULL", "{row}.reported_model", true, false},
 	{"provider_id", "TEXT NOT NULL", "{row}.provider_id", true, false},
 	{"rate_hash", "TEXT NOT NULL", "{row}.rate_hash", true, false},
@@ -287,6 +290,7 @@ CREATE TABLE usage_rollup_installs (
     git_branch TEXT NOT NULL DEFAULT '',
     is_automated INTEGER NOT NULL DEFAULT 0,
     user_message_count INTEGER NOT NULL DEFAULT 0,
+    peer_message_count INTEGER NOT NULL DEFAULT 0,
     has_authoritative INTEGER NOT NULL DEFAULT 0,
     pricing_inputs TEXT NOT NULL,
 	pricing_hash TEXT NOT NULL,
@@ -1163,7 +1167,7 @@ func usageCacheSchemaComplete(ctx context.Context, database *sql.DB) (bool, erro
 		`SELECT timezone_id, session_id FROM usage_rollup_invalidations LIMIT 0`,
 		`SELECT id, timezone_id, session_id, source_change_revision, source_pricing, source_sync_marker,
 		        source_transcript_rev, usage_event_fingerprint,
-		        fact_install_revision, group_key, group_label, baked_agent, baked_started_at, project, machine, git_branch, is_automated, user_message_count, has_authoritative,
+		        fact_install_revision, group_key, group_label, baked_agent, baked_started_at, project, machine, git_branch, is_automated, user_message_count, peer_message_count, has_authoritative,
 		        pricing_inputs, pricing_hash, install_revision, cached_at
 		 FROM usage_rollup_installs LIMIT 0`,
 		`SELECT rollup_install_id, local_date, reported_model, priced_model,

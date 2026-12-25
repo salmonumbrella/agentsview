@@ -114,8 +114,6 @@ func seedUsageCacheFrom(ctx context.Context, archivePath, candidate, databaseID,
 		queries = append(queries,
 			`ALTER TABLE usage_facts ADD COLUMN cost_status TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE usage_rollup_exceptions ADD COLUMN cost_status TEXT NOT NULL DEFAULT ''`,
-			`DELETE FROM usage_rollup_timezones`,
-			`UPDATE usage_cache_metadata SET value = '' WHERE key = 'backfill_completed_at'`,
 		)
 	}
 	if from == 21 {
@@ -135,8 +133,20 @@ func seedUsageCacheFrom(ctx context.Context, archivePath, candidate, databaseID,
 			usageCacheCursorTimestampIndexSQL,
 		)
 	}
+	if from <= 26 {
+		// Rollups hold the session counts that filters read, so rebuild them
+		// from the retained facts.
+		queries = append(queries,
+			`ALTER TABLE usage_rollup_installs ADD COLUMN peer_message_count INTEGER NOT NULL DEFAULT 0`,
+			`DELETE FROM usage_rollup_timezones`,
+			`DROP TRIGGER usage_day_totals_insert`,
+			`DROP TRIGGER usage_day_totals_delete`,
+			`DROP TABLE usage_day_totals`,
+			usageDayTotalsSchemaSQL(),
+			`UPDATE usage_cache_metadata SET value = '' WHERE key = 'backfill_completed_at'`,
+		)
+	}
 	queries = append(queries,
-		`UPDATE usage_rollup_timezones SET change_revision = NULL`,
 		fmt.Sprintf(`UPDATE usage_cache_metadata SET value = '%d' WHERE key = 'format_version'`, usageCacheUpgradeTo),
 	)
 	for _, query := range queries {
