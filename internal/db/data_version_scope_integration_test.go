@@ -4276,6 +4276,61 @@ func TestEditPathUpgradeRestoresNotebookHistory(t *testing.T) {
 	assert.Equal(t, session, history.Calls[0].SessionID)
 }
 
+func TestHerdrWorktreeUpgradeReparsesInPlace(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(283))
+	ctx := t.Context()
+	root := t.TempDir()
+	// Missing folders under the temporary root take the removed-folder path on every platform.
+	gone := filepath.ToSlash(root) + "/gone"
+	herdr, plain := gone+"/.herdr/worktrees/kites/fix-tail/cmd/app", gone+"/code/kites"
+	cwds := map[string]string{"herdr": herdr, "plain": plain, "fork": plain}
+	entry := func(uuid, parent, cwd string) string {
+		return testjsonl.ClaudeEntryJSON("user", "Hello", "2026-10-01T10:00:00Z", uuid, parent, cwd)
+	}
+	// The fork replays a Herdr-worktree row and then runs outside that folder.
+	replayed := strings.Replace(entry("u-replayed", "", herdr), "{", `{"forkedFrom":{"sessionId":"herdr"},`, 1)
+	for id, lines := range map[string][]string{
+		"herdr": {entry("u-herdr", "", herdr)},
+		"plain": {entry("u-plain", "", plain)},
+		"fork":  {replayed, entry("u-fork", "u-replayed", plain)},
+	} {
+		dbtest.WriteTestFile(t, filepath.Join(root, "project", id+".jsonl"), []byte(testjsonl.JoinJSONL(lines...)))
+	}
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}}}
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+	// Version 282 named a removed Herdr worktree after its subfolder.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, stmt := range []string{"UPDATE sessions SET project = 'app', data_version = 282", "UPDATE session_project_identity_snapshots SET project = 'app'", "PRAGMA user_version = 282"} {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err := db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	require.False(t, database.NeedsResync())
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	stats := engine.SyncAll(ctx, nil)
+	assert.Equal(t, 2, stats.Synced)
+	assert.Equal(t, 1, stats.Skipped)
+	for id, want := range map[string]string{"herdr": "kites", "fork": "kites", "plain": "app"} {
+		session, err := database.GetSessionFull(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, session, id)
+		assert.Equal(t, want, session.Project, id)
+		assert.Equal(t, cwds[id], session.Cwd, id)
+		assert.Equal(t, filepath.Join(root, "project", id+".jsonl"), database.GetSessionFilePath(ctx, id))
+	}
+}
+
 func TestCodexShellCommandUpgradeCompletesSession(t *testing.T) {
 	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(269))
 	ctx := t.Context()

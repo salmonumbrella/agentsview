@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
 func TestTranscriptContains(t *testing.T) {
@@ -491,6 +493,59 @@ func TestConditionedUpgradeInvalidatesStaleSourceCaches(t *testing.T) {
 	gotFailures, err := d.LoadSourceFailures(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, failures, gotFailures)
+}
+
+func TestHerdrWorktreeUpgradeCondition(t *testing.T) {
+	t.Cleanup(EmptyDataVersionScopesAfterForTest(283))
+	d := testDB(t)
+	ctx := t.Context()
+	const herdr = "/home/user/.herdr/worktrees/kites/fix-tail/cmd/app"
+	const plain = "/home/user/code/kites"
+	// A background fork replays its parent's rows, then records its own folder.
+	transcript := func(name string, cwds ...string) string {
+		lines := make([]string, len(cwds))
+		for i, cwd := range cwds {
+			lines[i] = testjsonl.ClaudeEntryJSON("user", "Hello", "2026-10-01T10:00:00Z", fmt.Sprintf("%s-%d", name, i), "", cwd)
+		}
+		path := filepath.Join(t.TempDir(), name+".jsonl")
+		require.NoError(t, os.WriteFile(path, []byte(testjsonl.JoinJSONL(lines...)), 0o600))
+		return path
+	}
+	tests := []struct {
+		id, agent, cwd, path string
+		reparse              bool
+	}{
+		{"herdr", "claude", herdr, "", true},
+		{"windows", "codex", `C:\Users\user\.herdr\worktrees\kites\fix-tail`, "", true},
+		{"freebuff", "freebuff", herdr, "", true},
+		{"no-cwd", "claude", "", "", true},
+		{"chosen-folder", "cowork", plain, "", true},
+		{"replayed-herdr", "claude", plain, transcript("replayed-herdr", herdr, plain), true},
+		{"elsewhere", "claude", plain, transcript("elsewhere", plain), false},
+		{"dir-name-project", "qoder", herdr, "", false},
+	}
+	for _, tt := range tests {
+		insertSession(t, d, tt.id, "app", func(s *Session) {
+			s.Agent, s.Cwd = tt.agent, tt.cwd
+			if tt.path != "" {
+				s.FilePath = &tt.path
+			}
+		})
+		require.NoError(t, d.SetSessionDataVersion(ctx, tt.id, 282))
+	}
+	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
+		if err := writeUserVersion(ctx, tx, 282); err != nil {
+			return err
+		}
+		return advanceDataVersion(ctx, tx, 283)
+	}))
+	for _, tt := range tests {
+		want := 283
+		if tt.reparse {
+			want = 282
+		}
+		assert.Equal(t, want, d.GetSessionDataVersion(ctx, tt.id), tt.id)
+	}
 }
 
 func TestAdvanceScopedDataVersionSessionConditions(t *testing.T) {

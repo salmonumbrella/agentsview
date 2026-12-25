@@ -8822,7 +8822,7 @@ func TestProviderProcessCacheKeyOmnigentContainerIncludesDataVersion(t *testing.
 
 	legacy := container + "?agent=omnigent?source_hash=container-content-hash"
 	assert.Equal(t,
-		legacy+"&data_version="+strconv.Itoa(db.AgentDataVersion(parser.AgentOmnigent)),
+		legacy+"&data_version="+strconv.Itoa(db.AgentCacheDataVersion(parser.AgentOmnigent)),
 		containerKey,
 		"whole-container cache identity must include the parser data version",
 	)

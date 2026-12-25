@@ -1,0 +1,2 @@
+{"type":"user","uuid":"h1","timestamp":"2026-10-01T10:00:00Z","cwd":"/home/user/.herdr/worktrees/kites/fix-tail/cmd/app","gitBranch":"fix/tail","message":{"role":"user","content":"Trim the kite tail."}}
+{"type":"assistant","uuid":"h2","parentUuid":"h1","timestamp":"2026-10-01T10:00:05Z","cwd":"/home/user/.herdr/worktrees/kites/fix-tail/cmd/app","gitBranch":"fix/tail","message":{"role":"assistant","content":[{"type":"text","text":"Trimmed."}]}}

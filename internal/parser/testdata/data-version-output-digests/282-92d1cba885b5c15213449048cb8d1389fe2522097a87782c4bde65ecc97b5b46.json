@@ -1,0 +1,9 @@
+{
+  "version": 282,
+  "digest": "92d1cba885b5c15213449048cb8d1389fe2522097a87782c4bde65ecc97b5b46",
+  "providers": {
+    "claude": {
+      "project/herdr_worktree.jsonl": "74d7f784982ff9f72ffcd746cb6ff5415349e26c4d414438097dbac4483dcb08"
+    }
+  }
+}

@@ -341,6 +341,8 @@ func init() {
 	worktreeLayouts = []worktreeLayout{
 		// .superset/worktrees/$PROJECT/$BRANCH[/...]
 		{marker: sep + ".superset" + sep + "worktrees" + sep, projectPart: 0, minParts: 2},
+		// .herdr/worktrees/$PROJECT/$BRANCH[/...]
+		{marker: sep + ".herdr" + sep + "worktrees" + sep, projectPart: 0, minParts: 2},
 		// conductor/workspaces/$PROJECT/$BRANCH[/...]
 		{marker: sep + "conductor" + sep + "workspaces" + sep, projectPart: 0, minParts: 2},
 		// .../worktrees/github/github.com/$OWNER/$REPO/$WORKTREE[/...]
