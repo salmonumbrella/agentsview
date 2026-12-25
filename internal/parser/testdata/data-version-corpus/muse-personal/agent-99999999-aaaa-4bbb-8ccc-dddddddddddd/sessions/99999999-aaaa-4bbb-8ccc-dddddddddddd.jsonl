@@ -1,0 +1,5 @@
+{"type":"session_header","version":1,"session_id":"99999999-aaaa-4bbb-8ccc-dddddddddddd","agent_id":"99999999-aaaa-4bbb-8ccc-dddddddddddd","created_at":"2026-10-05T21:00:00.000000000+00:00"}
+{"type":"item","seq":0,"source":"runtime","created_at":"2026-10-05T21:00:01.000000000+00:00","item":{"type":"message_parts","role":"user","parts":[{"type":"text","text":"Can you help me plan a synthetic picnic?"}]}}
+{"type":"item","seq":1,"source":"runtime","created_at":"2026-10-05T21:00:02.000000000+00:00","item":{"type":"message","role":"assistant","text":"Sure. Bring a synthetic blanket."}}
+{"type":"item","seq":2,"source":"runtime.proactivity","created_at":"2026-10-05T21:00:03.000000000+00:00","item":{"type":"message_parts","role":"user","parts":[{"type":"text","text":"[AFTER THE CONVERSATION] Decide whether to follow up."}]}}
+{"type":"item","seq":3,"source":"runtime","created_at":"2026-10-05T21:00:04.000000000+00:00","item":{"type":"message","role":"assistant","text":"No synthetic follow-up is needed."}}

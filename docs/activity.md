@@ -88,8 +88,9 @@ messages in its message counts.
 Subagents include native child sessions, Claude sessions recorded as
 subprocesses, externally linked runs, and non-automated parentless `claude -p`,
 `codex exec`, or Grok headless runs. Muse Personal delegated runs and subagent
-runs are Subagents too. Delegated runs are `runtime.browser_input`, or plain
-`runtime` whose first user message has
+runs are Subagents too. Delegated runs are `runtime.browser_input`,
+`runtime.muse_mail` (a mail task from another agent), or plain `runtime` whose
+first user message has
 `Carry out this assignment end to end, then report the result.` or
 `## Task and updates` as its whole first line; they record no parent. A subagent
 run is plain `runtime` whose first user message has the
@@ -109,8 +110,8 @@ spawner is deleted; removing its launcher link with no spawn record left returns
 it to its own category. Other parentless headless runs whose prompts match
 built-in or user `[automated]` patterns, sessions tagged with `roborev` metadata
 (Codex `thread_source=roborev` or Claude `entrypoint=roborev`), or Muse Personal
-scheduled and upkeep runs count as Automated; prompt matching requires one or
-fewer real user messages.
+scheduled, hook-started, flight check and upkeep runs count as Automated; prompt
+matching requires one or fewer real user messages.
 
 Parentless workers appear as sidebar roots, and flat lists, search, and CLI
 include them when children are requested. General stats and project, agent, and

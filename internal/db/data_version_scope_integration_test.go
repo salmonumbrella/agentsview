@@ -2536,6 +2536,8 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1},
 		// A subagent run links to the session named by its requester.
 		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1},
+		// The later follow-up prompt becomes a system message.
+		{"chat-later-proactivity", "", false, "", "", 1},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()
@@ -2552,10 +2554,13 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 			engine.Close()
 			const id = "muse-personal:11111111-2222-4333-8444-555555555555"
 
-			// Reproduce the version-192 archive: the parser left every Muse
-			// Personal session unclassified and without a relationship.
+			// Reproduce an older archive: the parser left the session
+			// unclassified and counted every user item as the person's.
 			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `UPDATE sessions SET session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
+				if _, err := tx.ExecContext(ctx, `UPDATE messages SET role = 'user', is_system = 0 WHERE session_id = ? AND source_type = 'runtime.proactivity'`, id); err != nil {
+					return err
+				}
+				_, err := tx.ExecContext(ctx, `UPDATE sessions SET user_message_count = (SELECT count(*) FROM messages WHERE session_id = sessions.id AND role = 'user'), session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
 				return err
 			}))
 			require.NoError(t, database.SetSessionDataVersion(ctx, id, version-1))
@@ -2588,6 +2593,13 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 				assert.Equal(t, tc.wantParent, *sess.ParentSessionID)
 			}
 			assert.Equal(t, tc.wantUsers, sess.UserMessageCount)
+			if tc.fixture == "chat-later-proactivity" {
+				messages, err := database.GetAllMessages(ctx, id)
+				require.NoError(t, err)
+				require.Len(t, messages, 4)
+				assert.Equal(t, "system", messages[2].Role, "the reparse rewrites the stored follow-up prompt")
+				assert.True(t, messages[2].IsSystem)
+			}
 			var sessions int
 			require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
 			assert.Equal(t, 1, sessions, "the reparse keeps the session identity")

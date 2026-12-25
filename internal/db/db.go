@@ -872,9 +872,15 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (280: count separately reported Qwen thinking tokens as output.)
 //
 // (281: omit inherited Codex fork usage-only counts.)
+//
+// (282: classify more of Muse Personal's own runs from their first user item:
+// flight checks and event hooks as muse-background, mail tasks from another
+// agent as non-interactive. Store a chat's later runtime.proactivity prompts as
+// system messages outside the user message count. Re-parse Muse Personal
+// sources in place; source and session identities are unchanged.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 281
+	dataVersion                         = 282
 )
 
 const archiveOnlyVersionBase = 1 << 20
