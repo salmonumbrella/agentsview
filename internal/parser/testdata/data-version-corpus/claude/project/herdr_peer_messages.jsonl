@@ -1,0 +1,4 @@
+{"type":"user","timestamp":"2026-12-02T10:00:00Z","uuid":"h1","sessionId":"herdr-peer-example","message":{"role":"user","content":"<hc from=\"t3 lead\" reach=\"hc send t3 when done or stuck\">Review x.rs.\nThe fixture ends a note with </hc> on purpose.</hc>"}}
+{"type":"assistant","timestamp":"2026-12-02T10:00:01Z","uuid":"h2","parentUuid":"h1","sessionId":"herdr-peer-example","message":{"role":"assistant","content":[{"type":"text","text":"Reviewing."}]}}
+{"type":"attachment","timestamp":"2026-12-02T10:00:02Z","uuid":"h3","parentUuid":"h2","sessionId":"herdr-peer-example","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"<hc from=\"t7 review\">Two bugs in x.rs.</hc>"}}
+{"type":"user","timestamp":"2026-12-02T10:00:03Z","uuid":"h4","parentUuid":"h3","sessionId":"herdr-peer-example","message":{"role":"user","content":"What does <hc from=\"t7 review\">text</hc> mean?"}}

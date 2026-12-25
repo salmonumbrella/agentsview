@@ -192,6 +192,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	279: {parser.AgentCline, parser.AgentGoose, parser.AgentForge, parser.AgentRooCode, parser.AgentZCode, parser.AgentKiloLegacy, parser.AgentQwen, parser.AgentCopilot},
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
+	282: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate, parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter, parser.AgentPi, parser.AgentOMP, parser.AgentOMO, parser.AgentStepCode, parser.AgentDirectAPI, parser.AgentPrimeAgent},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -213,6 +214,7 @@ var dataVersionSessionScopes = map[int]string{
 	269: transcriptContains("<user_shell_command>"),
 	275: transcriptContains("bashExecution"),
 	281: transcriptContains("history_base"),
+	282: transcriptContains("<hc from="),
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.

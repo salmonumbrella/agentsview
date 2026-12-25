@@ -587,9 +587,11 @@ On `is_system: true` messages, promoted `source_subtype` values include
 `hook_cancelled`, and `stop_hook_summary`. The three `hook_*` subtypes carry
 Claude hook output with `source_type: "attachment"`, while `stop_hook_summary`
 carries stop hook results with `source_type: "system"`. A `peer_message` comes
-from another Claude Code session; its `content` keeps the
+from another agent. From another Claude Code session, its `content` keeps the
 `<cross-session-message>` wrapper with the sender's name, and may include a
-framing line before the wrapper and a notice after it.
+framing line before the wrapper and a notice after it. From a herdr agent, in
+Claude Code, Codex, or Pi format sessions, its `content` keeps the
+`<hc from="...">` tag.
 
 ______________________________________________________________________
 

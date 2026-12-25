@@ -1802,7 +1802,7 @@ func extractMessagesFrom(
 				// internal/db/analytics.go) don't count these as
 				// assistant replies. is_system + source_subtype
 				// let the UI and filters route them correctly.
-				messages = append(messages, ParsedMessage{
+				msg := ParsedMessage{
 					Ordinal:          ordinal,
 					Role:             RoleUser,
 					Content:          text,
@@ -1816,7 +1816,9 @@ func extractMessagesFrom(
 					SourceParentUUID: e.parentUuid,
 					IsSidechain:      gjson.Get(e.line, "isSidechain").Bool(),
 					PromptSource:     strings.Clone(gjson.Get(e.line, "promptSource").Str),
-				})
+				}
+				appendHerdrImages(&msg, images)
+				messages = append(messages, msg)
 				ordinal++
 				continue
 			}
@@ -2489,8 +2491,9 @@ func queuedCommandMessage(
 	q claudeAttachment,
 ) ParsedMessage {
 	q.prompt = stripLeadingClaudeSystemReminderContent(q.prompt)
-	if subtype := classifyClaudeSystemMessage(q.prompt); subtype != "" {
-		return ParsedMessage{
+	// With no transcript line to read an origin from, the prompt text decides.
+	if subtype := classifyClaudeUserMessage("", q.prompt); subtype != "" {
+		msg := ParsedMessage{
 			Role:          RoleUser,
 			Content:       q.prompt,
 			Timestamp:     q.timestamp,
@@ -2500,6 +2503,8 @@ func queuedCommandMessage(
 			SourceSubtype: subtype,
 			PromptSource:  q.promptSource,
 		}
+		appendHerdrImages(&msg, q.images)
+		return msg
 	}
 	subtype := "queued_command"
 	if isHarnessMessage(q.prompt) {
@@ -2519,6 +2524,15 @@ func queuedCommandMessage(
 	}
 	q.images.appendTo(&msg)
 	return msg
+}
+
+// appendHerdrImages keeps the images of a herdr message that is stored as a
+// system row. Other system rows stay as stored: the upgrade that added this
+// reparses only transcripts holding the herdr tag.
+func appendHerdrImages(msg *ParsedMessage, images promptImages) {
+	if isHerdrPeerMessage(msg.Content) {
+		images.appendTo(msg)
+	}
 }
 
 // mergeClaudeAssistantMessageChunksContext merges consecutive assistant
@@ -3322,7 +3336,7 @@ func extractMessagesContext(
 		// these as inputs, not assistant replies.
 		if e.entryType == "user" {
 			if subtype := classifyClaudeUserMessage(e.line, text); subtype != "" {
-				emit(ParsedMessage{
+				msg := ParsedMessage{
 					Ordinal:          ordinal,
 					Role:             RoleUser,
 					Content:          text,
@@ -3336,7 +3350,9 @@ func extractMessagesContext(
 					SourceParentUUID: e.parentUuid,
 					IsSidechain:      gjson.Get(e.line, "isSidechain").Bool(),
 					PromptSource:     strings.Clone(gjson.Get(e.line, "promptSource").Str),
-				})
+				}
+				appendHerdrImages(&msg, images)
+				emit(msg)
 				continue
 			}
 			// The VS Code extension sometimes prepends an IDE-context
@@ -3953,7 +3969,7 @@ func extractCompactSummary(line string) string {
 }
 
 func classifyClaudeUserMessage(line, content string) string {
-	if gjson.Get(line, "origin.kind").Str == "peer" {
+	if gjson.Get(line, "origin.kind").Str == "peer" || isHerdrPeerMessage(content) {
 		return "peer_message"
 	}
 	return classifyClaudeSystemMessage(content)
