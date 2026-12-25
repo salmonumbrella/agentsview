@@ -311,6 +311,42 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalToolResultStatus(t *testing.T) {
+	t.Parallel()
+	const (
+		running = `{"backgroundedAfterMs":0,"note":"still running","sessionId":"s1","status":"running"}`
+		pending = `{"status":"pending_user_confirmation"}`
+	)
+	for _, tc := range []struct {
+		name, tool, output string
+		success            bool
+		want               string
+	}{
+		{"background command", "exec", running, true, "running"},
+		{"poll of a running command", "process.poll", running, true, "running"},
+		{"another tool reporting running", "read", running, true, "completed"},
+		{"command awaiting confirmation", "exec", pending, true, "pending_user_confirmation"},
+		{"another tool awaiting confirmation", "read", pending, true, "pending_user_confirmation"},
+		{"finished command without a status", "exec", `{"exitCode":0,"stdout":"ok"}`, true, "completed"},
+		{"poll of a finished command", "process.poll", `{"status":"completed"}`, true, "completed"},
+		{"failed command", "exec", running, false, "error"},
+		{"plain text output", "exec", "running", true, "completed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"c","name":%q,"arguments":"{}"}`, tc.tool))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"c","output":%q,"success":%t}`, tc.output, tc.success)))
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			msgs := out.Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			require.Len(t, msgs[0].ToolCalls[0].ResultEvents, 1)
+			assert.Equal(t, tc.want, msgs[0].ToolCalls[0].ResultEvents[0].Status)
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)
