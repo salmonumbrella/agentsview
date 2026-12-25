@@ -203,9 +203,11 @@ and times. `tagged` wraps the text unchanged, and writes no tag when notes are
 off, when either side does not report its status (for a send across machines,
 only the target is checked), or for a send to itself, so those messages cannot
 be linked. Delivery waits for the terminal to be quiet and for a person's
-unfinished draft, so a message can trail its call. The 10-minute pairing limit
-is AgentsView's own choice; the producer bounds neither the script before the
-send nor the receiver's queue.
+unfinished draft, so a message can trail its call. A merged Claude response is
+stored with its last chunk's time, so a message can also carry an earlier time
+than its call. AgentsView pairs them within 10 minutes either side of the call's
+recorded time. That limit is its own choice; the producer bounds neither the
+script before the send nor the receiver's queue.
 
 ## Claude Code (`claude`)
 

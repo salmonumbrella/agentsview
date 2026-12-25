@@ -101,6 +101,13 @@ func TestFind(t *testing.T) {
 		{
 			name: "message before the call",
 			rows: []peerRow{sends("lead", s, "go"), receives("worker", 0, "go")},
+			want: map[int][]int{0: {1}, 1: {0}},
+		},
+		{
+			name: "earlier send of the same text elsewhere",
+			rows: []peerRow{
+				sends("other", 0, "go"), receives("worker", time.Minute, "go"), sends("lead", time.Minute+s, "go"),
+			},
 		},
 		{
 			name: "ten minutes later",

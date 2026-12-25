@@ -19,7 +19,8 @@ type Link struct {
 	Ordinal   int    `json:"ordinal"`
 }
 
-// delivery bounds how long after its shell call a sent message arrives.
+// delivery bounds the time between a send's stored time and its message's, in
+// either order: a merged Claude response is stored with its last chunk's time.
 // It is a judgment: herdr bounds neither the script before the send nor the
 // receiver's queue.
 const delivery = 10 * time.Minute
@@ -111,17 +112,17 @@ func Find(
 func canExplain(send, received end) bool {
 	wait := received.at.Sub(send.at)
 	return send.SessionID != received.SessionID && send.text == received.text &&
-		wait >= 0 && wait <= delivery
+		wait.Abs() <= delivery
 }
 
 func (a archive) sendsExplaining(ctx context.Context, received end) ([]end, error) {
-	from, to := timeRange(received.at.Add(-delivery), received.at)
+	from, to := timeRange(received.at.Add(-delivery), received.at.Add(delivery))
 	sends, err := a.sends(ctx, atTime, from, to)
 	return slices.DeleteFunc(sends, func(send end) bool { return !canExplain(send, received) }), err
 }
 
 func (a archive) receiptsExplainedBy(ctx context.Context, send end) ([]end, error) {
-	from, to := timeRange(send.at, send.at.Add(delivery))
+	from, to := timeRange(send.at.Add(-delivery), send.at.Add(delivery))
 	receipts, err := a.receipts(ctx, atTime, from, to)
 	return slices.DeleteFunc(receipts, func(received end) bool { return !canExplain(send, received) }), err
 }

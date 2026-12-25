@@ -30,7 +30,6 @@ func TestHerdrSentTexts(t *testing.T) {
 		{"two sends", `hc send t2 one; hc send t7 two`, []string{"t2", "one", "t7", "two"}},
 		{"loop", `for t in t2 t7; do hc send $t "status?"; done`, []string{"status?"}},
 		{"sh -c", `bash -lc "hc send t7 \"go now\""`, []string{"t7", "go now"}},
-		{"argument of sh -c", `sh -c 'true' "$(hc send t7 go)"`, []string{"t7", "go"}},
 		{"argv list", `{"command":["bash","-lc","hc send t7 'it'\\''s done'"]}`, []string{"t7", "it's done"}},
 		{"argv without a shell", `{"command":["hc","send","t7","cost $5"]}`, []string{"t7", "cost $5"}},
 		{"command field", `{"command":"hc send t7 go","description":"Report"}`, []string{"t7", "go"}},

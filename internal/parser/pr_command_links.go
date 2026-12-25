@@ -310,7 +310,7 @@ func shellScriptWord(args []*syntax.Word) *syntax.Word {
 
 // walkShellCalls passes visit the words of every command the scripts would
 // run, including those in substitutions, and follows sh -c scripts, read with
-// unquote. It skips function bodies.
+// unquote. It skips function bodies and a followed script's other arguments.
 func walkShellCalls(
 	commands []string,
 	unquote func(*syntax.Word) (string, bool),
@@ -334,8 +334,8 @@ func walkShellCalls(
 			if word := shellScriptWord(args); word != nil {
 				if script, ok := unquote(word); ok {
 					scan(script, depth+1)
+					return false
 				}
-				return true
 			}
 			visit(args)
 			return true

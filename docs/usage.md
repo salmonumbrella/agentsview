@@ -834,11 +834,11 @@ session**. Each link names the other agent and session and opens it at that
 message. Neither session becomes a subagent of the other.
 
 A link appears only when one send and one received message can pair with nothing
-else: the text is identical, the message arrives no more than 10 minutes after
-the call, and the two are in different sessions. Trashed sessions and history a
-fork copied do not count. No link appears when the other side is ambiguous, such
-as the same short text sent by two sessions, or a loop that sends one text to
-several terminals.
+else: the text is identical, the message's time is within 10 minutes either side
+of the call's recorded time, and the two are in different sessions. Trashed
+sessions and history a fork copied do not count. No link appears when the other
+side is ambiguous, such as the same short text sent by two sessions, or a loop
+that sends one text to several terminals.
 
 AgentsView reads the sent text from the shell call without running it, so there
 is no link when:
