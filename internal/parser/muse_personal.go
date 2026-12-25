@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/yuin/goldmark/v2/ast"
 )
 
 const (
@@ -271,41 +269,27 @@ func musePersonalSessionKind(source, content string) string {
 const musePersonalMessageBreak = "<message_break/>"
 
 // musePersonalShowBreaks replaces each message break outside Markdown code
-// with an empty line. A break right after a closing fence also counts: Markdown
-// reads it as code because it stops that fence closing. It goes front to back
-// and finds the code again for each break, because an earlier empty line can
-// turn what follows it into a code fence.
+// with an empty line. It goes front to back and finds the code again for each
+// break, because an earlier empty line can turn what follows it into a code
+// fence.
 func musePersonalShowBreaks(reply string) string {
-	for from := 0; ; {
+	from := 0
+next:
+	for {
 		i := strings.Index(reply[from:], musePersonalMessageBreak)
 		if i < 0 {
 			return reply
 		}
 		at := from + i
 		from = at + len(musePersonalMessageBreak)
-		broken := reply[:at] + "\n\n" + reply[from:]
-		if kind, inCode := musePersonalCodeAt(reply, at); inCode {
-			// The text before the tag closes the fence only if the empty
-			// line takes it out of the code.
-			_, was := musePersonalCodeAt(reply, at-1)
-			_, still := musePersonalCodeAt(broken, at-1)
-			if kind != ast.CodeBlockKindFenced || !was || still {
-				continue
+		for _, code := range markdownCodeRanges([]byte(reply)) {
+			if code.Start <= at && at < code.Stop {
+				continue next
 			}
 		}
-		reply = broken
+		reply = reply[:at] + "\n\n" + reply[from:]
 		from = at + len("\n\n")
 	}
-}
-
-// musePersonalCodeAt returns the kind of Markdown code holding s[pos].
-func musePersonalCodeAt(s string, pos int) (ast.CodeBlockKind, bool) {
-	for kind, code := range markdownCodeRanges([]byte(s)) {
-		if code.Start <= pos && pos < code.Stop {
-			return kind, true
-		}
-	}
-	return 0, false
 }
 
 // parseMusePersonalSession streams original records into the supported normalized
@@ -482,20 +466,13 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					msg.Content = musePersonalUnsupportedContent
 				}
 				if !strings.HasPrefix(msg.SourceSubtype, "unsupported:") {
-					// Only the assistant's own text breaks into bubbles.
-					shown := func(text string) string {
-						if msg.Role != RoleAssistant {
-							return text
-						}
-						return musePersonalShowBreaks(text)
-					}
-					msg.Content = shown(item.Text)
+					msg.Content = item.Text
 					if item.Type == "message_parts" {
 						var parts []string
 						for _, part := range item.Parts {
 							switch part.Type {
 							case "text":
-								parts = append(parts, shown(part.Text))
+								parts = append(parts, part.Text)
 							case "file_ref":
 								parts = append(parts, fmt.Sprintf("[File: %s (%s), path: %s]", part.Filename, part.MimeType, part.Path))
 							default:
@@ -504,6 +481,10 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 							}
 						}
 						msg.Content = strings.Join(parts, "\n")
+					}
+					// Only the assistant's own text breaks into bubbles.
+					if msg.Role == RoleAssistant {
+						msg.Content = musePersonalShowBreaks(msg.Content)
 					}
 					visible := msg.Content
 					msg.DialogueText = &visible
