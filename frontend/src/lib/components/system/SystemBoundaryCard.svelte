@@ -2,7 +2,7 @@
   import { Disclosure, overlayScrollbars } from "@kenn-io/kit-ui";
   import { m } from "../../i18n/index.js";
   import { ui } from "../../stores/ui.svelte.js";
-  import { formatTimestamp } from "../../utils/format.js";
+  import { formatTimestamp, truncate } from "../../utils/format.js";
   import { blockKey } from "../../search/block-text.js";
   import { searchBlock } from "../../search/session-block.svelte.js";
   import { searchCollapsed } from "../../search/component-state.js";
@@ -15,6 +15,10 @@
     ordinal?: number;
   }
   let { subtype, content, timestamp, ordinal }: Props = $props();
+
+  // A Claude Code or herdr wrapper around another session's message. The body
+  // ends at the last closing tag, because it may quote one itself.
+  const PEER_WRAPPER = /^<(cross-session-message|hc)((?:\s+[\w-]+="[^"\n]*")*)>([\s\S]*)<\/\1>/m;
   let searchKey = $derived(subtype === "peer_message" && ordinal !== undefined ? blockKey(ordinal, "system", 0) : undefined);
   let userCollapsed = $state(true);
   let overrideSeq = $state(-1);
@@ -37,14 +41,18 @@
   });
 
   let label = $derived(LABELS[subtype] ?? subtype);
-  let preview = $derived.by(() => {
-    const text = (content ?? "").trim();
-    if (!text) return "";
-    const firstLine = text.split("\n")[0] ?? "";
-    return firstLine.length > 140
-      ? firstLine.slice(0, 140) + "…"
-      : firstLine;
+  let preview = $derived(firstLine(content ?? ""));
+  let peer = $derived.by(() => {
+    if (subtype !== "peer_message") return undefined;
+    const [, tag, attrs = "", body = content] = PEER_WRAPPER.exec(content) ?? [];
+    // Claude Code's from is an address; its sender's name is in from-name.
+    const name = tag === "hc" ? / from="([^"]*)"/ : / from-name="([^"]*)"/;
+    return { sender: name.exec(attrs)?.[1], line: firstLine(body) };
   });
+
+  function firstLine(text: string): string {
+    return truncate(text.trim().split("\n")[0] ?? "", 140);
+  }
 </script>
 
 <div
@@ -52,10 +60,16 @@
   title={m.system_boundary_title({ subtype })}
 >
   <span class="label">{label}</span>
+  {#if peer?.sender}
+    <span class="sender">{peer.sender}</span>
+  {/if}
   {#if timestamp}
     <span class="timestamp">
       &middot; {formatTimestamp(timestamp, ui.alwaysShowYear)}
     </span>
+  {/if}
+  {#if peer?.line}
+    <span class="preview">{peer.line}</span>
   {/if}
   {#if preview}
     <Disclosure variant="plain" open={!collapsed} summaryAttributes={{ onclick: (event) => {
@@ -93,6 +107,15 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     font-size: 11px;
+  }
+  .sender {
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .timestamp,
   .show-content {
