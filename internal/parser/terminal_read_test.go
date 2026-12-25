@@ -25,6 +25,8 @@ func TestReadsTerminal(t *testing.T) {
 		{"tmux -p after a value", `{"command":"tmux capture-pane -S -200 -p"}`, true},
 		{"tmux variable joined to -t", `{"command":"tmux capture-pane -t\"$PANE\" -p"}`, true},
 		{"tmux variable joined to -pt", `{"command":"tmux capture-pane -pt\"$PANE\""}`, true},
+		{"tmux quoted -t with a variable", `{"command":"tmux capture-pane \"-t$PANE\" -p"}`, true},
+		{"tmux quoted -pt with a variable", `{"command":"tmux capture-pane \"-pt$PANE\""}`, true},
 		{"tmux chained command", `{"command":"tmux capture-pane -p \\; save-buffer out"}`, false},
 		{"variable as the command", `{"command":"$CMD read t7"}`, false},
 		{"tmux into a buffer", `{"command":"tmux capture-pane -t agent"}`, false},

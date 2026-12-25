@@ -60,7 +60,7 @@ func scriptRunsOnly(script string, match func([]string) bool) bool {
 	for i, arg := range args {
 		// Keep a flag such as -t readable when a variable is joined to it.
 		if !literal[i] {
-			words[i] = script[arg.Pos().Offset():arg.End().Offset()]
+			words[i] = strings.TrimPrefix(script[arg.Pos().Offset():arg.End().Offset()], "\"")
 		}
 	}
 	return match(words)
