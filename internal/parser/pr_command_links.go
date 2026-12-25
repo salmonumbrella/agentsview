@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/pflag"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -251,7 +252,16 @@ func unwrapPRCommand(args []*syntax.Word, canceled func() bool, pastHC bool) []*
 				word := func(value string) *syntax.Word {
 					return &syntax.Word{Parts: []syntax.WordPart{&syntax.Lit{Value: value}}}
 				}
-				return []*syntax.Word{word("sh"), word("-c"), args[at]}
+				line := args[at]
+				// hc gets the line after the shell removes quotes and escapes.
+				if literal[at] {
+					text, err := expand.Literal(nil, line)
+					if err != nil {
+						return nil
+					}
+					line = word(text)
+				}
+				return []*syntax.Word{word("sh"), word("-c"), line}
 			}
 		default:
 			return args[at:]
@@ -292,6 +302,9 @@ func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
 		i++
 		switch flag {
 		case "--":
+			if attached {
+				return -1
+			}
 			return i
 		case "--name", "--cwd", "--on", "--label", "--parent", "--timeout":
 			if !attached {
