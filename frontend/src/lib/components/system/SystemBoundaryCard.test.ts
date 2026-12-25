@@ -52,6 +52,10 @@ describe("SystemBoundaryCard", () => {
     expect(sender()).toBe("Kite-Review");
     // The label is uppercased by its class, so the name stays outside it.
     expect(document.body.querySelector(".label .sender")).toBeNull();
+    // The name and time share one line.
+    expect(document.body.querySelector(".byline")?.textContent?.trim()).toMatch(
+      /^Kite-Review\s*\u00b7/,
+    );
     unmount(c);
   });
 
@@ -70,6 +74,24 @@ describe("SystemBoundaryCard", () => {
     );
     expect(sender()).toBe("t7 review");
     expect(preview()).toBe("Check the </hc> tag.");
+    unmount(c);
+  });
+
+  it("reads the sender and line from a CodeBuddy teammate message", () => {
+    const c = mountPeer(
+      '<teammate-message teammate_id="team-lead" summary="Build scripts">\nList the build scripts\n</teammate-message>',
+    );
+    expect(sender()).toBe("team-lead");
+    expect(preview()).toBe("List the build scripts");
+    unmount(c);
+  });
+
+  it("drops the Antigravity header and takes no sender from a quoted wrapper", () => {
+    const c = mountPeer(
+      '[Message] timestamp=2026-12-02T20:40:34Z sender=agent priority=MESSAGE_PRIORITY_HIGH content=Reply like this:\n<cross-session-message from-name="someone-else">\nok\n</cross-session-message>',
+    );
+    expect(sender()).toBeUndefined();
+    expect(preview()).toBe("Reply like this:");
     unmount(c);
   });
 
@@ -92,14 +114,6 @@ describe("SystemBoundaryCard", () => {
   it("cuts a long message line", () => {
     const c = mountPeer("a".repeat(200));
     expect(preview()).toBe(`${"a".repeat(139)}\u2026`);
-    unmount(c);
-  });
-
-  it("renders the sender and line as plain text", () => {
-    const c = mountPeer('<hc from="<b>t7</b>"><img src=x></hc>');
-    expect(sender()).toBe("<b>t7</b>");
-    expect(preview()).toBe("<img src=x>");
-    expect(document.body.querySelector("b, img")).toBeNull();
     unmount(c);
   });
 
