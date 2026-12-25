@@ -247,6 +247,22 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 	return parent
 }
 
+// musePersonalSpawnedSession returns the session that a subagent.spawn result
+// started, or "" when the result does not name another one.
+// The returned agent ID is also the ID of that agent's session.
+func musePersonalSpawnedSession(tool, output, sessionID string) string {
+	if tool != "subagent.spawn" {
+		return ""
+	}
+	var result struct {
+		AgentID string `json:"agent_id"`
+	}
+	if json.Unmarshal([]byte(output), &result) != nil || !musePersonalUUID(result.AgentID) || result.AgentID == sessionID {
+		return ""
+	}
+	return "muse-personal:" + result.AgentID
+}
+
 // musePersonalSessionKind classifies a session from its first user item.
 // Delegated work and subagent runs are headless workers: the non-interactive
 // kind makes them Subagent sessions. Real conversations use plain runtime,
@@ -472,11 +488,12 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 			case "function_call_output":
 				candidates := pending[item.CallID]
 				if item.CallID != "" && len(candidates) == 1 {
+					call := &messages[candidates[0]].ToolCalls[0]
 					status := "error"
 					if item.Success {
 						status = "completed"
+						call.SubagentSessionID = musePersonalSpawnedSession(call.ToolName, item.Output, h.SessionID)
 					}
-					call := &messages[candidates[0]].ToolCalls[0]
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
 					delete(pending, item.CallID)
 					continue

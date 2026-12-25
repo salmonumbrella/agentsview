@@ -1647,7 +1647,8 @@ being written delays publication until it is complete.
 
 AgentsView does not infer titles, public model names, token usage, or costs from
 these files. The only parent links come from a subagent run's
-`- Requester agent id:` field; see [Activity](/docs/activity/).
+`- Requester agent id:` field and successful `subagent.spawn` results; see
+[Activity](/docs/activity/).
 Context-window snapshots and opaque metadata stay in raw custody. The maintainer
 [format evidence](https://github.com/kenn-io/agentsview/blob/main/docs/internal/session-format-sources.md#muse-personal-muse-personal)
 documents the projection's limits.

@@ -2595,6 +2595,85 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 	}
 }
 
+func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
+	scope := db.ScopedDataVersionProviders(282, 283)
+	assert.ElementsMatch(t, []parser.AgentType{parser.AgentMusePersonal}, scope)
+	version := db.CurrentDataVersion()
+	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
+	const (
+		parent   = "11111111-2222-4333-8444-555555555555"
+		child    = "99999999-8888-4777-8666-555555555555"
+		parentID = "muse-personal:" + parent
+		childID  = "muse-personal:" + child
+	)
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root := t.TempDir()
+	write := func(id, items string) {
+		header := `{"type":"session_header","version":1,"session_id":"` + id + `","agent_id":"` + id + `","created_at":"2026-10-05T15:04:05Z"}` + "\n"
+		dbtest.WriteTestFile(t, filepath.Join(root, "agent-"+id, "sessions", id+".jsonl"), []byte(header+items))
+	}
+	write(parent, testjsonl.JoinJSONL(
+		`{"type":"item","seq":0,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"function_call","call_id":"d1","name":"subagent.spawn","arguments":"{\"message\":\"Count the red kites.\"}"}}`,
+		`{"type":"item","seq":1,"source":"runtime","created_at":"2026-10-05T15:04:07Z","item":{"type":"function_call_output","call_id":"d1","output":"{\"ok\":true,\"agent_id\":\"`+child+`\"}","success":true}}`,
+	))
+	// A scheduled task names no requester, so only the spawn call can link it.
+	write(child, testjsonl.JoinJSONL(
+		`{"type":"item","seq":0,"source":"scheduler.cron","created_at":"2026-10-05T15:04:08Z","item":{"type":"message","role":"user","text":"Count the red kites."}}`,
+	))
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentMusePersonal: {root}}, DisableFilesystemProjectDiscovery: true}
+	engine := sync.NewEngine(ctx, database, cfg)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 2, stats.Synced)
+	engine.Close()
+
+	// Reproduce the version-282 archive: the call named no child session.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, query := range []string{
+			`UPDATE tool_calls SET subagent_session_id = NULL`,
+			`UPDATE tool_result_events SET subagent_session_id = NULL`,
+			`UPDATE sessions SET relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL, spawn_linked = 0`,
+			fmt.Sprintf("UPDATE sessions SET data_version = %d; PRAGMA user_version=%d", version-1, version-1),
+		} {
+			if _, err := tx.ExecContext(ctx, query); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err := db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, path)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	stats = engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 2, stats.Synced)
+
+	messages, err := database.GetAllMessages(ctx, parentID)
+	require.NoError(t, err)
+	require.Len(t, messages, 1)
+	require.Len(t, messages[0].ToolCalls, 1)
+	call := messages[0].ToolCalls[0]
+	assert.Equal(t, childID, call.SubagentSessionID)
+	sess, err := database.GetSession(ctx, childID)
+	require.NoError(t, err)
+	require.NotNil(t, sess)
+	assert.Equal(t, string(parser.RelSubagent), sess.RelationshipType)
+	if assert.NotNil(t, sess.ParentSessionID) {
+		assert.Equal(t, parentID, *sess.ParentSessionID)
+	}
+	var sessions int
+	require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
+	assert.Equal(t, 2, sessions, "the reparse keeps the session identities")
+}
+
 func TestClaudeToolResultImageUpgradeReparsesAndIndexes(t *testing.T) {
 	scope := db.ScopedDataVersionProviders(188, 189)
 	assert.Contains(t, scope, parser.AgentClaude)

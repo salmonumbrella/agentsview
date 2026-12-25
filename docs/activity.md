@@ -96,7 +96,9 @@ run is plain `runtime` whose first user message has the
 `[Subagent Context] You are running as a subagent (depth N/M); ...` banner as
 its whole first line; it links to the session named by its
 `- Requester agent id:` field and stays parentless when that field is missing or
-ambiguous. Claude Code `sdk-cli` workers qualify when their first real
+ambiguous. A successful `subagent.spawn` result still gives any Muse Personal
+session it names a parent, even one whose transcript records none.
+Claude Code `sdk-cli` workers qualify when their first real
 normalized prompt records `turnOrigin=sdk`, and a human origin wins over
 conflicting markers. A queued first prompt, missing or unknown origin, SDK
 library entrypoints, or an explicit provider kind blocks this inference. Human
