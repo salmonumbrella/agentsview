@@ -264,6 +264,20 @@ func musePersonalSessionKind(source, content string) string {
 	}
 }
 
+// musePersonalSuccessStatus keeps the state of an unfinished command. Only
+// command tools report one: another tool's output can be a file's own text.
+func musePersonalSuccessStatus(tool, output string) string {
+	var result struct {
+		Status string `json:"status"`
+	}
+	if (tool == "exec" || tool == "process.poll") &&
+		json.Unmarshal([]byte(output), &result) == nil &&
+		(result.Status == "running" || result.Status == "pending_user_confirmation") {
+		return result.Status
+	}
+	return "completed"
+}
+
 // parseMusePersonalSession streams original records into the supported normalized
 // projection. Opaque metadata stays in raw custody, never arbitrary system text.
 func parseMusePersonalSession(ctx context.Context, path, machine string) (*ParsedSession, []ParsedMessage, error) {
@@ -472,11 +486,11 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 			case "function_call_output":
 				candidates := pending[item.CallID]
 				if item.CallID != "" && len(candidates) == 1 {
+					call := &messages[candidates[0]].ToolCalls[0]
 					status := "error"
 					if item.Success {
-						status = "completed"
+						status = musePersonalSuccessStatus(call.ToolName, item.Output)
 					}
-					call := &messages[candidates[0]].ToolCalls[0]
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
 					delete(pending, item.CallID)
 					continue

@@ -1,0 +1,9 @@
+{
+  "version": 282,
+  "digest": "168a7fd04e3fc22cd18fe114fe06c76ba9c1c7f9357f2c153eaf0c5e5b3f7484",
+  "providers": {
+    "muse-personal": {
+      "agent-bbbbbbbb-cccc-4ddd-8eee-ffffffffffff/sessions/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jsonl": "06680fbbbf1efa81b2e2bdf10029369535564018213f70c89d6a08e933c03026"
+    }
+  }
+}

@@ -8341,6 +8341,19 @@ schemas keep their existing ordering behavior.
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured
   parent field; see run classification for the derived subagent parent link.
+- **Result status:** `output` is a string, often holding a JSON object. A
+  successful `exec` or `process.poll` result with `status` `running` is stored
+  as `running`. This rests on Muse's own report of 2026-12-25, read from its
+  runtime views rather than session files: 25 background `exec` results
+  carried `status:"running"` with `sessionId`, `backgroundedAfterMs` and
+  `note`, and the one `process.poll` result seen carried `status:"completed"`.
+  A successful `exec` or `process.poll` result with `status`
+  `pending_user_confirmation` keeps that word. That shape rests on
+  [issue #4735](https://github.com/kenn-io/agentsview/issues/4735) alone; the
+  report saw none. Other successful results are stored as `completed`, and
+  `success` false as `error`. A stored status describes the command when that
+  call returned; a later `process.poll` result does not update the original
+  `exec` call.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.
