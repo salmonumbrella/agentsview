@@ -226,6 +226,18 @@ describe("summarizeToolCall", () => {
       ).toBe("main.go (+1 -1)");
     });
 
+    it("counts lines in a Muse Personal old_text/new_text edit", () => {
+      expect(
+        summarizeToolCall(
+          call({
+            tool_name: "edit",
+            category: "Edit",
+            input_json: JSON.stringify({ path: "kite.md", old_text: "red\n", new_text: "blue\n" }),
+          }),
+        ),
+      ).toBe("kite.md (+1 -1)");
+    });
+
     it("counts a blank line in an Edit", () => {
       expect(
         summarizeToolCall(

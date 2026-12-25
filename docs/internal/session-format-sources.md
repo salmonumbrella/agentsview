@@ -8336,7 +8336,9 @@ schemas keep their existing ordering behavior.
   SHA-256 hashes were checked against the synthetic source packet on
   2026-11-02. The captures confirmed out-of-order physical writes for late
   finalized thinking, output records without metadata and additional unknown
-  index keys.
+  index keys. The `edit` tool's arguments name the replaced and replacement
+  text `old_text` and `new_text`; the only evidence is
+  [issue 4733](https://github.com/kenn-io/agentsview/issues/4733).
 - **Usage and cost:** None emitted. `context_window_usage` is a context
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured

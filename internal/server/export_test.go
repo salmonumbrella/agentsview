@@ -2007,6 +2007,11 @@ func TestMarkdownToolFallbackEditLines(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, markdownToolFallback(&db.ToolCall{ToolName: "Edit", InputJSON: string(input)}))
 	}
+	// Muse Personal stores its edit tool with these field names.
+	assert.Equal(t, "@@ -1,1 +1,1 @@\n-red\n+blue", markdownToolFallback(&db.ToolCall{
+		ToolName:  "edit",
+		InputJSON: `{"path":"kite.md","old_text":"red\n","new_text":"blue\n"}`,
+	}))
 }
 
 func TestExportKeepsFencedToolLabels(t *testing.T) {
