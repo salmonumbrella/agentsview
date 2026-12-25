@@ -43,33 +43,38 @@
 </script>
 
 {#each links as link (`${link.session_id} ${link.ordinal}`)}
-  <a
-    class="peer-link"
-    class:under-call={callIndex !== undefined}
-    href={router.buildSessionHref(link.session_id, { msg: String(link.ordinal) })}
-    onclick={(event) => open(event, link)}
-  >
-    <span>{callIndex === undefined ? m.peer_links_open_sending() : m.peer_links_open_receiving()}</span>
-    <span>{agentLabel(link.agent)}</span>
-    <span class="peer-id">{sessionDisplayId(link.session_id).slice(0, 12)}</span>
-    <ExternalLinkIcon size="10" strokeWidth="2.2" aria-hidden="true" />
-  </a>
+  <div class:under-call={callIndex !== undefined}>
+    <a
+      class="peer-link"
+      href={router.buildSessionHref(link.session_id, { msg: String(link.ordinal) })}
+      onclick={(event) => open(event, link)}
+    >
+      <span>{callIndex === undefined ? m.peer_links_open_sending() : m.peer_links_open_receiving()}</span>
+      <span>{agentLabel(link.agent)}</span>
+      <span class="peer-id">{sessionDisplayId(link.session_id).slice(0, 12)}</span>
+      <ExternalLinkIcon size="10" strokeWidth="2.2" aria-hidden="true" />
+    </a>
+  </div>
 {/each}
 
 <style>
   .peer-link {
     display: flex;
-    align-self: flex-start;
+    width: fit-content;
     align-items: center;
     gap: 4px;
     font-size: 10px;
     color: var(--text-secondary);
     text-decoration: none;
     transition: color 0.1s, background 0.1s;
+    /* A 24px target that moves nothing and stops short of "Show content". */
+    padding: 5px 0 4px;
+    margin: -5px 0 -4px;
   }
-  .peer-link.under-call {
+  .under-call { border-top: 1px solid var(--border-muted); }
+  .under-call .peer-link {
     padding: 7px 10px;
-    border-top: 1px solid var(--border-muted);
+    margin: 0;
   }
   .peer-link:hover {
     color: var(--accent-green);
