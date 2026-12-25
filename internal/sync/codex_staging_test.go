@@ -1032,6 +1032,53 @@ func TestCodexStagedBlockedCategorySignalParity(t *testing.T) {
 		"a blocked output with a failure marker must never be a content failure")
 }
 
+// Staged verdicts are computed without the archived rows, so they need the
+// call's command to skip the text check as a full recompute does.
+func TestCodexStagedTerminalReadSignalParity(t *testing.T) {
+	t.Parallel()
+	const shown = "zsh: kitectl: command not found"
+	for _, tc := range []struct {
+		name    string
+		outputs []string
+	}{
+		{"single event", []string{shown}},
+		{"multiple events", []string{"working", shown}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const uuid = "019eb791-cf7d-75c1-8439-9ed74c122b12"
+			lines := []string{
+				testjsonl.CodexSessionMetaJSON(uuid, "/workspace/project-a", "codex_cli_rs", "2026-07-10T07:00:00Z"),
+				testjsonl.CodexMsgJSON("user", "check the other terminal", "2026-07-10T07:00:01Z"),
+				testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", "call_a", map[string]any{"cmd": "hc read t7"}, "2026-07-10T07:00:02Z"),
+			}
+			for _, output := range tc.outputs {
+				lines = append(lines, testjsonl.CodexFunctionCallOutputJSON("call_a", output, "2026-07-10T07:00:03Z"))
+			}
+			content := testjsonl.JoinJSONL(lines...)
+
+			var sessions []*db.Session
+			var messages [][]db.Message
+			for _, stagedMin := range []int64{0, 1} {
+				database := openTestDB(t)
+				syncCodexParityEngine(t, database, writeCodexTranscriptRoot(t, uuid, content), stagedMin)
+				session, err := database.GetSessionFull(t.Context(), "codex:"+uuid)
+				require.NoError(t, err)
+				sessions = append(sessions, session)
+				stored, err := database.GetAllMessages(t.Context(), "codex:"+uuid)
+				require.NoError(t, err)
+				messages = append(messages, stored)
+			}
+
+			assert.Equal(t, messages[0], messages[1], "stored tool outcomes must match")
+			collected, staged := sessions[0], sessions[1]
+			assert.Zero(t, collected.ToolFailureSignalCount)
+			assert.Zero(t, staged.ToolFailureSignalCount)
+			assert.Equal(t, collected.HealthScore, staged.HealthScore)
+		})
+	}
+}
+
 func TestCodexFrictionRespectsArchivePolicyAfterAppend(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -79,21 +79,21 @@ func IsFailure(c ToolCallRow) bool {
 	if c.ContentFailureKnown || c.ContentFailure {
 		return c.ContentFailure
 	}
-	return isContentFailure(c.Category, c.ToolName, c.ResultContent)
+	return isContentFailure(c)
 }
 
-func isContentFailure(category, toolName, content string) bool {
-	switch category {
+func isContentFailure(c ToolCallRow) bool {
+	switch c.Category {
 	case "Bash":
-		return isBashFailure(toolName, content)
+		return isBashFailure(c.ToolName, c.ResultContent, c.InputJSON)
 	case "Edit", "Write":
-		return strings.HasPrefix(content, "FAILED")
+		return strings.HasPrefix(c.ResultContent, "FAILED")
 	default:
 		return false
 	}
 }
 
-func isBashFailure(toolName, content string) bool {
+func isBashFailure(toolName, content, input string) bool {
 	switch toolName {
 	case "shell_command", "shell":
 		if match := codexShellExitRe.FindStringSubmatch(content); match != nil {
@@ -104,6 +104,13 @@ func isBashFailure(toolName, content string) bool {
 			return match[1] != "0"
 		}
 	}
+	// A terminal read prints another screen, so its errors may not be this
+	// call's. Parse the command only after the text has matched.
+	return hasErrorText(content) && !parser.ReadsTerminal(input)
+}
+
+// hasErrorText searches shell output for signs of a failed command.
+func hasErrorText(content string) bool {
 	if strings.Contains(content, "command not found") {
 		return true
 	}

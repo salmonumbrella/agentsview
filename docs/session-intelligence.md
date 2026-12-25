@@ -137,6 +137,10 @@ and tool-result status events:
       when its output contains an error such as `command not found` or a stack
       trace.
 
+    A call whose script runs `hc read` or `tmux capture-pane` skips this text
+    search, even alongside other commands, because an error in the output may
+    come from the other terminal.
+
     The exit-code rule doesn't cover commands that a script runs through Codex's
     `exec` tool. `exec` results carry no exit line, and AgentsView normally
     records them as `completed`, so a command that fails inside a script doesn't

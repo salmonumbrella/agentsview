@@ -77,8 +77,11 @@ type codexStagingSink struct {
 	// during ingestion for sole events or publication for multi-event
 	// summaries, so the engine can reuse them in the signal pass.
 	toolNameByCallKey map[string]string
-	statusByCallKey   map[string]string
-	contentFailures   map[string]db.StagedToolVerdict
+	// inputByCallKey lets staged verdicts see each call's command, as a
+	// recompute from stored rows does.
+	inputByCallKey  map[string]string
+	statusByCallKey map[string]string
+	contentFailures map[string]db.StagedToolVerdict
 	// stageErr is the sticky first scratch failure. Once set, staging is
 	// unrecoverable for this parse: events are no longer accepted and the
 	// publish must fail, so a disk-full or I/O error can never commit a
@@ -328,6 +331,7 @@ func newCodexStagingSink(ctx context.Context,
 		callKeyByPosition:   make(map[parser.ParsedToolCallPosition]string),
 		callOccurrences:     make(map[string]int),
 		categoryByCallKey:   make(map[string]string),
+		inputByCallKey:      make(map[string]string),
 		eventByCallKey:      make(map[string]int64),
 	}, nil
 }
@@ -446,6 +450,7 @@ func (s *codexStagingSink) AppendMessage(m parser.ParsedMessage) int {
 			s.toolNameByCallKey = make(map[string]string)
 		}
 		s.toolNameByCallKey[stageKey] = tc.ToolName
+		s.inputByCallKey[stageKey] = tc.InputJSON
 	}
 	return ordinal
 }
@@ -617,7 +622,7 @@ func (s *codexStagingSink) AppendToolResultEvent(ctx context.Context,
 			}
 			verdict := s.contentFailures[stageKey]
 			verdict.Failure = signals.IsFailure(signals.ToolCallRow{
-				ToolName: s.toolNameByCallKey[stageKey],
+				ToolName: s.toolNameByCallKey[stageKey], InputJSON: s.inputByCallKey[stageKey],
 				Category: s.categoryByCallKey[stageKey], ResultContent: summary,
 			})
 			s.contentFailures[stageKey] = verdict
@@ -747,11 +752,12 @@ func (s *codexStagingSink) PublishToolResultImages(ctx context.Context) error {
 			if participates == 0 {
 				summary = ""
 			}
-			candidate := singleSummaryCandidate{length: len(summary), outcome: string(signals.ClassifyToolOutcome(signals.ToolCallRow{ToolName: s.toolNameByCallKey[callKey], Category: s.categoryByCallKey[callKey], ResultContent: summary, ResultContentLength: len(summary), EventStatus: s.statusByCallKey[callKey], ResultContentUnknown: signals.IsUnknownResultContent(summary)}))}
+			candidate := singleSummaryCandidate{length: len(summary), outcome: string(signals.ClassifyToolOutcome(signals.ToolCallRow{ToolName: s.toolNameByCallKey[callKey], Category: s.categoryByCallKey[callKey], InputJSON: s.inputByCallKey[callKey], ResultContent: summary, ResultContentLength: len(summary), EventStatus: s.statusByCallKey[callKey], ResultContentUnknown: signals.IsUnknownResultContent(summary)}))}
 			if !s.disableSignals {
 				candidate.failure = signals.IsFailure(signals.ToolCallRow{
 					ToolName:      s.toolNameByCallKey[callKey],
 					Category:      s.categoryByCallKey[callKey],
+					InputJSON:     s.inputByCallKey[callKey],
 					ResultContent: summary,
 				})
 			}
@@ -866,6 +872,7 @@ func (s *codexStagingSink) stageForkCall(ctx context.Context, key string, call *
 		s.statusByCallKey = make(map[string]string)
 	}
 	s.categoryByCallKey[key], s.toolNameByCallKey[key] = call.Category, call.ToolName
+	s.inputByCallKey[key] = call.InputJSON
 	delete(s.singleSummaryLengths, key)
 	delete(s.contentFailures, key)
 	findings, positions := s.findings[:0], s.findingPos[:0]
@@ -1025,7 +1032,7 @@ func (s *codexStagingSink) ResolveSummary(
 		if !s.disableSignals {
 			verdict := s.contentFailures[stageKey]
 			verdict.Failure = signals.IsFailure(signals.ToolCallRow{
-				ToolName: s.toolNameByCallKey[stageKey],
+				ToolName: s.toolNameByCallKey[stageKey], InputJSON: s.inputByCallKey[stageKey],
 				Category: s.categoryByCallKey[stageKey], ResultContent: summary,
 			})
 			s.contentFailures[stageKey] = verdict
@@ -1140,6 +1147,7 @@ func (s *codexStagingSink) ResolveSummary(
 		verdict := signals.IsFailure(signals.ToolCallRow{
 			ToolName:      s.toolNameByCallKey[stageKey],
 			Category:      s.categoryByCallKey[stageKey],
+			InputJSON:     s.inputByCallKey[stageKey],
 			ResultContent: summary,
 		})
 		if s.contentFailures == nil {
@@ -1251,6 +1259,6 @@ func (s *codexStagingSink) recordContentOutcome(key, content, status string, unk
 		s.contentFailures = make(map[string]db.StagedToolVerdict)
 	}
 	verdict := s.contentFailures[key]
-	verdict.Outcome = string(signals.ClassifyToolOutcome(signals.ToolCallRow{ToolName: s.toolNameByCallKey[key], Category: s.categoryByCallKey[key], ResultContent: content, ResultContentLength: len(content), EventStatus: status, ResultContentUnknown: unknown}))
+	verdict.Outcome = string(signals.ClassifyToolOutcome(signals.ToolCallRow{ToolName: s.toolNameByCallKey[key], Category: s.categoryByCallKey[key], InputJSON: s.inputByCallKey[key], ResultContent: content, ResultContentLength: len(content), EventStatus: status, ResultContentUnknown: unknown}))
 	s.contentFailures[key] = verdict
 }
