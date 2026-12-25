@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuin/goldmark/v2/ast"
 )
 
 const (
@@ -268,28 +270,46 @@ func musePersonalSessionKind(source, content string) string {
 // reply.
 const musePersonalMessageBreak = "<message_break/>"
 
-// musePersonalShowBreaks replaces each message break outside Markdown code
+// musePersonalShowBreaks replaces each message break that is not Markdown code
 // with an empty line. It goes front to back and finds the code again for each
 // break, because an earlier empty line can turn what follows it into a code
 // fence.
 func musePersonalShowBreaks(reply string) string {
-	from := 0
-next:
-	for {
+	for from := 0; ; {
 		i := strings.Index(reply[from:], musePersonalMessageBreak)
 		if i < 0 {
 			return reply
 		}
 		at := from + i
 		from = at + len(musePersonalMessageBreak)
-		for _, code := range markdownCodeRanges([]byte(reply)) {
-			if code.Start <= at && at < code.Stop {
-				continue next
+		if !musePersonalBreakIsCode(reply, at) {
+			reply = reply[:at] + "\n\n" + reply[from:]
+			from = at + len("\n\n")
+		}
+	}
+}
+
+// musePersonalBreakIsCode reports whether the break at reply[at] is Markdown
+// code. A break that only stops a fence from closing is not: the text before it,
+// spaces aside, is code in the whole reply but not on its own.
+func musePersonalBreakIsCode(reply string, at int) bool {
+	codeAt := func(s string, pos int) (ast.CodeBlockKind, bool) {
+		for kind, code := range markdownCodeRanges([]byte(s)) {
+			if code.Start <= pos && pos < code.Stop {
+				return kind, true
 			}
 		}
-		reply = reply[:at] + "\n\n" + reply[from:]
-		from = at + len("\n\n")
+		return 0, false
 	}
+	kind, isCode := codeAt(reply, at)
+	if !isCode || kind != ast.CodeBlockKindFenced {
+		return isCode
+	}
+	// Goldmark can drop a last line of only spaces, so judge the text before it.
+	before := strings.TrimRight(reply[:at], " \t")
+	_, inReply := codeAt(reply, len(before)-1)
+	_, onItsOwn := codeAt(before, len(before)-1)
+	return !inReply || onItsOwn
 }
 
 // parseMusePersonalSession streams original records into the supported normalized

@@ -321,6 +321,7 @@ func TestMusePersonalMessageBreaks(t *testing.T) {
 		{"inline code", "assistant", "`<message_break/>` starts a bubble.<message_break/>Want a map?", "`<message_break/>` starts a bubble.\n\nWant a map?", nil},
 		// The first break turns the backticks after it into a code fence.
 		{"break before a code fence", "assistant", "Run this:<message_break/>```\nkites\n\necho '<message_break/>'\n```\nDone.<message_break/>Want a map?", "Run this:\n\n```\nkites\n\necho '<message_break/>'\n```\nDone.\n\nWant a map?", nil},
+		{"break after a closing fence", "assistant", "```sh\necho hello\n```<message_break/>Done.<message_break/>Bye.", "```sh\necho hello\n```\n\nDone.\n\nBye.", nil},
 		{"text parts beside a file", "assistant", "", "Red kites are back.\n\nRun this:\n```\n<message_break/>\n```\n[File: kites.txt (text/plain), path: files/kites.txt]", []string{"Red kites are back.<message_break/>Run this:\n```", "<message_break/>", "```"}},
 		{"user text", "user", "Red kites are back.<message_break/>Want a map?", "Red kites are back.<message_break/>Want a map?", nil},
 	} {
