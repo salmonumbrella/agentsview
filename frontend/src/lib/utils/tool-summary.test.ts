@@ -514,21 +514,28 @@ describe("summarizeToolCall", () => {
   });
 
   describe("special tools", () => {
-    it("summarizes the in-progress todo", () => {
-      expect(
-        summarizeToolCall(
-          call({
-            category: "",
-            tool_name: "TodoWrite",
-            input_json: JSON.stringify({
-              todos: [
-                { content: "done", status: "completed" },
-                { content: "now", status: "in_progress" },
-              ],
-            }),
-          }),
-        ),
-      ).toBe("→ now");
+    it.each([
+      [
+        "TodoWrite",
+        [
+          { content: "done", status: "completed" },
+          { content: "now", status: "in_progress" },
+        ],
+        "→ now",
+      ],
+      [
+        "todo.write",
+        [
+          { text: "Oil the reel", status: "completed" },
+          { text: "Mend kite", status: "in_progress" },
+          { text: "Fold the sail", status: "pending" },
+        ],
+        "→ Mend kite",
+      ],
+    ])("summarizes the in-progress %s item", (tool_name, todos, want) => {
+      expect(summarizeToolCall(call({ tool_name, input_json: JSON.stringify({ todos }) }))).toBe(
+        want,
+      );
     });
 
     it("falls back to the last todo when none are in progress", () => {
@@ -632,7 +639,7 @@ describe("summarizeToolCall", () => {
     });
 
     it("does not title special summaries from path-like extra fields", () => {
-      for (const tool_name of ["Task", "Skill", "TodoWrite"]) {
+      for (const tool_name of ["Task", "Skill", "TodoWrite", "todo.write"]) {
         expect(
           summarizeToolCallPath(
             call({

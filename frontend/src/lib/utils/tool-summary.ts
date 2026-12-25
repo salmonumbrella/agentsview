@@ -70,7 +70,15 @@ function fileArg(toolCall: ToolCall, p: Params): string | null {
 function isSpecialSummaryTool(name: string, category: string | undefined): boolean {
   return (
     isTaskCall(name, category) ||
-    ["TodoWrite", "TaskCreate", "TaskUpdate", "Skill", "skill", "ToolSearch"].includes(name)
+    [
+      "TodoWrite",
+      "todo.write",
+      "TaskCreate",
+      "TaskUpdate",
+      "Skill",
+      "skill",
+      "ToolSearch",
+    ].includes(name)
   );
 }
 
@@ -97,9 +105,9 @@ export function summarizeToolCallPath(toolCall: ToolCall): string | null {
 function todoSummary(p: Params): string | null {
   const todos = p.todos;
   if (!Array.isArray(todos) || todos.length === 0) return null;
-  const items = todos as Array<{ content?: unknown; status?: unknown }>;
+  const items = todos as Array<{ content?: unknown; text?: unknown; status?: unknown }>;
   const target = items.find((t) => t?.status === "in_progress") ?? items[items.length - 1];
-  const text = asString(target?.content);
+  const text = asString(target?.content) ?? asString(target?.text);
   return text ? `→ ${text}`.slice(0, MAX) : null;
 }
 
@@ -108,7 +116,7 @@ function specialSummary(name: string, p: Params): string | null {
     const program = asString(p.command);
     return program ? firstLine(program) : null;
   }
-  if (name === "TodoWrite") return todoSummary(p);
+  if (name === "TodoWrite" || name === "todo.write") return todoSummary(p);
   if (name === "TaskCreate") {
     const subject = asString(p.subject);
     return subject ? subject.slice(0, MAX) : null;

@@ -8322,7 +8322,9 @@ schemas keep their existing ordering behavior.
   `details_json` history is opaque. The version-1 index has a `sessions` array
   with identity, timestamps, transcript path, sequence-space counts and
   optional context-window snapshots. Unknown index keys are ignored. Its
-  `transcript_path` is never a filesystem authority.
+  `transcript_path` is never a filesystem authority. The `todo.write` tool takes
+  a `todos` array of items with `text` and `status`, on the evidence of
+  [issue #4736](https://github.com/kenn-io/agentsview/issues/4736) alone.
 - **Evidence:** `no-public-source`.
 - **Upstream:** Meta documentation was checked 2026-11-02. Searches of Meta's
   public product and developer documentation did not locate this persistence
