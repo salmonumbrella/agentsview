@@ -754,7 +754,10 @@ Inline `<teammate-message>` content and messages from teammate session ancestry
 carry a **Teammate** label, keeping peer-agent replies separate from user
 prompts and ordinary subagent output. In Antigravity CLI subagent sessions,
 delegation messages appear as expandable **Message from another session** cards
-that you can search within the session and toggle with the System filter.
+that you can search within the session and toggle with the System filter. A
+closed card from any agent shows the first line of the message, and the sender's
+name when the message gives one. Antigravity delegation messages give only a
+session ID, so their cards show no sender.
 
 Claude Code sessions also include a fork action in each message header when the
 local server can launch or return a command. Click it to start a new Claude run

@@ -2,7 +2,7 @@
   import { Disclosure, overlayScrollbars } from "@kenn-io/kit-ui";
   import { m } from "../../i18n/index.js";
   import { ui } from "../../stores/ui.svelte.js";
-  import { formatTimestamp } from "../../utils/format.js";
+  import { formatTimestamp, truncate } from "../../utils/format.js";
   import { blockKey } from "../../search/block-text.js";
   import { searchBlock } from "../../search/session-block.svelte.js";
   import { searchCollapsed } from "../../search/component-state.js";
@@ -15,6 +15,13 @@
     ordinal?: number;
   }
   let { subtype, content, timestamp, ordinal }: Props = $props();
+
+  // The message's own Claude Code, herdr or CodeBuddy wrapper. Only Claude
+  // Code's preamble may precede it, so a wrapper quoted in a body names no
+  // sender. The body ends at the last closing tag, which it may quote too.
+  const PEER_WRAPPER = /^\s*(?:Another Claude session sent a message:\s*)?<(cross-session-message|hc|teammate-message)((?:\s+[\w-]+="[^"\n]*")*)>([\s\S]*)<\/\1>/;
+  // Antigravity has no wrapper, only a header naming a session ID.
+  const ANTIGRAVITY_HEADER = /^\s*\[Message\] [^\n]*? content=/;
   let searchKey = $derived(subtype === "peer_message" && ordinal !== undefined ? blockKey(ordinal, "system", 0) : undefined);
   let userCollapsed = $state(true);
   let overrideSeq = $state(-1);
@@ -37,13 +44,14 @@
   });
 
   let label = $derived(LABELS[subtype] ?? subtype);
-  let preview = $derived.by(() => {
-    const text = (content ?? "").trim();
-    if (!text) return "";
-    const firstLine = text.split("\n")[0] ?? "";
-    return firstLine.length > 140
-      ? firstLine.slice(0, 140) + "…"
-      : firstLine;
+  let hasContent = $derived((content ?? "").trim() !== "");
+  let peer = $derived.by(() => {
+    if (subtype !== "peer_message") return undefined;
+    const [, tag, attrs = "", body = content.replace(ANTIGRAVITY_HEADER, "")] =
+      PEER_WRAPPER.exec(content) ?? [];
+    // Claude Code's from is an address; its sender's name is in from-name.
+    const name = tag === "hc" ? / from="([^"]*)"/ : / (?:from-name|teammate_id)="([^"]*)"/;
+    return { sender: name.exec(attrs)?.[1], line: truncate(body.trim().split("\n")[0] ?? "", 140) };
   });
 </script>
 
@@ -52,12 +60,22 @@
   title={m.system_boundary_title({ subtype })}
 >
   <span class="label">{label}</span>
-  {#if timestamp}
-    <span class="timestamp">
-      &middot; {formatTimestamp(timestamp, ui.alwaysShowYear)}
+  {#if peer?.sender || timestamp}
+    <span class="byline">
+      {#if peer?.sender}
+        <span class="sender">{peer.sender}</span>
+      {/if}
+      {#if timestamp}
+        <span class="timestamp">
+          &middot; {formatTimestamp(timestamp, ui.alwaysShowYear)}
+        </span>
+      {/if}
     </span>
   {/if}
-  {#if preview}
+  {#if peer?.line}
+    <span class="preview">{peer.line}</span>
+  {/if}
+  {#if hasContent}
     <Disclosure variant="plain" open={!collapsed} summaryAttributes={{ onclick: (event) => {
       event.preventDefault();
       userCollapsed = !collapsed;
@@ -93,6 +111,23 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     font-size: 11px;
+  }
+  .byline {
+    display: flex;
+    gap: 4px;
+  }
+  .byline .timestamp {
+    flex-shrink: 0;
+  }
+  .sender {
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .sender,
+  .preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .timestamp,
   .show-content {
