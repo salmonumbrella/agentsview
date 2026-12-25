@@ -63,6 +63,11 @@ func TestWaitsForHelper(t *testing.T) {
 		{"mentioned in grep", `{"command":"grep \"hc wait\" notes.md"}`, false},
 		{"other hc command", `{"command":"hc read t7"}`, false},
 		{"other program", `{"command":"kitectl wait t7"}`, false},
+		{"help", `{"command":"hc wait --help"}`, false},
+		{"short help", `{"command":"hc --json wait -h"}`, false},
+		{"code mode const command", `const c = "hc wait t7"; await tools.exec_command({cmd: c});`, true},
+		{"code mode after a runtime command", `const cmd = "kitectl"; await tools.exec_command({cmd}); await tools.exec_command({cmd: "hc wait t7"});`, false},
+		{"code mode wait and patch", `await tools.exec_command({cmd: "hc wait t7"}); await tools.apply_patch("*** Begin Patch");`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, WaitsForHelper(tt.input))

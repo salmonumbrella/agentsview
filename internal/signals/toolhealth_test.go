@@ -321,7 +321,7 @@ func TestRetryCount(t *testing.T) {
 		{
 			"repeated helper waits are not retries",
 			slices.Repeat([]ToolCallRow{{
-				ToolName: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
+				ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
 				EventStatus: "completed",
 			}}, 6),
 			0,
@@ -329,10 +329,18 @@ func TestRetryCount(t *testing.T) {
 		{
 			"repeated failed helper waits are not retries",
 			slices.Repeat([]ToolCallRow{{
-				ToolName: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
+				ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
 				EventStatus: "errored",
 			}}, 3),
 			0,
+		},
+		{
+			"repeated non-shell calls with a wait input are retries",
+			slices.Repeat([]ToolCallRow{{
+				ToolName: "run_task", Category: "Other",
+				InputJSON: `{"command":"hc wait --children all"}`,
+			}}, 3),
+			2,
 		},
 		{
 			// archive_content = "transcripts" drops tool inputs, so stored
@@ -619,10 +627,20 @@ func TestComputeToolHealth_Combined(t *testing.T) {
 			MessageOrdinal: 8,
 		},
 	}
+	// 3 failed helper waits: failures, but not retries
+	for ordinal := 9; ordinal < 12; ordinal++ {
+		calls = append(calls, ToolCallRow{
+			ToolName:       "Bash",
+			Category:       "Bash",
+			InputJSON:      `{"command":"hc wait --children all"}`,
+			EventStatus:    "errored",
+			MessageOrdinal: ordinal,
+		})
+	}
 
 	got := ComputeToolHealth(calls)
 
-	assert.Equal(t, 3, got.FailureSignalCount)
+	assert.Equal(t, 6, got.FailureSignalCount)
 	assert.Equal(t, 2, got.RetryCount)
 	assert.Equal(t, 1, got.EditChurnCount)
 	assert.Equal(t, 3, got.ConsecutiveFailureMax)

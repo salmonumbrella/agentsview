@@ -3,7 +3,9 @@
 package parser
 
 import (
+	"encoding/json/jsontext"
 	"path"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -16,9 +18,19 @@ func ReadsTerminal(input string) bool {
 }
 
 // WaitsForHelper reports whether a shell call is one hc wait, optionally
-// piped into other commands.
+// piped into other commands. Asking for its help waits for nothing. A
+// code-mode script counts only when the wait is its one tool call.
 func WaitsForHelper(input string) bool {
-	return runsOnly(input, func(words []string) bool { return isHC(words, "wait") })
+	wait := func(words []string) bool {
+		return isHC(words, "wait") && !slices.Contains(words, "--help") && !slices.Contains(words, "-h")
+	}
+	// ShellInputCommands keeps only a script's literal commands, which can
+	// leave out other work the script does.
+	if !jsontext.Value(input).IsValid() && CodeModeToolCallRE.MatchString(input) {
+		commands := CodeModeCommands(input)
+		return len(commands) == 1 && len(CodeModeCalls(input)) == 1 && scriptRunsOnly(commands[0], wait)
+	}
+	return runsOnly(input, wait)
 }
 
 // runsOnly reports whether a shell call runs one command that match accepts.

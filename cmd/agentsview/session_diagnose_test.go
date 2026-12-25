@@ -162,6 +162,10 @@ func TestSessionDiagnosisEvidenceAndPrivacy(t *testing.T) {
 		{Ordinal: 6, ToolCalls: []db.ToolCall{{ToolName: "read", ResultContentLength: 100, SubagentSessionID: "child"}}},
 		{Ordinal: 7, IsCompactBoundary: true},
 	}
+	// Repeated helper waits form no retry run.
+	for ordinal := 8; ordinal < 11; ordinal++ {
+		messages = append(messages, db.Message{Ordinal: ordinal, ToolCalls: []db.ToolCall{{ToolName: "shell", Category: "Bash", InputJSON: `{"command":"hc wait --children all"}`}}})
+	}
 	got := testSessionDiagnosis(t, "root", usage, messages)
 	assert.Equal(t, diagnosisTokens{UncachedInput: 45, CacheRead: 60, CacheWrite: 20, Output: 12}, got.ObservedRows)
 	assert.Equal(t, []int{7}, got.Compactions)

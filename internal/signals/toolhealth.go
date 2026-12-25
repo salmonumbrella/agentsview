@@ -307,12 +307,12 @@ func mergePatchRow(kept *ToolCallRow, row ToolCallRow) {
 
 // sameRetryInput reports whether b retries a. A call without retained
 // input, such as one stored under archive_content = "transcripts", cannot
-// be shown to repeat another call. Repeating a helper wait is not a retry:
-// each wait returns as a check-in and is run again.
+// be shown to repeat another call. Repeating a helper wait in a shell call is
+// not a retry: each wait returns as a check-in and is run again.
 func sameRetryInput(a, b ToolCallRow) bool {
 	return b.InputJSON != "" &&
 		a.ToolName == b.ToolName && a.InputJSON == b.InputJSON &&
-		!parser.WaitsForHelper(b.InputJSON)
+		(b.Category != "Bash" || !parser.WaitsForHelper(b.InputJSON))
 }
 
 // countRetries counts retried calls: each run in RetryRuns adds
