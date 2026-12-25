@@ -38,19 +38,15 @@ func TestOpenRestoresMusePersonalProject(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, next.Close()) })
 	d = next
 
-	session := func(id string) *Session {
-		s, err := d.GetSessionFull(ctx, id)
-		require.NoError(t, err)
-		require.NotNil(t, s)
-		return s
-	}
-	blank := session("blank")
-	assert.Equal(t, "muse_personal", blank.Project)
+	blank, err := d.GetSessionFull(ctx, "blank")
+	require.NoError(t, err)
+	require.NotNil(t, blank)
 	require.NotNil(t, blank.LocalModifiedAt)
 	assert.NotEqual(t, before, *blank.LocalModifiedAt)
-	assert.Equal(t, "chosen_project", session("assigned").Project)
-	assert.Equal(t, "chosen_project", session("follower").Project)
-	assert.Empty(t, session("other").Project)
+	assertSessionProject(t, d, "blank", "muse_personal")
+	assertSessionProject(t, d, "assigned", "chosen_project")
+	assertSessionProject(t, d, "follower", "chosen_project")
+	assertSessionProject(t, d, "other", "")
 
 	snapshots, err := d.ListSessionProjectIdentitySnapshotsByID(ctx, []string{"blank", "other"})
 	require.NoError(t, err)
@@ -62,6 +58,6 @@ func TestOpenRestoresMusePersonalProject(t *testing.T) {
 
 	_, err = d.ClearSessionProjectAssignment(ctx, "assigned")
 	require.NoError(t, err)
-	assert.Equal(t, "muse_personal", session("assigned").Project)
-	assert.Equal(t, "muse_personal", session("follower").Project)
+	assertSessionProject(t, d, "assigned", "muse_personal")
+	assertSessionProject(t, d, "follower", "muse_personal")
 }
