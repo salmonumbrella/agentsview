@@ -94,7 +94,7 @@ func LaunchedRunID(input, output string) string {
 			if !ok {
 				return true
 			}
-			args := unwrapPRCommand(call.Args, nil)
+			args := unwrapPRCommand(call.Args, nil, true)
 			if inner, ok := shellCommand(args); ok {
 				scan(inner, depth+1)
 				return false

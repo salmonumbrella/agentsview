@@ -34,7 +34,7 @@ func PushTargets(command, output string) []PushTarget {
 			if !ok {
 				return true
 			}
-			if inner, ok := shellCommand(unwrapPRCommand(call.Args, nil)); ok {
+			if inner, ok := shellCommand(unwrapPRCommand(call.Args, nil, false)); ok {
 				scan(inner, depth+1)
 				return true
 			}
@@ -47,7 +47,7 @@ func PushTargets(command, output string) []PushTarget {
 				}
 			}
 			if git < 0 {
-				unsafe = unsafe || pushScriptUnknown(unwrapPRCommand(call.Args, nil))
+				unsafe = unsafe || pushScriptUnknown(unwrapPRCommand(call.Args, nil, false))
 				return true
 			}
 			for i := git + 1; i < len(words); i++ {
@@ -63,18 +63,7 @@ func PushTargets(command, output string) []PushTarget {
 				pushes, unsafe = pushes+1, unsafe || dynamic
 				for j := i + 1; j < len(words); j++ {
 					if !literal[j] {
-						parts := call.Args[j].Parts
-						if len(parts) > 0 {
-							if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
-								parts = quoted.Parts
-							}
-						}
-						prefix := ""
-						if len(parts) > 0 {
-							if lit, ok := parts[0].(*syntax.Lit); ok {
-								prefix = lit.Value
-							}
-						}
+						prefix := literalPrefix(call.Args[j])
 						if !quotedValue(call.Args[j]) || prefix == "" || strings.HasPrefix(prefix, "-") {
 							unsafe = true
 						}

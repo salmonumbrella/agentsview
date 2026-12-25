@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/pflag"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -54,6 +55,22 @@ func shellWords(args []*syntax.Word) ([]string, []bool) {
 		words[i], literal[i] = shellLiteral(word.Parts)
 	}
 	return words, literal
+}
+
+// literalPrefix returns the literal text a word starts with.
+func literalPrefix(word *syntax.Word) string {
+	parts := word.Parts
+	if len(parts) > 0 {
+		if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) > 0 {
+		if lit, ok := parts[0].(*syntax.Lit); ok {
+			return lit.Value
+		}
+	}
+	return ""
 }
 
 // quotedValue stays one argument when it contains a simple shell variable.
@@ -185,13 +202,18 @@ func prCommandFlags(command string, repo *string) *pflag.FlagSet {
 }
 
 // unwrapPRCommand removes execution wrappers whose arguments have fixed roles.
-func unwrapPRCommand(args []*syntax.Word, canceled func() bool) []*syntax.Word {
+// pastHC also looks past `hc run`, which only finding launched runs does.
+func unwrapPRCommand(args []*syntax.Word, canceled func() bool, pastHC bool) []*syntax.Word {
 	words, literal := shellWords(args)
 	for at := 0; at < len(args) && (canceled == nil || !canceled()); {
 		if !literal[at] {
 			return nil
 		}
-		switch words[at] {
+		name := words[at]
+		if path.Base(name) == "hc" { // hc may be called by its path
+			name = "hc"
+		}
+		switch name {
 		case "command", "env":
 			at += wrappedCommandStart(words[at:], literal[at:])
 		case "timeout":
@@ -216,6 +238,35 @@ func unwrapPRCommand(args []*syntax.Word, canceled func() bool) []*syntax.Word {
 				return nil
 			}
 			at = i + 1
+		case "hc":
+			run := at + 1
+			if run < len(words) && literal[run] && words[run] == "--json" {
+				run++
+			}
+			if !pastHC || run >= len(words) || !literal[run] || words[run] != "run" {
+				return args[at:]
+			}
+			i := hcRunProgram(args[run:], words[run:], literal[run:])
+			if i < 0 {
+				return nil
+			}
+			at = run + i
+			// hc runs a single argument as a shell line.
+			if at == len(args)-1 {
+				word := func(value string) *syntax.Word {
+					return &syntax.Word{Parts: []syntax.WordPart{&syntax.Lit{Value: value}}}
+				}
+				line := args[at]
+				// hc gets the line after the shell removes quotes and escapes.
+				if literal[at] {
+					text, err := expand.Literal(nil, line)
+					if err != nil {
+						return nil
+					}
+					line = word(text)
+				}
+				return []*syntax.Word{word("sh"), word("-c"), line}
+			}
 		default:
 			return args[at:]
 		}
@@ -232,6 +283,66 @@ func wrappedCommandStart(words []string, literal []bool) int {
 		i++
 	}
 	return i
+}
+
+// hcRunProgram takes the words of an `hc run` call from `run` on and returns
+// where the program starts, after the options `hc run --help` lists and the
+// hidden --die-with-parent (hc 0.1.23). It returns -1 for an unknown option,
+// a switch with a value, or an option word that may not stay one argument.
+func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
+	i := 1
+	for i < len(args) {
+		option := words[i]
+		if !literal[i] {
+			option = literalPrefix(args[i])
+		}
+		if !strings.HasPrefix(option, "-") {
+			break
+		}
+		flag, _, attached := strings.Cut(option, "=")
+		if !literal[i] && (!attached || !hcOneArgument(args[i])) {
+			return -1
+		}
+		i++
+		switch flag {
+		case "--":
+			if attached {
+				return -1
+			}
+			return i
+		case "--name", "--cwd", "--on", "--label", "--parent", "--timeout":
+			if !attached {
+				if i < len(args) && !literal[i] && !hcOneArgument(args[i]) {
+					return -1
+				}
+				i++
+			}
+		case "--json", "--no-parent", "--no-notify", "--outlive-parent", "--die-with-parent", "--rm", "--keep", "--bg":
+			if attached {
+				return -1
+			}
+		default:
+			return -1
+		}
+	}
+	return i
+}
+
+// hcOneArgument is quotedValue that also allows a quoted command substitution,
+// which the shell never splits.
+func hcOneArgument(word *syntax.Word) bool {
+	parts := slices.Clone(word.Parts)
+	for i, part := range parts {
+		if quoted, ok := part.(*syntax.DblQuoted); ok {
+			rest := *quoted
+			rest.Parts = slices.DeleteFunc(slices.Clone(quoted.Parts), func(inner syntax.WordPart) bool {
+				_, substitution := inner.(*syntax.CmdSubst)
+				return substitution
+			})
+			parts[i] = &rest
+		}
+	}
+	return quotedValue(&syntax.Word{Parts: parts})
 }
 
 // ghPRArgs moves inherited repository flags after the PR action.
@@ -360,7 +471,7 @@ func analyzePRCommand(ctx context.Context, command string, hostUnknown bool, dep
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		args := unwrapPRCommand(call.Args, func() bool { return ctx.Err() != nil })
+		args := unwrapPRCommand(call.Args, func() bool { return ctx.Err() != nil }, false)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

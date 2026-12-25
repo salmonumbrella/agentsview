@@ -2,9 +2,11 @@ package sync_test
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -134,13 +136,30 @@ func TestCodexLaunchedRunLateResult(t *testing.T) {
 
 func TestLaunchedRunLinksArchivedRunAfterReparse(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, wrapper string
+		from          int
+	}{
+		{"before launched runs", "", 197},
+		{"before hc run launches", "hc run ", 282},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testLaunchedRunLinksAfterReparse(t, tc.wrapper, tc.from)
+		})
+	}
+}
+
+func testLaunchedRunLinksAfterReparse(t *testing.T, wrapper string, from int) {
+	t.Helper()
 	ctx := t.Context()
 	cfg, launcher, content := launchedRunFixture(t)
+	content = strings.Replace(content, "codex exec review", wrapper+"codex exec review", 1)
 	require.NoError(t, os.WriteFile(launcher, []byte(content+launchedRunResult(codexStartup(launchedCodexID))), 0o600))
 	// A Codex launcher proves the reparse covers the Codex parser too.
 	const codexLauncher = "019eb791-2222-75c1-8439-9ed74c122c80"
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(launcher), launchedClaudeID+".jsonl"), []byte(`{"type":"user","uuid":"c1","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"Review"}}`+"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(cfg.AgentDirs[parser.AgentCodex][0], "rollout-2026-10-01T09-00-00-"+codexLauncher+".jsonl"), []byte(testjsonl.CodexSessionMetaJSON(codexLauncher, "/workspace/project", "cli", "2026-10-01T09:00:00Z")+"\n"+testjsonl.CodexMsgJSON("user", "Review", "2026-10-01T09:00:00Z")+"\n"+testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", "call-1", map[string]any{"cmd": "claude -p --session-id " + launchedClaudeID}, "2026-10-01T09:00:01Z")+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(cfg.AgentDirs[parser.AgentCodex][0], "rollout-2026-10-01T09-00-00-"+codexLauncher+".jsonl"), []byte(testjsonl.CodexSessionMetaJSON(codexLauncher, "/workspace/project", "cli", "2026-10-01T09:00:00Z")+"\n"+testjsonl.CodexMsgJSON("user", "Review", "2026-10-01T09:00:00Z")+"\n"+testjsonl.CodexFunctionCallWithCallIDJSON("exec_command", "call-1", map[string]any{"cmd": wrapper + "claude -p --session-id " + launchedClaudeID}, "2026-10-01T09:00:01Z")+"\n"), 0o600))
 	archive := filepath.Join(t.TempDir(), "archive.db")
 	database, err := db.OpenIsolated(ctx, archive)
 	require.NoError(t, err)
@@ -152,7 +171,7 @@ func TestLaunchedRunLinksArchivedRunAfterReparse(t *testing.T) {
 	// Roll the archive back to what the previous data version stored.
 	raw, err := sql.Open("sqlite3", archive)
 	require.NoError(t, err)
-	_, err = raw.ExecContext(ctx, `DELETE FROM session_external_parents; UPDATE sessions SET parent_session_id=NULL, relationship_type='', spawn_linked=0, data_version=197; PRAGMA user_version=197`)
+	_, err = raw.ExecContext(ctx, fmt.Sprintf(`DELETE FROM session_external_parents; UPDATE sessions SET parent_session_id=NULL, relationship_type='', spawn_linked=0, data_version=%d; PRAGMA user_version=%d`, from, from))
 	require.NoError(t, err)
 	require.NoError(t, raw.Close())
 
