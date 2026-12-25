@@ -18,7 +18,7 @@ func ReadsTerminal(input string) bool {
 
 func scriptReadsTerminal(script string) bool {
 	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
-	if err != nil || len(file.Stmts) != 1 {
+	if err != nil || len(file.Stmts) != 1 || hasSubstitution(file) {
 		return false
 	}
 	stmt := file.Stmts[0]
@@ -35,6 +35,20 @@ func scriptReadsTerminal(script string) bool {
 	}
 	words, _ := shellWords(args)
 	return isTerminalRead(words)
+}
+
+// hasSubstitution reports whether a script also runs commands through a
+// command or process substitution.
+func hasSubstitution(file *syntax.File) bool {
+	found := false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // isTerminalRead matches one command's words. capture-pane prints the screen
