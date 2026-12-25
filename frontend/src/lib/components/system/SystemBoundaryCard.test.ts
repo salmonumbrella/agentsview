@@ -32,23 +32,11 @@ describe("SystemBoundaryCard", () => {
     unmount(c);
   });
 
-  it("labels a message from another session", () => {
-    const c = mount(SystemBoundaryCard, {
-      target: document.body,
-      props: {
-        subtype: "peer_message",
-        content: '<cross-session-message from-name="peer">\nhello\n</cross-session-message>',
-        timestamp: "2026-04-18T12:00:00Z",
-      },
-    });
-    expect(document.body.textContent).toMatch(/Message from another session/);
-    unmount(c);
-  });
-
-  it("shows the sender's name from the wrapper on the closed card", () => {
+  it("shows the label and the sender's name on the closed card", () => {
     const c = mountPeer(
       '<cross-session-message from="uds:/tmp/peer.sock" from-name="Kite-Review" from-mode="prompting">\nPING\n</cross-session-message>',
     );
+    expect(document.body.querySelector(".label")?.textContent).toBe("Message from another session");
     expect(sender()).toBe("Kite-Review");
     // The label is uppercased by its class, so the name stays outside it.
     expect(document.body.querySelector(".label .sender")).toBeNull();
@@ -59,61 +47,49 @@ describe("SystemBoundaryCard", () => {
     unmount(c);
   });
 
-  it("shows the first non-empty line of the message without its wrapper", () => {
-    const content =
-      'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/peer.sock" from-name="peer-a">\n\nThe retry logic is ready.\nSecond line.\n</cross-session-message>\n\nThis came from another Claude session.';
-    const c = mountPeer(content);
-    expect(preview()).toBe("The retry logic is ready.");
-    expect(document.body.querySelector("pre")?.textContent).toBe(content);
-    unmount(c);
-  });
-
-  it("reads the sender and line from a herdr tag", () => {
-    const c = mountPeer(
+  it.each([
+    [
+      "a wrapper between Claude Code's preamble and notice",
+      'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/peer.sock" from-name="peer-a">\n\nThe retry logic is ready.\nSecond line.\n</cross-session-message>\n\nThis came from another Claude session.',
+      "peer-a",
+      "The retry logic is ready.",
+    ],
+    [
+      "a herdr tag",
       '<hc from="t7 review" reach="hc send t7 when done or stuck">Check the </hc> tag.</hc>',
-    );
-    expect(sender()).toBe("t7 review");
-    expect(preview()).toBe("Check the </hc> tag.");
-    unmount(c);
-  });
-
-  it("reads the sender and line from a CodeBuddy teammate message", () => {
-    const c = mountPeer(
+      "t7 review",
+      "Check the </hc> tag.",
+    ],
+    [
+      "a CodeBuddy teammate message",
       '<teammate-message teammate_id="team-lead" summary="Build scripts">\nList the build scripts\n</teammate-message>',
-    );
-    expect(sender()).toBe("team-lead");
-    expect(preview()).toBe("List the build scripts");
-    unmount(c);
-  });
-
-  it("drops the Antigravity header and takes no sender from a quoted wrapper", () => {
-    const c = mountPeer(
+      "team-lead",
+      "List the build scripts",
+    ],
+    [
+      "an Antigravity message quoting a wrapper",
       '[Message] timestamp=2026-12-02T20:40:34Z sender=agent priority=MESSAGE_PRIORITY_HIGH content=Reply like this:\n<cross-session-message from-name="someone-else">\nok\n</cross-session-message>',
-    );
-    expect(sender()).toBeUndefined();
-    expect(preview()).toBe("Reply like this:");
-    unmount(c);
-  });
-
-  it("shows no sender when the wrapper names none", () => {
-    const c = mountPeer(
+      undefined,
+      "Reply like this:",
+    ],
+    [
+      "a wrapper naming no sender",
       '<cross-session-message from="uds:/tmp/peer.sock">Please review.</cross-session-message>',
-    );
-    expect(sender()).toBeUndefined();
-    expect(preview()).toBe("Please review.");
-    unmount(c);
-  });
-
-  it("shows the first non-empty line when there is no wrapper", () => {
-    const c = mountPeer("\n\nExplain <cross-session-message> here.\nMore.");
-    expect(sender()).toBeUndefined();
-    expect(preview()).toBe("Explain <cross-session-message> here.");
-    unmount(c);
-  });
-
-  it("cuts a long message line", () => {
-    const c = mountPeer("a".repeat(200));
-    expect(preview()).toBe(`${"a".repeat(139)}\u2026`);
+      undefined,
+      "Please review.",
+    ],
+    [
+      "text with no wrapper",
+      "\n\nExplain <cross-session-message> here.\nMore.",
+      undefined,
+      "Explain <cross-session-message> here.",
+    ],
+    ["a long line", "a".repeat(200), undefined, `${"a".repeat(139)}\u2026`],
+  ])("reads the sender and first line from %s", (_, content, from, line) => {
+    const c = mountPeer(content);
+    expect(sender()).toBe(from);
+    expect(preview()).toBe(line);
+    expect(document.body.querySelector("pre")?.textContent).toBe(content);
     unmount(c);
   });
 
