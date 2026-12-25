@@ -1,5 +1,5 @@
 {"type":"session_header","version":1,"session_id":"99999999-aaaa-4bbb-8ccc-dddddddddddd","agent_id":"99999999-aaaa-4bbb-8ccc-dddddddddddd","created_at":"2026-12-24T01:00:00Z"}
 {"type":"item","seq":0,"source":"runtime","created_at":"2026-12-24T01:00:00Z","item":{"type":"message","role":"user","text":"Help me choose a kite."}}
 {"type":"item","seq":1,"source":"runtime","created_at":"2026-12-24T01:00:01Z","item":{"type":"function_call","call_id":"call-1","name":"create_options","arguments":"{\"options\":[\"Red\",\"Blue\"]}"}}
-{"type":"item","seq":2,"source":"runtime","created_at":"2026-12-24T01:00:02Z","item":{"type":"function_call_output","call_id":"call-1","output":"{\"ok\":true,\"kind\":\"option\",\"widget_id\":\"widget-99999999-8888-4777-8666-555555555555\"}","success":true}}
-{"type":"item","seq":3,"source":"runtime","created_at":"2026-12-24T01:00:03Z","item":{"type":"message","role":"assistant","text":"Pick a kite:\n[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]"}}
+{"type":"item","seq":2,"source":"runtime","created_at":"2026-12-24T01:00:02Z","item":{"type":"function_call_output","call_id":"call-1","output":"{\"ok\":true,\"kind\":\"option\",\"widget_id\":\"widget-99999999-8888-4777-8666-555555555555\",\"embed_token\":\"[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]\"}","success":true}}
+{"type":"item","seq":3,"source":"runtime","created_at":"2026-12-24T01:00:03Z","item":{"type":"message","role":"assistant","text":"Pick a kite:\n\n[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]"}}

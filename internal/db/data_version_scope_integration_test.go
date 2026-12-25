@@ -2529,39 +2529,29 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		wantRelationship string
 		wantParent       string
 		wantUsers        int
-		wantReply        string
 	}{
 		// The cron sample has an injected approval, so it has two user
 		// messages and still counts as automated.
-		{"scheduler-cron", parser.SessionKindMuseBackground, true, "", "", 2, ""},
+		{"scheduler-cron", parser.SessionKindMuseBackground, true, "", "", 2},
 		// Delegated browser work becomes a parentless Subagent worker.
-		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1, ""},
+		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1},
 		// A subagent run links to the session named by its requester.
-		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1, ""},
-		// Data version 283: a reply stored with its raw widget marker gets
-		// the choices. This case reads the digest corpus.
-		{"widget-options", "", false, "", "", 1, "Pick a kite:\n\n• Red\n• Blue\n"},
+		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()
 			database := dbtest.OpenTestDB(t)
 			root := t.TempDir()
-			sessionID := "11111111-2222-4333-8444-555555555555"
-			source := filepath.Join("..", "parser", "testdata", "muse_personal", "sources", tc.fixture+".jsonl")
-			if tc.wantReply != "" {
-				sessionID = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
-				source = filepath.Join("..", "parser", "testdata", "data-version-corpus", "muse-personal", "agent-"+sessionID, "sessions", sessionID+".jsonl")
-			}
-			data, err := os.ReadFile(source)
+			data, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "muse_personal", "sources", tc.fixture+".jsonl"))
 			require.NoError(t, err)
-			dbtest.WriteTestFile(t, filepath.Join(root, "agent-66666666-7777-4888-8999-000000000000", "sessions", sessionID+".jsonl"), data)
+			dbtest.WriteTestFile(t, filepath.Join(root, "agent-66666666-7777-4888-8999-000000000000", "sessions", "11111111-2222-4333-8444-555555555555.jsonl"), data)
 			cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentMusePersonal: {root}}, DisableFilesystemProjectDiscovery: true}
 			engine := sync.NewEngine(ctx, database, cfg)
 			stats := engine.SyncAll(ctx, nil)
 			require.Zero(t, stats.Failed)
 			require.Equal(t, 1, stats.Synced)
 			engine.Close()
-			id := "muse-personal:" + sessionID
+			const id = "muse-personal:11111111-2222-4333-8444-555555555555"
 
 			// Reproduce the version-192 archive: the parser left every Muse
 			// Personal session unclassified and without a relationship.
@@ -2569,12 +2559,6 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 				_, err := tx.ExecContext(ctx, `UPDATE sessions SET session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
 				return err
 			}))
-			if tc.wantReply != "" {
-				require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-					_, err := tx.ExecContext(ctx, `UPDATE messages SET content = '[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]' WHERE session_id = ? AND role = 'assistant' AND has_tool_use = 0`, id)
-					return err
-				}))
-			}
 			require.NoError(t, database.SetSessionDataVersion(ctx, id, version-1))
 			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
 				_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", version-1))
@@ -2605,12 +2589,6 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 				assert.Equal(t, tc.wantParent, *sess.ParentSessionID)
 			}
 			assert.Equal(t, tc.wantUsers, sess.UserMessageCount)
-			if tc.wantReply != "" {
-				messages, err := database.GetAllMessages(ctx, id)
-				require.NoError(t, err)
-				require.Len(t, messages, 3)
-				assert.Equal(t, tc.wantReply, messages[2].Content)
-			}
 			var sessions int
 			require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
 			assert.Equal(t, 1, sessions, "the reparse keeps the session identity")

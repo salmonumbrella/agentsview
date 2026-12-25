@@ -281,8 +281,8 @@ func musePersonalOptionList(arguments string) string {
 }
 
 // musePersonalShowWidgets replaces each widget marker outside Markdown code
-// with that widget's list, or a short label when there is none. The newlines
-// keep the list apart from any text on the marker's line.
+// with that widget's list, or a short label when there is none. Muse puts a
+// marker on its own line, so the list needs no added newlines.
 func musePersonalShowWidgets(reply string, lists map[string]string) string {
 	markers := musePersonalWidgetMarker.FindAllStringIndex(reply, -1)
 	if markers == nil {
@@ -295,7 +295,7 @@ func musePersonalShowWidgets(reply string, lists map[string]string) string {
 	for _, m := range slices.Backward(markers) {
 		shown := "[Widget]"
 		if list := lists[reply[m[0]+len("[[hatch_widget:"):m[1]-2]]; list != "" {
-			shown = "\n" + list + "\n"
+			shown = list
 		}
 		reply = reply[:m[0]] + shown + reply[m[1]:]
 	}

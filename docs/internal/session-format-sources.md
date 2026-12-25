@@ -8341,14 +8341,20 @@ schemas keep their existing ordering behavior.
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured
   parent field; see run classification for the derived subagent parent link.
-- **Widgets:** a `create_options` call takes a string array `options`, its
-  output JSON names a `widget_id`, and a later assistant reply places the widget
-  with `[[hatch_widget:<widget_id>]]`. The shape comes from
-  [issue #4728](https://github.com/kenn-io/agentsview/issues/4728); there is no
-  dated capture. In assistant reply text AgentsView replaces a marker naming an
+- **Widgets:** `create_options` arguments are a JSON string whose only key is
+  `options`, an array of one to three strings. Its output JSON has top-level
+  `ok`, `kind`, `widget_id` and `embed_token`; the token is
+  `[[hatch_widget:<widget_id>]]`. The reply puts that marker on its own line
+  after an empty line, sometimes with more text after it. Muse itself reported
+  this on 2026-12-25 from 166 `create_options` calls, read from its runtime
+  views, not session files; it was not checked another way. It reported the same
+  marker from `cron.add` (an `embed_token` but no `widget_id`),
+  `avatar.create_avatar_share_widget`, `onboarding.create_name_widget`,
+  `ui.create_navigation_widget` and `widget.create_list_widget`; these show as
+  `[Widget]`. In assistant reply text AgentsView replaces a marker naming an
   earlier successful `create_options` result with its options, one `• ` line
-  each, and any other marker with `[Widget]`; markers inside Markdown code stay as
-  written. Tool calls and results are unchanged.
+  each, and any other marker with `[Widget]`; markers inside Markdown code stay
+  as written. Tool calls and results are unchanged.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.
