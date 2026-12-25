@@ -68,9 +68,8 @@ includes every session the command includes in the selected window.
 For the `user_messages.scope_human` distribution only, AgentsView omits
 sessions with fewer than two user messages from that distribution's mean and
 buckets because the human bucket set starts at two user messages. When those
-sessions are included, which by default requires `--include-one-shot`, they
-still contribute to `scope_all` and to the session totals according to their
-`is_automated` value.
+sessions are included, they still contribute to `scope_all` and to the session
+totals according to their `is_automated` value.
 
 ## Usage
 

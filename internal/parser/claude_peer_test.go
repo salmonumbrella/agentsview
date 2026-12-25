@@ -137,6 +137,16 @@ func TestPeerMessagePreview(t *testing.T) {
 			"Mend the kite tail",
 		},
 		{
+			"another session while working",
+			"Another Claude session sent a message while you were working:\n" + open + "\nMend the kite tail\n</cross-session-message>\n\nThis came from another Claude session.",
+			"Mend the kite tail",
+		},
+		{
+			"peer session while working",
+			"A peer session sent a message while you were working:\n" + open + "\nMend the kite tail\n</cross-session-message>",
+			"Mend the kite tail",
+		},
+		{
 			"queued wrapper with several lines",
 			open + "\nMend the kite tail\nTie the bridle\n</cross-session-message>",
 			"Mend the kite tail Tie the bridle",

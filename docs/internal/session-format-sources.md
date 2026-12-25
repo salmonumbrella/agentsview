@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-24
+last_edited: 2026-12-25
 ---
 
 # Session Format Source Inventory
@@ -536,6 +536,12 @@ fixtures retain this field; missing identities remain source-local.
   more than one keeps a session from being one-shot. Opening an older archive
   fills both from stored rows, without reparsing sources. A usage-only archive
   keeps no message subtypes, so it reparses the sources that still exist.
+
+  The framing lines removed from a title include
+  `Another Claude session sent a message while you were working:` and
+  `A peer session sent a message while you were working:`. Both strings were
+  found in the installed Claude Code 2.1.358 program. No transcript holding
+  them was seen.
 
 - **Evidence:** `no-public-source`.
 

@@ -3862,9 +3862,12 @@ func claudeChannelPreview(text string) string {
 	return strings.Join(bodies, " ")
 }
 
-// claudePeerFraming is the line Claude Code writes before a peer message it
-// records as a user entry.
-const claudePeerFraming = "Another Claude session sent a message:"
+// claudePeerFramings are the lines Claude Code writes before a peer message.
+var claudePeerFramings = []string{
+	"Another Claude session sent a message:",
+	"Another Claude session sent a message while you were working:",
+	"A peer session sent a message while you were working:",
+}
 
 // PeerMessagePreview returns the session title a stored peer message supplies:
 // its text without Claude Code's framing line and the element around it. The
@@ -3872,7 +3875,9 @@ const claudePeerFraming = "Another Claude session sent a message:"
 func PeerMessagePreview(content string) string {
 	text, _ := SplitUserImageLines(content)
 	text = strings.TrimSpace(text)
-	text = strings.TrimSpace(strings.TrimPrefix(text, claudePeerFraming))
+	for _, framing := range claudePeerFramings {
+		text = strings.TrimSpace(strings.TrimPrefix(text, framing))
+	}
 	// Sender attributes are free text, so the tag is not read strictly.
 	if name, rest, ok := openingElement(text, false); ok && name.Space == "" {
 		if end := strings.LastIndex(rest, "</"+name.Local+">"); end >= 0 {

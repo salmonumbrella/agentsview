@@ -566,8 +566,9 @@ costs.
   establish that the session worked on it.
 - **Min Prompts.** Filter to sessions with at least 2, 3, 5, or 10 user
   messages.
-- **Hide single-turn.** Hide sessions with one or fewer user messages (shown by
-  default).
+- **Hide single-turn.** Hide one-shot sessions (shown by default). A session is
+  one-shot when it has at most one typed prompt and at most one message from
+  another agent.
 - **Include automated sessions.** Include sessions classified as automation
   (roborev runs, title generation, AgentsView's own internal prompts, and any
   patterns you added to
@@ -645,7 +646,7 @@ Available URL filters:
 | `active_since`                 | `true` to limit to the last 24 hours                                                                                      |
 | `min_messages`, `max_messages` | numeric message count bounds                                                                                              |
 | `min_user_messages`            | numeric user-message threshold                                                                                            |
-| `include_one_shot`             | `false` to hide single-turn sessions; when omitted, they are shown                                                        |
+| `include_one_shot`             | `false` hides one-shot sessions (at most one typed prompt and at most one message from another agent); omit to show       |
 | `include_automated`            | `true` to include automated sessions                                                                                      |
 | `exclude_project`              | comma-separated projects to hide from the session list; dashboard and Quality hide only `unknown`, unless it's selected   |
 
