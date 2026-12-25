@@ -82,6 +82,9 @@ func TestLaunchedRunID(t *testing.T) {
 		{"hc run shell line with a launch in quoted text", `hc run "echo \"x; claude -p --session-id ` + launchedID + ` hello; echo x\""`, "", ""},
 		{"hc run shell line with escaped quotes", `hc run "codex exec \"Count (all) kites\""`, banner, "codex:" + launchedID},
 		{"hc run end of options with a value", "hc run --=oops codex exec hello", banner, ""},
+		{"hc run quoted command substitution values", `hc run --cwd "$(pwd)" --name="$(date +%s)" codex exec hello`, banner, "codex:" + launchedID},
+		{"two launches after a command substitution value", `hc run --cwd "$(pwd)" codex exec a; claude -p --session-id ` + launchedID + ` b`, "", ""},
+		{"hc run by its path", "/usr/local/bin/hc run claude -p --session-id " + launchedID + " hello", "", launchedID},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -209,7 +209,11 @@ func unwrapPRCommand(args []*syntax.Word, canceled func() bool, pastHC bool) []*
 		if !literal[at] {
 			return nil
 		}
-		switch words[at] {
+		name := words[at]
+		if path.Base(name) == "hc" { // hc may be called by its path
+			name = "hc"
+		}
+		switch name {
 		case "command", "env":
 			at += wrappedCommandStart(words[at:], literal[at:])
 		case "timeout":
@@ -296,7 +300,7 @@ func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
 			break
 		}
 		flag, _, attached := strings.Cut(option, "=")
-		if !literal[i] && (!attached || !quotedValue(args[i])) {
+		if !literal[i] && (!attached || !hcOneArgument(args[i])) {
 			return -1
 		}
 		i++
@@ -308,7 +312,7 @@ func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
 			return i
 		case "--name", "--cwd", "--on", "--label", "--parent", "--timeout":
 			if !attached {
-				if i < len(args) && !literal[i] && !quotedValue(args[i]) {
+				if i < len(args) && !literal[i] && !hcOneArgument(args[i]) {
 					return -1
 				}
 				i++
@@ -322,6 +326,23 @@ func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
 		}
 	}
 	return i
+}
+
+// hcOneArgument is quotedValue that also allows a quoted command substitution,
+// which the shell never splits.
+func hcOneArgument(word *syntax.Word) bool {
+	parts := slices.Clone(word.Parts)
+	for i, part := range parts {
+		if quoted, ok := part.(*syntax.DblQuoted); ok {
+			rest := *quoted
+			rest.Parts = slices.DeleteFunc(slices.Clone(quoted.Parts), func(inner syntax.WordPart) bool {
+				_, substitution := inner.(*syntax.CmdSubst)
+				return substitution
+			})
+			parts[i] = &rest
+		}
+	}
+	return quotedValue(&syntax.Word{Parts: parts})
 }
 
 // ghPRArgs moves inherited repository flags after the PR action.
