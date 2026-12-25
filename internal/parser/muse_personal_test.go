@@ -311,6 +311,40 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalSpawnResultLinksChildSession(t *testing.T) {
+	const child = "99999999-8888-4777-8666-555555555555"
+	result := func(id string) string {
+		return fmt.Sprintf(`{"ok":true,"agent_id":%q,"agent_status":"running","note":"started"}`, id)
+	}
+	for _, tc := range []struct {
+		name, tool, output     string
+		success                bool
+		wantCategory, wantLink string
+	}{
+		{"spawn", "subagent.spawn", result(child), true, "Task", "muse-personal:" + child},
+		{"delegate", "delegate", result(child), true, "Task", "muse-personal:" + child},
+		{"failed result", "delegate", result(child), false, "Other", ""},
+		{"invalid ID", "delegate", result("kite-counter"), true, "Other", ""},
+		{"own session", "delegate", result(musePersonalTestID), true, "Other", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"spawn","name":%q,"arguments":"{\"message\":\"Count the red kites.\"}"}`, tc.tool))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"spawn","output":%q,"success":%t}`, tc.output, tc.success)))
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			msgs := out.Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			require.Len(t, msgs[0].ToolCalls, 1)
+			call := msgs[0].ToolCalls[0]
+			assert.Equal(t, tc.wantCategory, call.Category)
+			assert.Equal(t, tc.wantLink, call.SubagentSessionID)
+			require.Len(t, call.ResultEvents, 1)
+			assert.Equal(t, tc.wantLink, call.ResultEvents[0].SubagentSessionID)
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)

@@ -91,12 +91,13 @@ subprocesses, externally linked runs, and non-automated parentless `claude -p`,
 runs are Subagents too. Delegated runs are `runtime.browser_input`, or plain
 `runtime` whose first user message has
 `Carry out this assignment end to end, then report the result.` or
-`## Task and updates` as its whole first line; they record no parent. A subagent
-run is plain `runtime` whose first user message has the
+`## Task and updates` as its whole first line; their transcripts record no
+parent. A subagent run is plain `runtime` whose first user message has the
 `[Subagent Context] You are running as a subagent (depth N/M); ...` banner as
 its whole first line; it links to the session named by its
-`- Requester agent id:` field and stays parentless when that field is missing or
-ambiguous. Claude Code `sdk-cli` workers qualify when their first real
+`- Requester agent id:` field. A successful `subagent.spawn` or `delegate` result
+also links the session it names to the calling session. A run with neither stays
+parentless. Claude Code `sdk-cli` workers qualify when their first real
 normalized prompt records `turnOrigin=sdk`, and a human origin wins over
 conflicting markers. A queued first prompt, missing or unknown origin, SDK
 library entrypoints, or an explicit provider kind blocks this inference. Human
