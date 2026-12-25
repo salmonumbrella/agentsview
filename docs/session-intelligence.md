@@ -137,9 +137,11 @@ and tool-result status events:
       when its output contains an error such as `command not found` or a stack
       trace.
 
-    A call whose script runs `hc read` or `tmux capture-pane` skips this text
-    search, even alongside other commands, because an error in the output may
-    come from the other terminal.
+    A call skips this text search when its script is a single `hc read` or
+    `tmux capture-pane -p`, optionally piped into other commands, because an
+    error in the output may come from the other terminal. The read may sit
+    behind `timeout` or `bash -c`. A script that runs anything before or after
+    it, such as `sleep 30 && hc read t7`, is still searched.
 
     The exit-code rule doesn't cover commands that a script runs through Codex's
     `exec` tool. `exec` results carry no exit line, and AgentsView normally
