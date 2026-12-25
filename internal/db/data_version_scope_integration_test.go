@@ -2536,6 +2536,8 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1},
 		// A subagent run links to the session named by its requester.
 		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1},
+		// So does one that starts from a copy of that session's history.
+		{"runtime-subagent-forked", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()

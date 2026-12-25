@@ -92,11 +92,18 @@ runs are Subagents too. Delegated runs are `runtime.browser_input`, or plain
 `runtime` whose first user message has
 `Carry out this assignment end to end, then report the result.` or
 `## Task and updates` as its whole first line; they record no parent. A subagent
-run is plain `runtime` whose first user message has the
+run has a plain `runtime` user message with the
 `[Subagent Context] You are running as a subagent (depth N/M); ...` banner as
-its whole first line; it links to the session named by its
+its whole first line; it links to the session named by that message's
 `- Requester agent id:` field and stays parentless when that field is missing or
-ambiguous. Claude Code `sdk-cli` workers qualify when their first real
+ambiguous. A run can start with a copy of its parent's history. That copy can
+include the parent's own banner, so the last banner message sets the parent. If
+a banner message also has a line starting with
+`The messages above were forked from your parent agent's context and are provided as background`,
+AgentsView hides the messages above it from the run's transcript, search and
+prompt count, and takes the run's title from the banner message. The copied tool
+calls are left to the parent session.
+Claude Code `sdk-cli` workers qualify when their first real
 normalized prompt records `turnOrigin=sdk`, and a human origin wins over
 conflicting markers. A queued first prompt, missing or unknown origin, SDK
 library entrypoints, or an explicit provider kind blocks this inference. Human

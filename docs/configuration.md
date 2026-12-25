@@ -1636,7 +1636,10 @@ started. Scheduled jobs and upkeep runs count as automated, so session lists and
 counts hide them by default; see [Automated Session
 Detection](#automated-session-detection). Delegated runs and subagent runs count
 as Subagents, like other headless workers; see [Activity](/docs/activity/). Raw
-capture keeps the transcript and any regular index as original bytes.
+capture keeps the transcript and any regular index as original bytes. If a
+subagent run's launch message says that the messages above it were copied from
+the parent session, AgentsView hides the copy in the run; read those messages in
+the parent session.
 
 Items appear in stable `seq` order, with same-sequence occurrences keeping their
 file order. Tool outputs pair only with a unique preceding unmatched call;
@@ -2375,7 +2378,8 @@ multiple user messages. Muse Personal scheduled jobs and upkeep runs also count
 as automated regardless of message count. AgentsView reads this from the
 `source` of the run's first user item: `scheduler.cron`, `runtime.action`,
 `runtime.self_improvement`, `runtime.feed` or `runtime.proactivity`. Muse
-delegated runs and subagent runs count as Subagents instead; see
+delegated runs and subagent runs count as Subagents instead, even
+when a subagent run starts with a copy of a scheduled job or upkeep run; see
 [Activity](https://agentsview.io/docs/activity/). Other sessions count as
 automated when they have one or fewer real user messages and their first user
 message matches the automation classifier. By default, automated sessions such

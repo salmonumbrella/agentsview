@@ -83,6 +83,7 @@ func TestMusePersonalSourceSessionKind(t *testing.T) {
 		// Delegated browser work and subagent runs are headless workers.
 		{"runtime-browser-input", SessionKindNonInteractive, 1},
 		{"runtime-subagent", SessionKindNonInteractive, 1},
+		// The copied "Tell me about kites." prompt is not counted.
 		{"runtime-carry-out", SessionKindNonInteractive, 2},
 		{"runtime-task-updates", SessionKindNonInteractive, 1},
 		// Conversations with the person. A context item can come before the
@@ -107,16 +108,9 @@ func TestMusePersonalSourceSessionKind(t *testing.T) {
 }
 
 func TestMusePersonalSessionKindUsesFirstUserItem(t *testing.T) {
-	// item omits the source key when source is empty.
-	item := func(seq int, source, role, text string) string {
-		sourceField := ""
-		if source != "" {
-			sourceField = fmt.Sprintf(`"source":%q,`, source)
-		}
-		return fmt.Sprintf(`{"type":"item","seq":%d,%s"created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":%q,"text":%q}}`+"\n", seq, sourceField, role, text)
-	}
+	item := musePersonalTestMessage
 	const (
-		banner   = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status."
+		banner   = musePersonalTestBanner
 		subagent = banner + "\n\nSummarize the notes."
 		carryOut = "Carry out this assignment end to end, then report the result.\n\nRead the status page."
 		task     = "## Task and updates\nRead the status page."
@@ -136,10 +130,10 @@ func TestMusePersonalSessionKindUsesFirstUserItem(t *testing.T) {
 		{"source matching is exact", item(0, "Scheduler.Cron", "user", "run"), "", "run"},
 		{"malformed line before the first user item", "{malformed\n" + item(1, "scheduler.cron", "user", "run"), SessionKindMuseBackground, "run"},
 		{"malformed first user line falls through to the next", "{malformed\n" + item(1, "runtime", "user", "hello"), "", "hello"},
-		// The subagent envelope counts only on plain runtime, as the first user item.
+		// The subagent envelope counts only on plain runtime, on any user item.
 		{"subagent envelope on plain runtime", item(0, "runtime", "user", subagent), SessionKindNonInteractive, subagent},
 		{"subagent envelope on another source", item(0, "runtime.voice_audio", "user", subagent), "", subagent},
-		{"subagent envelope on a later user item", item(0, "runtime", "user", "hello") + item(1, "runtime", "user", subagent), "", "hello"},
+		{"subagent envelope on a later user item", item(0, "runtime", "user", "hello") + item(1, "runtime", "user", subagent), SessionKindNonInteractive, "hello"},
 		{"subagent envelope must open the message", item(0, "runtime", "user", "note: "+subagent), "", "note: " + subagent},
 		// The banner must be the whole first line, with a numeric depth.
 		{"truncated subagent banner", item(0, "runtime", "user", "[Subagent Context] You are running as a subagent (depth "), "", "[Subagent Context] You are running as a subagent (depth "},
@@ -169,9 +163,9 @@ func TestMusePersonalSessionKindUsesFirstUserItem(t *testing.T) {
 
 func TestMusePersonalSubagentParentLink(t *testing.T) {
 	const (
-		parent   = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+		parent   = musePersonalTestParent
 		other    = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
-		envelope = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status.\n"
+		envelope = musePersonalTestBanner + "\n"
 	)
 	t.Run("fixture", func(t *testing.T) {
 		body, err := os.ReadFile(filepath.Join("testdata", "muse_personal", "sources", "runtime-subagent.jsonl"))
@@ -186,7 +180,7 @@ func TestMusePersonalSubagentParentLink(t *testing.T) {
 		assert.Equal(t, RelSubagent, sess.RelationshipType)
 	})
 	item := func(seq int, source, text string) string {
-		return fmt.Sprintf(`{"type":"item","seq":%d,"source":%q,"created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":"user","text":%q}}`+"\n", seq, source, text)
+		return musePersonalTestMessage(seq, source, "user", text)
 	}
 	requester := func(id string) string { return "- Requester agent id: " + id + ".\n" }
 	for _, tc := range []struct {
@@ -210,7 +204,7 @@ func TestMusePersonalSubagentParentLink(t *testing.T) {
 		{"requester on delegated browser work", item(0, "runtime.browser_input", envelope+requester(parent)), SessionKindNonInteractive, ""},
 		{"requester on a carry-out assignment", item(0, "runtime", "Carry out this assignment end to end, then report the result.\n"+requester(parent)), SessionKindNonInteractive, ""},
 		{"banner line with trailing text", item(0, "runtime", strings.TrimSuffix(envelope, "\n")+" Extra.\n"+requester(parent)), "", ""},
-		{"requester on a later user item", item(0, "runtime", "hello") + item(1, "runtime", envelope+requester(parent)), "", ""},
+		{"last envelope without a requester", item(0, "runtime", envelope+requester(parent)) + item(1, "runtime", envelope), SessionKindNonInteractive, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, _ := musePersonalTestProvider(t, tc.body)
@@ -225,6 +219,76 @@ func TestMusePersonalSubagentParentLink(t *testing.T) {
 			}
 			assert.Equal(t, "muse-personal:"+tc.wantParent, sess.ParentSessionID)
 			assert.Equal(t, RelSubagent, sess.RelationshipType)
+		})
+	}
+}
+
+// musePersonalTestMessage omits the source key when source is empty.
+func musePersonalTestMessage(seq int, source, role, text string) string {
+	sourceField := ""
+	if source != "" {
+		sourceField = fmt.Sprintf(`"source":%q,`, source)
+	}
+	return fmt.Sprintf(`{"type":"item","seq":%d,%s"created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":%q,"text":%q}}`+"\n", seq, sourceField, role, text)
+}
+
+// A subagent run can start from a copy of its parent's chat: the copied items,
+// then the launch envelope saying so. Copied calls belong to the parent.
+func TestMusePersonalForkedContext(t *testing.T) {
+	t.Parallel()
+	const (
+		fields   = "\n- Requester agent id: " + musePersonalTestParent + ".\n\n"
+		notice   = "The messages above were forked from your parent agent's context and are provided as background."
+		envelope = musePersonalTestBanner + fields + notice + "\n\nList three kite shapes."
+		unmarked = musePersonalTestBanner + fields + "List three kite shapes."
+		quoted   = musePersonalTestBanner + fields + "Explain this line: " + notice
+		// The launch message of the parent, itself a subagent.
+		copiedEnvelope = musePersonalTestBanner + "\n- Requester agent id: 99999999-aaaa-4bbb-8ccc-dddddddddddd.\n\n" + notice
+		// The copy and the run reuse one call ID.
+		call   = `{"type":"function_call","call_id":"same","name":"exec","arguments":"{}"}`
+		output = `{"type":"function_call_output","call_id":"same","output":"done","success":true}`
+	)
+	copied := musePersonalTestMessage(0, "runtime", "user", "Tell me about kites.") +
+		musePersonalTestMessage(1, "runtime", "assistant", "Kites fly.")
+	for _, tc := range []struct {
+		name, body, wantFirst    string
+		wantUsers, wantWithdrawn int
+		wantResults              []string
+	}{
+		{"forked run, copy without a prompt", musePersonalTestMessage(0, "runtime", "assistant", "Kites fly.") + musePersonalTestItem(1, call) + musePersonalTestMessage(2, "runtime", "user", envelope) + musePersonalTestItem(3, call) + musePersonalTestItem(4, output), envelope, 1, 2, []string{"done"}},
+		{"no notice", copied + musePersonalTestMessage(2, "runtime", "user", unmarked), "Tell me about kites.", 2, 0, nil},
+		{"notice quoted mid-line", copied + musePersonalTestMessage(2, "runtime", "user", quoted), "Tell me about kites.", 2, 0, nil},
+		{"copy holding the parent's envelope", copied + musePersonalTestMessage(2, "runtime", "user", copiedEnvelope) + musePersonalTestMessage(3, "runtime", "assistant", "Kites dive.") + musePersonalTestMessage(4, "runtime", "user", envelope), envelope, 1, 4, nil},
+		{"copy opening with a scheduled job", musePersonalTestMessage(0, "scheduler.cron", "user", "run") + musePersonalTestMessage(1, "runtime", "user", envelope), envelope, 1, 1, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := musePersonalTestProvider(t, tc.body)
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			sess, msgs := out.Results[0].Result.Session, out.Results[0].Result.Messages
+			assert.Equal(t, SessionKindNonInteractive, sess.SessionKind)
+			assert.Equal(t, "muse-personal:"+musePersonalTestParent, sess.ParentSessionID)
+			assert.Equal(t, RelSubagent, sess.RelationshipType)
+			assert.Equal(t, tc.wantFirst, sess.FirstMessage)
+			assert.Equal(t, tc.wantUsers, sess.UserMessageCount)
+			require.Greater(t, len(msgs), tc.wantWithdrawn)
+			var results []string
+			for i, msg := range msgs {
+				withdrawn := i < tc.wantWithdrawn
+				assert.Equal(t, withdrawn, msg.IsSystem, msg.Content)
+				assert.Equal(t, withdrawn, msg.SourceSubtype == SourceSubtypeWithdrawn, msg.Content)
+				if withdrawn {
+					assert.Empty(t, msg.ToolCalls, msg.Content)
+					assert.False(t, msg.HasToolUse, msg.Content)
+				}
+				for _, toolCall := range msg.ToolCalls {
+					for _, event := range toolCall.ResultEvents {
+						results = append(results, event.Content)
+					}
+				}
+			}
+			assert.Equal(t, tc.wantResults, results)
 		})
 	}
 }
@@ -255,6 +319,8 @@ func TestMusePersonalHeaderFieldsMatchExactJSONNames(t *testing.T) {
 const (
 	musePersonalTestID     = "11111111-2222-4333-8444-555555555555"
 	musePersonalTestHeader = `{"type":"session_header","version":1,"session_id":"11111111-2222-4333-8444-555555555555","agent_id":"66666666-7777-4888-8999-000000000000","created_at":"2026-10-05T15:04:05Z"}` + "\n"
+	musePersonalTestParent = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+	musePersonalTestBanner = "[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status."
 )
 
 func musePersonalTestProvider(t *testing.T, body string) (Provider, string) {
