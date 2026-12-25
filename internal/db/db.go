@@ -872,10 +872,11 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (280: count separately reported Qwen thinking tokens as output.)
 //
 // (281: omit inherited Codex fork usage-only counts.)
-// (282: classify Muse Personal subagent runs that start with a copy of the parent's history.)
+// (282: count stored Crush and DeepSeek harness messages after tool pairing.)
+// (283: classify Muse Personal subagent runs that start with a copy of the parent's history.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 282
+	dataVersion                         = 283
 )
 
 const archiveOnlyVersionBase = 1 << 20
