@@ -280,38 +280,76 @@ func TestRawProjectionWithdrawalRestoresLegacyAutomatedReview(t *testing.T) {
 	assert.Equal(t, "low", got.OutcomeConfidence, "restored automated review must refresh confidence from medium to low")
 }
 
+func peerParsedMessage(ordinal int, body string) parser.ParsedMessage {
+	return parser.ParsedMessage{
+		Ordinal: ordinal, Role: parser.RoleUser, IsSystem: true,
+		SourceSubtype: parser.SourceSubtypePeerMessage,
+		Content: `<cross-session-message from="uds:/tmp/synthetic/peer.sock">` +
+			"\n" + body + "\n</cross-session-message>",
+	}
+}
+
+// peerOnlyOutcome is a Claude session "peers" whose only input is a peer message.
+func peerOnlyOutcome() rawderive.ParsedManifest {
+	outcome := projectionOutcome("")
+	result := &outcome.Outcome.Results[0].Result
+	result.Session.ID, result.Session.SourceSessionID = "peers", "peers"
+	result.Session.Agent = parser.AgentClaude
+	result.Messages = []parser.ParsedMessage{
+		peerParsedMessage(0, "Mend the kite tail"),
+		{Ordinal: 1, Role: parser.RoleAssistant, Content: "Done."},
+	}
+	return outcome
+}
+
+// seedLegacyRawPeerCapture stores device-a's copy of peerOnlyOutcome as it was
+// before peer messages were counted, with neither the count nor the title.
+func seedLegacyRawPeerCapture(t *testing.T, f projectionFixture) string {
+	t.Helper()
+	m, _ := f.accept(t, "device-a", "before-upgrade", "", parser.AgentClaude)
+	require.NoError(t, f.sink.Project(t.Context(), f.lease(t, m), m, peerOnlyOutcome()))
+	return rewriteAsLegacyRawCapture(t, f, "peers", func(p *ingest.PreparedSession) {
+		p.Session.PeerMessageCount, p.Session.FirstMessage = 0, nil
+	})
+}
+
+func TestRawProjectionUpgradeIdenticalPeerCapturesResolveUniquely(t *testing.T) {
+	t.Parallel()
+	f := newProjectionFixture(t)
+	ctx := t.Context()
+	seedLegacyRawPeerCapture(t, f)
+
+	b, _ := f.accept(t, "device-b", "after-upgrade", "", parser.AgentClaude)
+	require.NoError(t, f.sink.Project(ctx, f.lease(t, b), b, peerOnlyOutcome()))
+
+	resolved, err := f.sink.Resolve(ctx, "peers")
+	require.NoError(t, err)
+	assert.Equal(t, RawIdentityUnique, resolved.State)
+
+	h, err := newHostedAdapter(ctx, f.runtime, f.tenant)
+	require.NoError(t, err)
+	got, err := h.GetSessionFull(ctx, "peers")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, 1, got.PeerMessageCount)
+	require.NotNil(t, got.FirstMessage)
+	assert.Equal(t, "Mend the kite tail", *got.FirstMessage)
+}
+
 // A copy stored before peer messages were counted has neither the count nor the
 // title. It still merges into a longer copy, and reading it fills both.
 func TestRawProjectionFillsPeerFieldsOfRetainedCopy(t *testing.T) {
 	t.Parallel()
 	f := newProjectionFixture(t)
 	ctx := t.Context()
-	peer := func(ordinal int, body string) parser.ParsedMessage {
-		return parser.ParsedMessage{
-			Ordinal: ordinal, Role: parser.RoleUser, IsSystem: true,
-			SourceSubtype: parser.SourceSubtypePeerMessage,
-			Content: `<cross-session-message from="uds:/tmp/synthetic/peer.sock">` +
-				"\n" + body + "\n</cross-session-message>",
-		}
-	}
-	short := projectionOutcome("")
+	legacyID := seedLegacyRawPeerCapture(t, f)
+	short := peerOnlyOutcome()
 	result := &short.Outcome.Results[0].Result
-	result.Session.ID, result.Session.SourceSessionID = "peers", "peers"
-	result.Session.Agent = parser.AgentClaude
-	result.Messages = []parser.ParsedMessage{
-		peer(0, "Mend the kite tail"),
-		{Ordinal: 1, Role: parser.RoleAssistant, Content: "Done."},
-	}
-	a, _ := f.accept(t, "device-a", "before-upgrade", "", parser.AgentClaude)
-	require.NoError(t, f.sink.Project(ctx, f.lease(t, a), a, short))
-	legacyID := rewriteAsLegacyRawCapture(t, f, "peers", func(p *ingest.PreparedSession) {
-		p.Session.PeerMessageCount, p.Session.FirstMessage = 0, nil
-	})
 
 	long := short
 	long.Outcome.Results = []parser.ParseResultOutcome{{Result: *result}}
 	long.Outcome.Results[0].Result.Messages = append(slices.Clone(result.Messages),
-		peer(2, "Tie the bridle"),
+		peerParsedMessage(2, "Tie the bridle"),
 		parser.ParsedMessage{Ordinal: 3, Role: parser.RoleAssistant, Content: "Tied."},
 	)
 	b, accepted := f.accept(t, "device-b", "longer", "", parser.AgentClaude)

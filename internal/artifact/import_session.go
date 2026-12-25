@@ -294,7 +294,7 @@ func rewriteManifestForImport(
 	m manifest, messages []db.Message,
 ) db.SessionBatchWrite {
 	importedID := m.Origin + "~" + m.NativeSessionID
-	session := sessionFromManifest(m)
+	session := sessionFromManifest(m, messages)
 	session.ID = importedID
 	session.Machine = m.Origin
 	session.DeletedAt = nil
@@ -327,7 +327,6 @@ func rewriteManifestForImport(
 			}
 		}
 	}
-	db.ApplyPeerMessages(&session, messages)
 	signals := signalsFromImportedSession(session)
 	signals.ToolObservations = ingest.ComputeToolObservations(session, db.AllToolCallRows(messages))
 	var externalParent *string
@@ -349,15 +348,15 @@ func rewriteManifestForImport(
 	}
 }
 
-func sessionFromManifest(m manifest) db.Session {
+func sessionFromManifest(m manifest, messages []db.Message) db.Session {
 	session := m.Session.dbSession()
 	clearImportedSessionSourceState(&session)
 	session.HasToolCalls = m.SessionHasToolCalls
 	session.HasContextData = m.SessionHasContextData
 	session.SessionName = m.SessionName
 	session.ApplyQualitySignals(m.SessionQualitySignals.dbQualitySignals())
-	session.SecretLeakCount = 0
-	session.SecretsRulesVersion = ""
+	session.SecretLeakCount, session.SecretsRulesVersion = 0, ""
+	db.ApplyPeerMessages(&session, messages)
 	return session
 }
 

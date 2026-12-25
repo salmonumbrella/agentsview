@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -9,36 +10,25 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/config"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/parser"
 	"go.kenn.io/agentsview/internal/sync"
+	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
 // writeClaudeFormatPeerTranscript writes two peer messages and their replies in
 // the transcript format Claude Code and its compatible agents share.
 func writeClaudeFormatPeerTranscript(t *testing.T, path, sessionID string) {
 	t.Helper()
-	user := func(uuid string, parent any, body string) map[string]any {
-		return map[string]any{
-			"type": "user", "uuid": uuid, "parentUuid": parent, "sessionId": sessionID,
-			"timestamp": "2026-09-22T10:00:00Z",
-			"message":   map[string]any{"role": "user", "content": peerTask(body)},
-		}
+	transcript := testjsonl.NewSessionBuilder()
+	for i, body := range []string{"Mend the kite tail", "Tie the bridle"} {
+		transcript.AddClaudeUserWithSessionID("2026-09-22T10:00:00Z", peerTask(body), sessionID).
+			AddClaudeAssistantUsage("2026-09-22T10:00:05Z", "Done.", testjsonl.ClaudeAssistantUsage{
+				MessageID: fmt.Sprintf("msg_%d", i), RequestID: fmt.Sprintf("req_%d", i),
+				Model: usageOnlyModel, InputTokens: 10, OutputTokens: visibleOutputTokens,
+			})
 	}
-	reply := func(uuid, parent string) map[string]any {
-		return map[string]any{
-			"type": "assistant", "uuid": uuid, "parentUuid": parent, "sessionId": sessionID,
-			"timestamp": "2026-09-22T10:00:05Z",
-			"message": map[string]any{
-				"id": "msg_" + uuid, "role": "assistant", "model": usageOnlyModel,
-				"content": []map[string]any{{"type": "text", "text": "Done."}},
-				"usage":   map[string]any{"input_tokens": 10, "output_tokens": visibleOutputTokens},
-			},
-		}
-	}
-	writeJSONLFile(t, path,
-		user("u1", nil, "Mend the kite tail"), reply("a1", "u1"),
-		user("u2", "a1", "Tie the bridle"), reply("a2", "u2"),
-	)
+	dbtest.WriteTestFile(t, path, []byte(transcript.String()))
 }
 
 // Usage storage keeps no message subtype, so the upgrade counts peer messages by

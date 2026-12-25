@@ -167,13 +167,12 @@ func rawAutomationNormalizationRank(s db.Session) int {
 	}
 }
 
-// rawNormalizationBlocks reports whether an equal-length capture is no older
-// than long. Captures that differ only in decoding metadata have no order, so
-// they extend each other.
+// rawNormalizationBlocks reports whether an equal-length capture carries a newer
+// normalization than long. Captures of equal rank have no order, so they extend
+// each other when they compare equal.
 func rawNormalizationBlocks(short, long db.Session) bool {
 	rank, longRank := rawAutomationNormalizationRank(short), rawAutomationNormalizationRank(long)
-	return rank > longRank || rank == longRank &&
-		short.SourceVersion == long.SourceVersion && short.TranscriptFidelity == long.TranscriptFidelity
+	return rank > longRank
 }
 
 // rawSessionTotalGrew reports whether next is a later cumulative snapshot of
