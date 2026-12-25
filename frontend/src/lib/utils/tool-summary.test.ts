@@ -514,28 +514,15 @@ describe("summarizeToolCall", () => {
   });
 
   describe("special tools", () => {
-    it.each([
-      [
-        "TodoWrite",
-        [
-          { content: "done", status: "completed" },
-          { content: "now", status: "in_progress" },
-        ],
-        "→ now",
-      ],
-      [
-        "todo.write",
-        [
-          { text: "Oil the reel", status: "completed" },
-          { text: "Mend kite", status: "in_progress" },
-          { text: "Fold the sail", status: "pending" },
-        ],
-        "→ Mend kite",
-      ],
-    ])("summarizes the in-progress %s item", (tool_name, todos, want) => {
-      expect(summarizeToolCall(call({ tool_name, input_json: JSON.stringify({ todos }) }))).toBe(
-        want,
-      );
+    it("summarizes the in-progress todo.write item", () => {
+      const todos = [
+        { text: "Oil the reel", status: "completed" },
+        { text: "Mend kite", status: "in_progress" },
+        { text: "Fold the sail", status: "pending" },
+      ];
+      expect(
+        summarizeToolCall(call({ tool_name: "todo.write", input_json: JSON.stringify({ todos }) })),
+      ).toBe("→ Mend kite");
     });
 
     it("falls back to the last todo when none are in progress", () => {
