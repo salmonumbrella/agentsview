@@ -530,6 +530,22 @@ fixtures retain this field; missing identities remain source-local.
   sources recover the message without changing session identity. Deleted sources
   cannot recover messages omitted by the previous parser.
 
+- **Pasted content wrapper (2026-12-24):** Static inspection of the installed
+  Claude Code 2.1.358 bundle found the opening-tag pattern
+  `<pasted_content id="[0-9a-f]{4}">\n`, the closing literal
+  `\n</pasted_content id="`, and a pattern that strips both tags. A wrapper is
+  therefore an opening tag with a four-hex-digit ID, a newline, the pasted
+  body, a newline, and a closing tag repeating the ID. The bundle's SDK text
+  says pasted text is appended after typed text and may be wrapped. No
+  transcript was read and no live paste was run. Stored content keeps the
+  wrapper. A user or queued prompt that one wrapper covers whole becomes a
+  peer message when its body reads as one; nothing else about a pasted body is
+  classified. Titles drop such a wrapper. Data version 282 reparses Claude,
+  Cowork, Qoder, and iCodeMate sessions whose transcript may contain
+  `<pasted_content`, and Muse, FX, OpenClaude, Tau, DeepSeek Harness, Codex
+  Cloud, and OpenCodeReview sessions, which share the title code, whose stored
+  title starts with `<pasted_content id=`.
+
 - **Evidence:** `no-public-source`.
 
 - **Upstream:** The public

@@ -589,7 +589,8 @@ Claude hook output with `source_type: "attachment"`, while `stop_hook_summary`
 carries stop hook results with `source_type: "system"`. A `peer_message` comes
 from another Claude Code session; its `content` keeps the
 `<cross-session-message>` wrapper with the sender's name, and may include a
-framing line before the wrapper and a notice after it.
+framing line before the wrapper and a notice after it. A pasted one also keeps
+its outer `<pasted_content>` wrapper.
 
 ______________________________________________________________________
 
