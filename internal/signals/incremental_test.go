@@ -362,27 +362,35 @@ func TestIncrementalFoldRetryAcrossSeed(t *testing.T) {
 	}
 }
 
-// TestIncrementalFoldMissingInputIsNotRetry pins retry folding for archives
-// that drop tool inputs: calls that share only a name never form a run.
-func TestIncrementalFoldMissingInputIsNotRetry(t *testing.T) {
-	mk := func(ordinal int) ToolCallRow {
-		return ToolCallRow{
-			ToolName: "Bash", Category: "Bash",
-			MessageOrdinal: ordinal, EventStatus: "completed",
-		}
-	}
-	state := SeedIncrementalState(
-		[]ToolCallRow{mk(0), mk(1)}, nil, "", "", nil, nil, 0, 0, 0,
-	)
-	row := ToolHealthRow{}
-	for step := range 4 {
-		next, got, ok := state.FoldToolHealth(
-			[]ToolCallRow{mk(2 + step)}, nil, row,
-		)
-		require.True(t, ok)
-		assert.Zero(t, got.RetryCount, "step %d", step)
-		row = ToolHealthRow{RetryCount: got.RetryCount}
-		state = next
+// TestIncrementalFoldNonRetryInputs pins retry folding for calls that share a
+// name without forming a run: archives that drop tool inputs, and repeated
+// helper waits.
+func TestIncrementalFoldNonRetryInputs(t *testing.T) {
+	for name, input := range map[string]string{
+		"missing input": "",
+		"helper wait":   `{"command":"hc wait --children all"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			mk := func(ordinal int) ToolCallRow {
+				return ToolCallRow{
+					ToolName: "Bash", Category: "Bash", InputJSON: input,
+					MessageOrdinal: ordinal, EventStatus: "completed",
+				}
+			}
+			state := SeedIncrementalState(
+				[]ToolCallRow{mk(0), mk(1)}, nil, "", "", nil, nil, 0, 0, 0,
+			)
+			row := ToolHealthRow{}
+			for step := range 4 {
+				next, got, ok := state.FoldToolHealth(
+					[]ToolCallRow{mk(2 + step)}, nil, row,
+				)
+				require.True(t, ok)
+				assert.Zero(t, got.RetryCount, "step %d", step)
+				row = ToolHealthRow{RetryCount: got.RetryCount}
+				state = next
+			}
+		})
 	}
 }
 

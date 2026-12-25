@@ -44,3 +44,23 @@ func TestReadsTerminal(t *testing.T) {
 		})
 	}
 }
+
+// The script shapes are those of TestReadsTerminal.
+func TestWaitsForHelper(t *testing.T) {
+	for _, tt := range []struct {
+		name, input string
+		want        bool
+	}{
+		{"hc wait", `{"command":"hc wait --children all"}`, true},
+		{"hc json wait", `{"command":"hc --json wait t7"}`, true},
+		{"after another command", `{"command":"kitectl; hc wait t7"}`, false},
+		{"before another command", `{"command":"hc wait t7 && kitectl"}`, false},
+		{"mentioned in grep", `{"command":"grep \"hc wait\" notes.md"}`, false},
+		{"other hc command", `{"command":"hc read t7"}`, false},
+		{"other program", `{"command":"kitectl wait t7"}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, WaitsForHelper(tt.input))
+		})
+	}
+}

@@ -150,6 +150,9 @@ and tool-result status events:
 - **Retries.** Counts repeated identical tool calls when the same tool name and
   identical input run 3 or more times in a row. Calls without a stored input,
   such as every call in a `transcripts` archive, never count as retries.
+  Repeating a call whose script is a single `hc wait`, in the same forms as the
+  single `hc read` above, is not a retry, though a failed wait still counts as a
+  failure.
 - **Edit churn.** Counts files edited or written 3 or more times within a tight
   ordinal window, which usually signals rework.
 - **Consecutive failure max.** Records the longest run of failed tool calls in

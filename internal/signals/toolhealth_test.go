@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -316,6 +317,22 @@ func TestRetryCount(t *testing.T) {
 				{ToolName: "Edit", InputJSON: `{"f":"b"}`},
 			},
 			5, // 2 + 3
+		},
+		{
+			"repeated helper waits are not retries",
+			slices.Repeat([]ToolCallRow{{
+				ToolName: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
+				EventStatus: "completed",
+			}}, 6),
+			0,
+		},
+		{
+			"repeated failed helper waits are not retries",
+			slices.Repeat([]ToolCallRow{{
+				ToolName: "Bash", InputJSON: `{"command":"hc wait --children all"}`,
+				EventStatus: "errored",
+			}}, 3),
+			0,
 		},
 		{
 			// archive_content = "transcripts" drops tool inputs, so stored
