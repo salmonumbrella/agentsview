@@ -204,7 +204,8 @@ const retryRunMinLen = 3
 
 // ToolRun is one maximal run of consecutive calls with the same
 // ToolName and byte-identical, non-empty InputJSON, at least
-// retryRunMinLen long. First and Last are the run's outermost calls.
+// retryRunMinLen long. Helper waits form no run. First and Last are the
+// run's outermost calls.
 type ToolRun struct {
 	ToolName    string
 	Count       int
@@ -304,16 +305,18 @@ func mergePatchRow(kept *ToolCallRow, row ToolCallRow) {
 	kept.InputJSON = input
 }
 
-// sameRetryInput reports whether b repeats a. A call without retained
+// sameRetryInput reports whether b retries a. A call without retained
 // input, such as one stored under archive_content = "transcripts", cannot
-// be shown to repeat another call.
+// be shown to repeat another call. Repeating a helper wait in a shell call is
+// not a retry: each wait returns as a check-in and is run again.
 func sameRetryInput(a, b ToolCallRow) bool {
 	return b.InputJSON != "" &&
-		a.ToolName == b.ToolName && a.InputJSON == b.InputJSON
+		a.ToolName == b.ToolName && a.InputJSON == b.InputJSON &&
+		(b.Category != "Bash" || !parser.WaitsForHelper(b.InputJSON))
 }
 
-// countRetries counts retried calls: each run of 3+ consecutive calls
-// with the same ToolName AND identical InputJSON adds (count - 1).
+// countRetries counts retried calls: each run in RetryRuns adds
+// (count - 1).
 func countRetries(calls []ToolCallRow) int {
 	total := 0
 	for _, r := range RetryRuns(calls) {

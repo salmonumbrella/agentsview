@@ -55,3 +55,30 @@ func TestReadsTerminal(t *testing.T) {
 		})
 	}
 }
+
+// The script shapes are those of TestReadsTerminal.
+func TestWaitsForHelper(t *testing.T) {
+	for _, tt := range []struct {
+		name, input string
+		want        bool
+	}{
+		{"hc wait", `{"command":"hc wait --children all"}`, true},
+		{"hc json wait", `{"command":"hc --json wait t7"}`, true},
+		{"after another command", `{"command":"kitectl; hc wait t7"}`, false},
+		{"before another command", `{"command":"hc wait t7 && kitectl"}`, false},
+		{"mentioned in grep", `{"command":"grep \"hc wait\" notes.md"}`, false},
+		{"other hc command", `{"command":"hc read t7"}`, false},
+		{"other program", `{"command":"kitectl wait t7"}`, false},
+		{"help", `{"command":"hc wait --help"}`, false},
+		{"short help", `{"command":"hc --json wait -h"}`, false},
+		{"code mode const command", `const c = "hc wait t7"; await tools.exec_command({cmd: c});`, true},
+		{"code mode after a runtime command", `const cmd = "kitectl"; await tools.exec_command({cmd}); await tools.exec_command({cmd: "hc wait t7"});`, false},
+		{"code mode wait and patch", `await tools.exec_command({cmd: "hc wait t7"}); await tools.apply_patch("*** Begin Patch");`, false},
+		{"code mode line break before the method", "await tools\n.exec_command({cmd: \"hc wait t7\"});", true},
+		{"code mode wait in a try", `try { await tools.exec_command({cmd: "hc wait t7"}); } catch (e) { text(e); }`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, WaitsForHelper(tt.input))
+		})
+	}
+}

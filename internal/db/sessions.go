@@ -257,7 +257,8 @@ func scanSessionRowWithSource(rs rowScanner, includeSource bool) (Session, error
 // Version 14 updates context windows, tool failures, compactions, and recoveries.
 // Version 15 excludes tool calls from rewound turns.
 // Version 16 skips the failure text check on terminal reads such as hc read.
-const CurrentQualitySignalVersion = 16
+// Version 17 stops repeated hc wait calls from counting as retries.
+const CurrentQualitySignalVersion = 17
 
 // QualitySignals groups persisted deterministic quality-signal
 // columns for API callers while keeping the database representation

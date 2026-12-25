@@ -1,8 +1,9 @@
-// ABOUTME: Recognizes shell calls that show another terminal's screen, whose
-// ABOUTME: output can hold errors that the call itself did not hit.
+// ABOUTME: Recognizes lone shell calls that show another terminal's screen or
+// ABOUTME: wait for a helper, which health signals judge differently.
 package parser
 
 import (
+	"encoding/json/jsontext"
 	"path"
 	"slices"
 	"strings"
@@ -13,11 +14,32 @@ import (
 // ReadsTerminal reports whether a shell call is one hc read or tmux
 // capture-pane -p, optionally piped into other commands.
 func ReadsTerminal(input string) bool {
-	commands, ok := ShellInputCommands(input)
-	return ok && len(commands) == 1 && scriptReadsTerminal(commands[0])
+	return runsOnly(input, isTerminalRead)
 }
 
-func scriptReadsTerminal(script string) bool {
+// WaitsForHelper reports whether a shell call is one hc wait, optionally
+// piped into other commands. Asking for its help waits for nothing. A
+// code-mode script counts only when the wait is its one tool call.
+func WaitsForHelper(input string) bool {
+	wait := func(words []string) bool {
+		return isHC(words, "wait") && !slices.Contains(words, "--help") && !slices.Contains(words, "-h")
+	}
+	// ShellInputCommands keeps only a script's literal commands, which can
+	// leave out other work the script does.
+	calls := CodeModeCalls(input)
+	if !jsontext.Value(input).IsValid() && (len(calls) > 0 || CodeModeToolCallRE.MatchString(input)) {
+		return len(calls) == 1 && calls[0].Tool == "exec_command" && scriptRunsOnly(calls[0].Fields["cmd"], wait)
+	}
+	return runsOnly(input, wait)
+}
+
+// runsOnly reports whether a shell call runs one command that match accepts.
+func runsOnly(input string, match func(words []string) bool) bool {
+	commands, ok := ShellInputCommands(input)
+	return ok && len(commands) == 1 && scriptRunsOnly(commands[0], match)
+}
+
+func scriptRunsOnly(script string, match func([]string) bool) bool {
 	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
 	if err != nil || len(file.Stmts) != 1 || hasSubstitution(file) {
 		return false
@@ -32,7 +54,7 @@ func scriptReadsTerminal(script string) bool {
 	}
 	args := unwrapPRCommand(call.Args, nil)
 	if inner, ok := shellCommand(args); ok {
-		return scriptReadsTerminal(inner)
+		return scriptRunsOnly(inner, match)
 	}
 	words, literal := shellWords(args)
 	for i, arg := range args {
@@ -41,7 +63,16 @@ func scriptReadsTerminal(script string) bool {
 			words[i] = strings.TrimPrefix(script[arg.Pos().Offset():arg.End().Offset()], "\"")
 		}
 	}
-	return isTerminalRead(words)
+	return match(words)
+}
+
+// isHC matches one hc subcommand, with or without --json before it.
+func isHC(words []string, subcommand string) bool {
+	if len(words) < 2 || path.Base(words[0]) != "hc" {
+		return false
+	}
+	args := words[1:]
+	return args[0] == subcommand || len(args) > 1 && args[0] == "--json" && args[1] == subcommand
 }
 
 // hasSubstitution reports whether a script also runs commands through a
@@ -67,7 +98,7 @@ func isTerminalRead(words []string) bool {
 	args := words[1:]
 	switch path.Base(words[0]) {
 	case "hc":
-		return args[0] == "read" || len(args) > 1 && args[0] == "--json" && args[1] == "read"
+		return isHC(words, "read")
 	case "tmux":
 		// tmux starts another command at an argument ending in ";".
 		if slices.ContainsFunc(args, func(arg string) bool { return strings.HasSuffix(arg, ";") }) {

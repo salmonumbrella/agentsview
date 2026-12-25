@@ -1278,11 +1278,11 @@ The versioned JSON includes the usage breakdown, totals of its normalized
 uncached input, cache-read, cache-write, and output rows, context observations,
 compaction ordinals and inferred counts, the ten largest recorded tool-result
 lengths, and runs of three or more consecutive calls with identical recorded
-arguments. Tool and context evidence covers only the named session, though
-child links appear when recorded. Retry candidates use the same
-recorded-argument comparison as the `tool_retry_count` signal; empty or
-placeholder arguments can form candidates and do not prove that a provider
-retried a request.
+arguments, leaving out repeated `hc wait` calls. Tool and context evidence
+covers only the named session, though child links appear when recorded. Retry
+candidates use the same recorded-argument comparison as the `tool_retry_count`
+signal; empty or placeholder arguments can form candidates and do not prove that
+a provider retried a request.
 
 These observations can be incomplete: usage rows are not always requests,
 request counts and provider cache-miss reasons are unavailable, and result
