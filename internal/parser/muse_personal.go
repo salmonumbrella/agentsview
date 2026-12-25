@@ -241,7 +241,9 @@ func musePersonalSubagentFields(source, content, sessionID string) (parent, labe
 		}
 		id = strings.TrimSuffix(id, ".")
 		if !musePersonalUUID(id) || parent != "" && id != parent {
-			return "", label
+			// Read an unclear requester as the session itself: that names
+			// no parent, and the scan still reaches the label.
+			id = sessionID
 		}
 		parent = id
 	}

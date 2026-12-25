@@ -248,6 +248,7 @@ func TestMusePersonalTitles(t *testing.T) {
 		{"job id without the header", "scheduler.cron", text("job_id: kite-weather"), "", "job_id: kite-weather", "job_id: kite-weather"},
 		{"job id after the header", "scheduler.cron", text("[WORKER TASK]\nmode: task\n\njob_id: kite-weather"), "", "[WORKER TASK]\nmode: task\n\njob_id: kite-weather", "[WORKER TASK]\nmode: task\n\njob_id: kite-weather"},
 		{"labelled subagent run", "runtime", text(labelled), "Count kites", labelled, labelled},
+		{"label after a malformed requester", "runtime", text(envelope + "- Requester agent id: kite.\n- Label: Count kites."), "Count kites", envelope + "- Requester agent id: kite.\n- Label: Count kites.", envelope + "- Requester agent id: kite.\n- Label: Count kites."},
 		{"label only in the delegated task", "runtime", text(envelope + "- Depth: 1/2.\n\n- Label: Count kites."), "", envelope + "- Depth: 1/2.\n\n- Label: Count kites.", envelope + "- Depth: 1/2.\n\n- Label: Count kites."},
 		{"label outside a subagent envelope", "runtime", text("- Label: Count kites."), "", "- Label: Count kites.", "- Label: Count kites."},
 		{"photo and question", "runtime", photo + "," + text(question), "", question, photoLine + "\n" + question},
