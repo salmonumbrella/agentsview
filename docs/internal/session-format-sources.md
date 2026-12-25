@@ -8378,9 +8378,14 @@ schemas keep their existing ordering behavior.
   [issue #4727](https://github.com/kenn-io/agentsview/issues/4727) reports that
   Muse Personal names many tools with a dot, such as `process.poll`, `browser.act`
   and `todo.write`, also calls `memory_search`, reads skills as `SKILL.md`
-  files and writes thinking items with no text. It loads some tools only when
-  first called, and that call returns
-  `tool <name> is deferred and was not yet loaded. Its full schema follows and it is NOW LOADED: retry the call ...`.
+  files and writes thinking items with no text; these rest on the issue alone.
+  On 2026-12-25 a Muse Personal assistant asked about its own runtime also
+  named `subagent.spawn`, `subagent.send` and `subagent.resume`, and reported
+  29 replies to first calls of tools loaded on demand, all with `success` false,
+  each opening with exactly
+  `tool <name> is deferred and was not yet loaded. Its full schema follows and it is NOW LOADED: retry the call with arguments matching this schema.`,
+  then an empty line and the schema as a JSON array. This is the assistant's own
+  report, not a capture: nobody checked session files.
 - **Agentsview:** `internal/parser/muse_personal.go` and
   `internal/parser/muse_personal_provider.go` require UUID layout and matching
   version-1 header identity. Recognized future transcript versions and
