@@ -4,6 +4,7 @@ package parser
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -33,7 +34,13 @@ func scriptReadsTerminal(script string) bool {
 	if inner, ok := shellCommand(args); ok {
 		return scriptReadsTerminal(inner)
 	}
-	words, _ := shellWords(args)
+	words, literal := shellWords(args)
+	for i, arg := range args {
+		// Keep a flag such as -t readable when a variable is joined to it.
+		if !literal[i] {
+			words[i] = script[arg.Pos().Offset():arg.End().Offset()]
+		}
+	}
 	return isTerminalRead(words)
 }
 
@@ -62,6 +69,10 @@ func isTerminalRead(words []string) bool {
 	case "hc":
 		return args[0] == "read" || len(args) > 1 && args[0] == "--json" && args[1] == "read"
 	case "tmux":
+		// tmux starts another command at an argument ending in ";".
+		if slices.ContainsFunc(args, func(arg string) bool { return strings.HasSuffix(arg, ";") }) {
+			return false
+		}
 		for len(args) > 1 && strings.HasPrefix(args[0], "-") {
 			if len(args[0]) == 2 && strings.ContainsAny(args[0], "cfLST") {
 				args = args[1:]
