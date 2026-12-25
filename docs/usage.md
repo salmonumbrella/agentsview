@@ -774,14 +774,14 @@ border. To show or hide thinking blocks, use the
 
 Tool calls appear as collapsible amber-bordered sections containing the tool
 name, arguments, and output. When collapsed, the header displays the most useful
-input field rather than the first line of rendered content: `TodoWrite` shows
-the in-progress (or last) todo with a `→` prefix; `TaskCreate` shows the
-subject; `TaskUpdate` shows `#<id> · <status> · <subject>`; `Skill` shows the
-skill name; `ToolSearch` shows the first line of the query; and
-`Task`/`Agent`/subagent calls show the description (falling back to the prompt).
-For tools without a structured preview, the header falls back to the first line
-of content, the `command`/`cmd` (Bash), or the `file_path`/`pattern` (Read,
-Edit, Write, Glob).
+input field rather than the first line of rendered content: `TodoWrite` and Muse
+Personal's `todo.write` show the in-progress (or last) todo with a `→` prefix;
+`TaskCreate` shows the subject; `TaskUpdate` shows
+`#<id> · <status> · <subject>`; `Skill` shows the skill name; `ToolSearch` shows
+the first line of the query; and `Task`/`Agent`/subagent calls show the
+description (falling back to the prompt). For tools without a structured
+preview, the header falls back to the first line of content, the `command`/`cmd`
+(Bash), or the `file_path`/`pattern` (Read, Edit, Write, Glob).
 
 ![Tool blocks](/docs/assets/generated/screenshots/tool-blocks.png)
 
