@@ -873,9 +873,13 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 //
 // (281: omit inherited Codex fork usage-only counts.)
 // (282: count stored Crush and DeepSeek harness messages after tool pairing.)
+//
+// (283: show <message_break/> in Muse Personal replies as a paragraph break.
+// Re-parse Muse Personal sources in place; source and session identities are
+// unchanged.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 282
+	dataVersion                         = 283
 )
 
 const archiveOnlyVersionBase = 1 << 20

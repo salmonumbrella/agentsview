@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuin/goldmark/v2/ast"
 )
 
 const (
@@ -264,6 +266,52 @@ func musePersonalSessionKind(source, content string) string {
 	}
 }
 
+// musePersonalMessageBreak is where Muse starts a new chat bubble inside a
+// reply.
+const musePersonalMessageBreak = "<message_break/>"
+
+// musePersonalShowBreaks replaces each message break that is not Markdown code
+// with an empty line. It goes front to back and finds the code again for each
+// break, because an earlier empty line can turn what follows it into a code
+// fence.
+func musePersonalShowBreaks(reply string) string {
+	for from := 0; ; {
+		i := strings.Index(reply[from:], musePersonalMessageBreak)
+		if i < 0 {
+			return reply
+		}
+		at := from + i
+		from = at + len(musePersonalMessageBreak)
+		if !musePersonalBreakIsCode(reply, at) {
+			reply = reply[:at] + "\n\n" + reply[from:]
+			from = at + len("\n\n")
+		}
+	}
+}
+
+// musePersonalBreakIsCode reports whether the break at reply[at] is Markdown
+// code. A break that only stops a fence from closing is not: the text before it,
+// spaces aside, is code in the whole reply but not on its own.
+func musePersonalBreakIsCode(reply string, at int) bool {
+	codeAt := func(s string, pos int) (ast.CodeBlockKind, bool) {
+		for kind, code := range markdownCodeRanges([]byte(s)) {
+			if code.Start <= pos && pos < code.Stop {
+				return kind, true
+			}
+		}
+		return 0, false
+	}
+	kind, isCode := codeAt(reply, at)
+	if !isCode || kind != ast.CodeBlockKindFenced {
+		return isCode
+	}
+	// Goldmark can drop a last line of only spaces, so judge the text before it.
+	before := strings.TrimRight(reply[:at], " \t")
+	_, inReply := codeAt(reply, len(before)-1)
+	_, onItsOwn := codeAt(before, len(before)-1)
+	return !inReply || onItsOwn
+}
+
 // parseMusePersonalSession streams original records into the supported normalized
 // projection. Opaque metadata stays in raw custody, never arbitrary system text.
 func parseMusePersonalSession(ctx context.Context, path, machine string) (*ParsedSession, []ParsedMessage, error) {
@@ -453,6 +501,10 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 							}
 						}
 						msg.Content = strings.Join(parts, "\n")
+					}
+					// Only the assistant's own text breaks into bubbles.
+					if msg.Role == RoleAssistant {
+						msg.Content = musePersonalShowBreaks(msg.Content)
 					}
 					visible := msg.Content
 					msg.DialogueText = &visible
