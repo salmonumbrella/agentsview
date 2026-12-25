@@ -2640,7 +2640,7 @@ func TestMusePersonalToolCallUpgradeReparsesInPlace(t *testing.T) {
 	// Reproduce a version-282 tool call and its failure count.
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
-			`UPDATE tool_calls SET category = 'Other', skill_name = NULL WHERE session_id = ?`,
+			`UPDATE tool_calls SET category = CASE tool_name WHEN 'read' THEN 'Read' ELSE 'Other' END, skill_name = NULL WHERE session_id = ?`,
 			`UPDATE tool_result_events SET status = 'error' WHERE session_id = ? AND status = 'deferred'`,
 			`UPDATE sessions SET tool_failure_signal_count = 1 WHERE id = ?`,
 		} {
