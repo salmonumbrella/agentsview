@@ -8352,7 +8352,11 @@ schemas keep their existing ordering behavior.
   the session name, and on a subagent run `Label`, without the field's closing
   period, is the session name. The first-message preview is the text parts, or
   the file names when a message has no text; the stored message keeps its
-  `[File: ...]` lines.
+  `[File: ...]` lines. For the `[WORKER TASK]` header and its `job_id:` line,
+  the author of PR #3423 also
+  [quotes it](https://github.com/kenn-io/agentsview/pull/3423#issuecomment-7202009057)
+  from the archive they checked. The `Label` field and the photo message
+  rest on issue #4726 alone.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.

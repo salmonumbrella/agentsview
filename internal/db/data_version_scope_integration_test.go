@@ -2538,7 +2538,7 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		// Delegated browser work becomes a parentless Subagent worker.
 		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1, ""},
 		// A subagent run links to the session named by its requester.
-		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1, "99999999-aaaa-4bbb-8ccc-dddddddddddd"},
+		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1, "Summarize notes"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()

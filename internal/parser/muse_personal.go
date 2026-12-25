@@ -222,7 +222,7 @@ func musePersonalSubagentFields(source, content, sessionID string) (parent, labe
 		return "", ""
 	}
 	_, fields, _ := strings.Cut(content, "\n")
-	inFields, ambiguous := false, false
+	inFields := false
 	for line := range strings.Lines(fields) {
 		line = strings.TrimRight(line, " \t\r\n")
 		if !strings.HasPrefix(line, "- ") {
@@ -241,11 +241,11 @@ func musePersonalSubagentFields(source, content, sessionID string) (parent, labe
 		}
 		id = strings.TrimSuffix(id, ".")
 		if !musePersonalUUID(id) || parent != "" && id != parent {
-			ambiguous = true
+			return "", label
 		}
 		parent = id
 	}
-	if ambiguous || parent == sessionID {
+	if parent == sessionID {
 		parent = ""
 	}
 	return parent, label
@@ -267,21 +267,6 @@ func musePersonalJobID(source, content string) string {
 		}
 	}
 	return ""
-}
-
-// musePersonalPreview returns the text of a message's parts, or their file
-// names when there is no text, so a preview does not open with file paths.
-func musePersonalPreview(parts []musePersonalPart) string {
-	var texts, names []string
-	for _, part := range parts {
-		switch part.Type {
-		case "text":
-			texts = append(texts, part.Text)
-		case "file_ref":
-			names = append(names, part.Filename)
-		}
-	}
-	return cmp.Or(strings.Join(texts, "\n"), strings.Join(names, "\n"))
 }
 
 // musePersonalSessionKind classifies a session from its first user item.
@@ -443,6 +428,9 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 			sess.EndedAt = ts
 		}
 		empty := ""
+		// preview is a parts message's text, or its file names when it has no
+		// text, so a session preview does not open with file paths.
+		preview := ""
 		msg := ParsedMessage{Ordinal: len(messages), Role: RoleAssistant, Timestamp: ts, SourceType: rec.Source, SourceSubtype: rec.Item.Type, SourceUUID: sourceID, DialogueText: &empty}
 		item := rec.Item
 		switch {
@@ -477,19 +465,22 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 				if !strings.HasPrefix(msg.SourceSubtype, "unsupported:") {
 					msg.Content = item.Text
 					if item.Type == "message_parts" {
-						var parts []string
+						var parts, texts, names []string
 						for _, part := range item.Parts {
 							switch part.Type {
 							case "text":
 								parts = append(parts, part.Text)
+								texts = append(texts, part.Text)
 							case "file_ref":
 								parts = append(parts, fmt.Sprintf("[File: %s (%s), path: %s]", part.Filename, part.MimeType, part.Path))
+								names = append(names, part.Filename)
 							default:
 								parts = append(parts, musePersonalUnsupportedContent)
 								msg.SourceSubtype = musePersonalUnsupportedSubtype("part", part.Type)
 							}
 						}
 						msg.Content = strings.Join(parts, "\n")
+						preview = cmp.Or(strings.TrimSpace(strings.Join(texts, "\n")), strings.Join(names, "\n"))
 					}
 					visible := msg.Content
 					msg.DialogueText = &visible
@@ -541,7 +532,7 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 				sess.SessionName = cmp.Or(label, musePersonalJobID(rec.Source, msg.Content))
 			}
 			if sess.FirstMessage == "" {
-				sess.FirstMessage = cmp.Or(musePersonalPreview(item.Parts), msg.Content)
+				sess.FirstMessage = cmp.Or(preview, msg.Content)
 			}
 		}
 		messages = append(messages, msg)
