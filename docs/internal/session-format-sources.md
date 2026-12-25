@@ -8373,14 +8373,23 @@ schemas keep their existing ordering behavior.
   `internal/parser/testdata/muse_personal/sources/` holds one synthetic sample
   per first-user source; none is a capture.
   `TestMusePersonalSessionKindUsesFirstUserItem` covers sessions with no user
-  item and other edge cases inline.
+  item and other edge cases inline. A subagent run can also start with a copy
+  of its parent's history. The copied messages come first, all with the time
+  of the copy. The `[Subagent Context]` message follows and usually has a line
+  starting
+  `The messages above were forked from your parent agent's context and are provided as background`.
+  The only evidence for this shape is the report in
+  [agentsview#4722](https://github.com/kenn-io/agentsview/issues/4722). No
+  recorded transcript was checked, so the line's position and punctuation are
+  unknown.
 - **Agentsview:** `internal/parser/muse_personal.go` and
   `internal/parser/muse_personal_provider.go` require UUID layout and matching
   version-1 header identity. Recognized future transcript versions and
   duplicate session identities leave discovery incomplete so they cannot
   authorize raw custody tombstones. Sessions use `muse-personal:<session_id>`.
   Visible assistant commentary participates in dialogue search and export. The
-  first user item, in sequence order, classifies the session. Scheduled and
+  first user item, in sequence order, classifies the session unless a later
+  one is a subagent envelope. Scheduled and
   upkeep sources are stored as `session_kind` `muse-background` and count as
   automated at any message count. `runtime.browser_input`, plain-`runtime`
   sessions whose first line is one of the two assignment openers and
@@ -8389,7 +8398,13 @@ schemas keep their existing ordering behavior.
   its first line. The envelope is that line plus the `- Field: value.` lines
   after it. When its `- Requester agent id:` lines name exactly one other
   session, the run links to it as its parent; otherwise the worker stays
-  parentless. All other sessions keep an empty kind. Items are sorted by
+  parentless. The envelope can be on any user item. The last one classifies
+  the run, because history copied from the parent can include the parent's own
+  envelope. If a later line of an envelope's message starts with the forked
+  notice, every earlier message is stored as `withdrawn` without its tool
+  calls, and the title and user message count start at that envelope. Without
+  the notice, nothing is hidden.
+  All other sessions keep an empty kind. Items are sorted by
   sequence before pairing; ties keep physical order. Only byte-identical
   same-sequence records are deduplicated. A checkpoint is anchored after the
   highest preceding physical item sequence; it does not replay nested history

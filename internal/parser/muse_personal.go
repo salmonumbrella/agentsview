@@ -174,10 +174,15 @@ var musePersonalBackgroundSources = map[string]bool{
 	"runtime.proactivity":      true,
 }
 
-// musePersonalSubagentBanner is the whole first line of a Muse subagent run's
-// first user message, with its current and maximum depth. Subagent runs share
-// plain runtime with conversations, so only this envelope separates them.
+// musePersonalSubagentBanner is the whole first line of the user message that
+// launches a Muse subagent run, with its current and maximum depth. That message
+// can follow ones copied from the parent session. Subagent runs share plain
+// runtime with conversations, so only this envelope separates them.
 var musePersonalSubagentBanner = regexp.MustCompile(`^\[Subagent Context\] You are running as a subagent \(depth [0-9]+/[0-9]+\); your completed results are delivered to your parent agent automatically, so do not busy-poll for status\.$`)
+
+// musePersonalForkNotice starts the line in a subagent's launch message saying
+// that the messages above it were copied from the parent session.
+const musePersonalForkNotice = "The messages above were forked from your parent agent's context and are provided as background"
 
 // musePersonalAssignmentLines are the whole first lines of delegated
 // assignments that Muse runs on plain runtime instead of
@@ -193,8 +198,8 @@ func musePersonalFirstLine(content string) string {
 	return strings.TrimSuffix(line, "\r")
 }
 
-// musePersonalSubagentEnvelope reports whether a first user item opens a
-// subagent run.
+// musePersonalSubagentEnvelope reports whether a user item opens a subagent
+// run.
 func musePersonalSubagentEnvelope(source, content string) bool {
 	return source == "runtime" && musePersonalSubagentBanner.MatchString(musePersonalFirstLine(content))
 }
@@ -212,14 +217,11 @@ func musePersonalAssignment(source, content string) bool {
 const musePersonalRequesterField = "- Requester agent id: "
 
 // musePersonalSubagentParent returns the parent session ID recorded in the
-// envelope of a subagent run's first user item, or "" when the envelope does
+// envelope that opens a subagent run, or "" when the envelope does
 // not name exactly one other session. The envelope is the opening line and
 // the "- Field: value." lines that follow it; the delegated task after them
 // may quote other IDs.
-func musePersonalSubagentParent(source, content, sessionID string) string {
-	if !musePersonalSubagentEnvelope(source, content) {
-		return ""
-	}
+func musePersonalSubagentParent(content, sessionID string) string {
 	_, fields, _ := strings.Cut(content, "\n")
 	parent, inFields := "", false
 	for line := range strings.Lines(fields) {
@@ -247,7 +249,8 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 	return parent
 }
 
-// musePersonalSessionKind classifies a session from its first user item.
+// musePersonalSessionKind classifies a session from its first user item, unless
+// that item is a subagent envelope.
 // Delegated work and subagent runs are headless workers: the non-interactive
 // kind makes them Subagent sessions. Real conversations use plain runtime,
 // voice sources or runtime.onboarding and keep an empty kind.
@@ -257,7 +260,7 @@ func musePersonalSessionKind(source, content string) string {
 		return SessionKindMuseBackground
 	case source == "runtime.browser_input":
 		return SessionKindNonInteractive
-	case musePersonalSubagentEnvelope(source, content), musePersonalAssignment(source, content):
+	case musePersonalAssignment(source, content):
 		return SessionKindNonInteractive
 	default:
 		return ""
@@ -493,13 +496,30 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 		}
 		msg.ContentLength = len(msg.Content)
 		if msg.Role == RoleUser {
+			// Any user item can be the subagent envelope. The last one wins,
+			// because history copied from the parent can include the parent's
+			// own envelope.
+			envelope := musePersonalSubagentEnvelope(rec.Source, msg.Content)
+			if envelope && strings.Contains(msg.Content, "\n"+musePersonalForkNotice) {
+				for i := range messages {
+					messages[i].withdraw()
+					// The parent session already records these tool calls.
+					messages[i].ToolCalls, messages[i].HasToolUse = nil, false
+				}
+				clear(pending)
+				sess.UserMessageCount, sess.FirstMessage = 0, ""
+			}
 			sess.UserMessageCount++
-			if sess.UserMessageCount == 1 {
-				sess.SessionKind = musePersonalSessionKind(rec.Source, msg.Content)
-				if parent := musePersonalSubagentParent(rec.Source, msg.Content, h.SessionID); parent != "" {
+			switch {
+			case envelope:
+				sess.SessionKind = SessionKindNonInteractive
+				sess.ParentSessionID, sess.RelationshipType = "", RelNone
+				if parent := musePersonalSubagentParent(msg.Content, h.SessionID); parent != "" {
 					sess.ParentSessionID = "muse-personal:" + parent
 					sess.RelationshipType = RelSubagent
 				}
+			case sess.UserMessageCount == 1:
+				sess.SessionKind = musePersonalSessionKind(rec.Source, msg.Content)
 			}
 			if sess.FirstMessage == "" {
 				sess.FirstMessage = msg.Content

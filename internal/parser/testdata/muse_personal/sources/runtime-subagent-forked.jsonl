@@ -1,0 +1,7 @@
+{"type":"session_header","version":1,"session_id":"11111111-2222-4333-8444-555555555555","agent_id":"66666666-7777-4888-8999-000000000000","created_at":"2026-10-05T15:04:05Z"}
+{"type":"item","seq":0,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":"user","text":"Tell me about kites."}}
+{"type":"item","seq":1,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":"assistant","text":"Kites fly."}}
+{"type":"item","seq":2,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"function_call","call_id":"call-kites","name":"read","arguments":"{\"path\":\"/example/kites.md\"}"}}
+{"type":"item","seq":3,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"function_call_output","call_id":"call-kites","output":"Synthetic kite notes.","success":true}}
+{"type":"item","seq":4,"source":"runtime","created_at":"2026-10-05T15:04:06Z","item":{"type":"message","role":"user","text":"[Subagent Context] You are running as a subagent (depth 1/2); your completed results are delivered to your parent agent automatically, so do not busy-poll for status.\n- Depth: 1/2.\n- Parent role: main agent.\n- Requester agent id: 77777777-8888-4999-8aaa-bbbbbbbbbbbb.\n- Requester source: runtime.\n\nThe messages above were forked from your parent agent's context and are provided as background.\n\nList three synthetic kite shapes."}}
+{"type":"item","seq":5,"source":"runtime","created_at":"2026-10-05T15:04:07Z","item":{"type":"message","role":"assistant","text":"Diamond, delta and box."}}
