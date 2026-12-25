@@ -311,6 +311,41 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalWidgetMarkers(t *testing.T) {
+	t.Parallel()
+	const (
+		marker = "[[hatch_widget:widget-99999999-8888-4777-8666-555555555555]]"
+		other  = "[[hatch_widget:widget-00000000-8888-4777-8666-555555555555]]"
+	)
+	for _, tc := range []struct {
+		name, tool, role, text, want string
+	}{
+		{"options replace the marker", "create_options", "assistant", "Pick a kite:\n" + marker, "Pick a kite:\n\n\n- Red\n- Blue\n\n"},
+		{"text on the marker line", "create_options", "assistant", "Pick " + marker + " now", "Pick \n\n- Red\n- Blue\n\n now"},
+		{"no matching result", "create_options", "assistant", "Pick " + other, "Pick [Widget]"},
+		{"other widget", "create_card", "assistant", "Look:\n" + marker, "Look:\n[Widget]"},
+		{"user text", "create_options", "user", marker, marker},
+		{"system text", "create_options", "system", marker, marker},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const arguments = `{"options":["Red","Blue"]}`
+			const output = `{"ok":true,"kind":"option","widget_id":"widget-99999999-8888-4777-8666-555555555555"}`
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"c","name":%q,"arguments":%q}`, tc.tool, arguments))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"c","output":%q,"success":true}`, output))+
+					musePersonalTestItem(2, fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)))
+			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
+			require.Len(t, msgs, 2)
+			assert.Equal(t, arguments, msgs[0].ToolCalls[0].InputJSON)
+			assert.Equal(t, output, msgs[0].ToolCalls[0].ResultEvents[0].Content)
+			assert.Equal(t, tc.want, msgs[1].Content)
+			assert.Equal(t, tc.want, *msgs[1].DialogueText)
+			assert.Equal(t, len(tc.want), msgs[1].ContentLength)
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)

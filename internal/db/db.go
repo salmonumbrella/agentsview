@@ -873,9 +873,13 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 //
 // (281: omit inherited Codex fork usage-only counts.)
 // (282: count stored Crush and DeepSeek harness messages after tool pairing.)
+//
+// (283: list Muse Personal create_options choices where a reply carries a
+// [[hatch_widget:...]] marker, and label other markers [Widget]. Re-parse Muse
+// Personal sources in place; source and session identities are unchanged.)
 const (
 	codexUsageClassificationDataVersion = 204
-	dataVersion                         = 282
+	dataVersion                         = 283
 )
 
 const archiveOnlyVersionBase = 1 << 20
