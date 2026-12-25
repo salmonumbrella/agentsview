@@ -193,6 +193,23 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 	282: {parser.AgentCrush, parser.AgentDeepSeekHarness},
+	// Every provider that can derive a project from a folder path. Qoder shares
+	// the Claude parser but names projects from its own directory layout.
+	283: {
+		parser.AgentClaude, parser.AgentCowork, parser.AgentIcodemate,
+		parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter, parser.AgentCodexCloud,
+		parser.AgentOpenCode, parser.AgentKilo, parser.AgentMiMoCode,
+		parser.AgentPi, parser.AgentOMP, parser.AgentOMO, parser.AgentStepCode, parser.AgentDirectAPI, parser.AgentPrimeAgent,
+		parser.AgentAntigravity, parser.AgentAntigravityCLI, parser.AgentCline, parser.AgentCodebuff, parser.AgentFreebuffDesktop,
+		parser.AgentCodeBuddy, parser.AgentCommandCode, parser.AgentCopilot, parser.AgentCortex, parser.AgentCrush,
+		parser.AgentCursorIDE, parser.AgentDeepSeekHarness, parser.AgentDeepSeekTUI, parser.AgentDevin, parser.AgentEvener,
+		parser.AgentFactory, parser.AgentForge, parser.AgentFx, parser.AgentGemini, parser.AgentGoose, parser.AgentGrok,
+		parser.AgentIflow, parser.AgentJunie, parser.AgentKiloLegacy, parser.AgentKiro, parser.AgentKiroIDE, parser.AgentMuse,
+		parser.AgentOmnigent, parser.AgentOpenClaw, parser.AgentQClaw, parser.AgentOpenCodeReview, parser.AgentOpenHands,
+		parser.AgentPoolside, parser.AgentQwen, parser.AgentReasonix, parser.AgentRooCode, parser.AgentShelley,
+		parser.AgentTau, parser.AgentVibe, parser.AgentWarp, parser.AgentWorkBuddy, parser.AgentZCode, parser.AgentZed,
+		parser.AgentZencoder,
+	},
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -214,6 +231,9 @@ var dataVersionSessionScopes = map[int]string{
 	269: transcriptContains("<user_shell_command>"),
 	275: transcriptContains("bashExecution"),
 	281: transcriptContains("history_base"),
+	// The listed agents can name a project from a folder other than the stored cwd.
+	283: `agent IN ('cowork', 'crush', 'grok', 'icodemate', 'kilo', 'kiro-ide', 'mimocode', 'opencode', 'zencoder')` +
+		` OR cwd = '' OR replace(cwd, '\', '/') LIKE '%/.herdr/worktrees/%'`,
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.

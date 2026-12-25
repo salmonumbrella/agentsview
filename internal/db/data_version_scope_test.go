@@ -493,6 +493,42 @@ func TestConditionedUpgradeInvalidatesStaleSourceCaches(t *testing.T) {
 	assert.Equal(t, failures, gotFailures)
 }
 
+func TestHerdrWorktreeUpgradeCondition(t *testing.T) {
+	t.Cleanup(EmptyDataVersionScopesAfterForTest(283))
+	d := testDB(t)
+	ctx := t.Context()
+	const herdr = "/home/user/.herdr/worktrees/kites/fix-tail/cmd/app"
+	tests := []struct {
+		id, agent, cwd string
+		reparse        bool
+	}{
+		{"herdr", "claude", herdr, true},
+		{"windows", "codex", `C:\Users\user\.herdr\worktrees\kites\fix-tail`, true},
+		{"freebuff", "freebuff", herdr, true},
+		{"no-cwd", "claude", "", true},
+		{"chosen-folder", "cowork", "/home/user/code/kites", true},
+		{"elsewhere", "claude", "/home/user/code/kites", false},
+		{"dir-name-project", "qoder", herdr, false},
+	}
+	for _, tt := range tests {
+		insertSession(t, d, tt.id, "app", func(s *Session) { s.Agent, s.Cwd = tt.agent, tt.cwd })
+		require.NoError(t, d.SetSessionDataVersion(ctx, tt.id, 282))
+	}
+	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
+		if err := writeUserVersion(ctx, tx, 282); err != nil {
+			return err
+		}
+		return advanceDataVersion(ctx, tx, 283)
+	}))
+	for _, tt := range tests {
+		want := 283
+		if tt.reparse {
+			want = 282
+		}
+		assert.Equal(t, want, d.GetSessionDataVersion(ctx, tt.id), tt.id)
+	}
+}
+
 func TestAdvanceScopedDataVersionSessionConditions(t *testing.T) {
 	t.Cleanup(InstallDataVersionScopesForTest(map[int][]parser.AgentType{131: {parser.AgentClaude}, 132: {parser.AgentCodex}}))
 	t.Cleanup(InstallDataVersionSessionScopesForTest(map[int]string{131: "first_message = 'matched'"}))

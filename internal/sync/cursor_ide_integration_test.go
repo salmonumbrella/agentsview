@@ -1020,8 +1020,8 @@ func TestSyncCursorIDEDataVersionUpgradeRefreshesSessionStart(t *testing.T) {
 	require.NotNil(t, synced.StartedAt)
 	require.Equal(t, wantStart, *synced.StartedAt)
 
-	current := strconv.Itoa(db.AgentDataVersion(parser.AgentCursorIDE))
-	previous := strconv.Itoa(db.AgentDataVersion(parser.AgentCursorIDE) - 1)
+	current := strconv.Itoa(db.AgentCacheDataVersion(parser.AgentCursorIDE))
+	previous := strconv.Itoa(db.AgentCacheDataVersion(parser.AgentCursorIDE) - 1)
 	var rewound int64
 	require.NoError(t, database.Update(t.Context(), func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(t.Context(),
