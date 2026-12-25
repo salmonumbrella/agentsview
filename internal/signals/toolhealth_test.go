@@ -708,6 +708,27 @@ func TestIsFailure_CodexExit(t *testing.T) {
 	}
 }
 
+// A terminal read skips only the text search.
+func TestIsFailure_TerminalRead(t *testing.T) {
+	const shown = "zsh: kitectl: command not found"
+	for _, tt := range []struct {
+		name, tool, content, status string
+		want                        bool
+	}{
+		{"text only", "exec_command", "Process running with session ID 7\nOutput:\n" + shown, "", false},
+		{"recorded status", "Bash", shown, "errored", true},
+		{"codex exit line", "exec_command", "Process exited with code 1\nOutput:\n" + shown, "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			call := ToolCallRow{
+				Category: "Bash", ToolName: tt.tool, InputJSON: `{"cmd":"hc read t7"}`,
+				ResultContent: tt.content, EventStatus: tt.status,
+			}
+			assert.Equal(t, tt.want, IsFailure(call))
+		})
+	}
+}
+
 func TestOpenCodeMultiFilePatchHealth(t *testing.T) {
 	for _, status := range []string{"completed", "error"} {
 		t.Run(status, func(t *testing.T) {
