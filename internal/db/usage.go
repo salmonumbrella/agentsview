@@ -143,7 +143,7 @@ type UsageFilter struct {
 	ExcludeModel       string // comma-separated models to exclude
 	Timezone           string // IANA timezone, "" for UTC
 	MinUserMessages    int    // user_message_count >= N
-	ExcludeOneShot     bool   // user_message_count > 1
+	ExcludeOneShot     bool   // exclude one-shot sessions
 	ExcludeAutomated   bool   // is_automated = false
 	AutomatedScope     string // "", "human", "all", or "automated"
 	ActiveSince        string // RFC3339 session recency cutoff

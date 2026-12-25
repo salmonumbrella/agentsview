@@ -667,3 +667,14 @@ func TestBuildPrompt_RefusesPromptOverAgentLimit(t *testing.T) {
 	_, err = BuildPrompt(t.Context(), d, req)
 	require.ErrorIs(t, err, ErrPromptTooLarge)
 }
+
+func TestBuildCannedCoachSummaryDoesNotGradePeerTitles(t *testing.T) {
+	title := "Mend the kite tail"
+	summary := BuildCannedCoachSummary([]db.Session{
+		{ID: "peer-only", Project: "kites", PeerMessageCount: 2, FirstMessage: &title},
+	})
+
+	assert.Zero(t, summary.IntentDistribution["Implementation"]+summary.IntentDistribution["Exploration"])
+	assert.Empty(t, summary.PromptMaturity.SamplePrompts)
+	assert.Empty(t, summary.WorkflowClusters)
+}

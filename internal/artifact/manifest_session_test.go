@@ -59,6 +59,8 @@ func TestManifestSessionMatchesDBSessionWireFormat(t *testing.T) {
 		delete(fields, "labels")
 		// Models are derived from messages at list time, not archive content.
 		delete(fields, "models")
+		// Import counts peer messages from the manifest's messages.
+		delete(fields, "peer_message_count")
 		return canonicalJSON(fields)
 	}
 

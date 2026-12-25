@@ -59,6 +59,7 @@ type usageQuerySession struct {
 	StartedAtMillis   *int64
 	StartedAtNanos    *int64
 	UserMessageCount  int
+	PeerMessageCount  int
 	TotalOutputTokens int
 	PeakContextTokens int
 	HasTotalOutput    bool
@@ -436,6 +437,7 @@ func loadUsageQuerySessionRecords(
 		{"COALESCE(s.ended_at, '')", &record.session.EndedAt, false},
 		{"COALESCE(NULLIF(COALESCE(s.display_name, s.session_name), ''), NULLIF(s.first_message, ''), NULLIF(s.project, ''), s.id)", &record.session.DisplayName, true},
 		{"s.user_message_count", &record.session.UserMessageCount, false},
+		{"s.peer_message_count", &record.session.PeerMessageCount, false},
 		{"s.total_output_tokens", &record.session.TotalOutputTokens, false},
 		{"s.peak_context_tokens", &record.session.PeakContextTokens, false},
 		{"s.has_total_output_tokens", &hasTotalOutput, false},

@@ -2389,7 +2389,7 @@ func orphanSessionCols(ctx context.Context, tx *sql.Tx) string {
 	for _, c := range []string{
 		"total_output_tokens", "peak_context_tokens",
 		"has_total_output_tokens", "has_peak_context_tokens",
-		"is_automated",
+		"is_automated", "peer_message_count",
 		"tool_failure_signal_count", "tool_retry_count",
 		"edit_churn_count", "consecutive_failure_max",
 		"outcome", "outcome_confidence",

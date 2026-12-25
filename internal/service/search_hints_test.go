@@ -687,3 +687,24 @@ func TestSearchContentHintsNamedSessionFailedClassProbe(t *testing.T) {
 	req := service.ContentSearchRequest{Pattern: "marker", SessionID: "s1", IncludeAutomated: true, ExcludeSystem: true}
 	assert.Empty(t, service.SearchContentHints(t.Context(), svc, req, &service.ContentSearchResult{}, false, nil))
 }
+
+func TestSearchContentHintsCountPeerSessionsAsOneShot(t *testing.T) {
+	d := dbtest.OpenTestDB(t)
+	for id, peers := range map[string]int{"single": 1, "pair": 2} {
+		dbtest.SeedSession(t, d, id, "proj", func(s *db.Session) { s.PeerMessageCount = peers })
+		require.NoError(t, d.InsertMessages(t.Context(), []db.Message{dbtest.UserMsg(id, 0, "marker-"+id)}))
+	}
+	svc := service.NewDirectBackend(d, nil)
+
+	shown, err := svc.SearchContent(t.Context(), service.ContentSearchRequest{Pattern: "marker-pair"})
+	require.NoError(t, err)
+	require.Len(t, shown.Matches, 1)
+
+	req := service.ContentSearchRequest{Pattern: "marker-single"}
+	res, err := svc.SearchContent(t.Context(), req)
+	require.NoError(t, err)
+	require.Empty(t, res.Matches)
+	hints := service.SearchContentHints(t.Context(), svc, req, res, true, nil)
+	require.Len(t, hints, 1)
+	assert.Equal(t, "1 match is in one-shot sessions, hidden by default", hints[0].Message)
+}

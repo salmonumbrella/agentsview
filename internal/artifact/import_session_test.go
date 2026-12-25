@@ -804,3 +804,19 @@ func TestManifestValidationReason(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, outcome.reason, "invalid parent session ID")
 }
+
+func TestRewriteManifestForImportCountsPeerMessages(t *testing.T) {
+	t.Parallel()
+	m := manifest{
+		Version: manifestFormatVersion, Origin: contractOrigin, NativeSessionID: "peers",
+		Session: manifestSession{ID: "peers", Project: "kites", Agent: "claude", MessageCount: 2},
+	}
+	write := rewriteManifestForImport(m, []db.Message{
+		{SessionID: "peers", Ordinal: 0, Role: "user", Content: "Mend the kite tail", IsSystem: true, SourceSubtype: "peer_message"},
+		{SessionID: "peers", Ordinal: 1, Role: "user", Content: "Tie the bridle", IsSystem: true, SourceSubtype: "peer_message"},
+	})
+
+	assert.Equal(t, 2, write.Session.PeerMessageCount)
+	require.NotNil(t, write.Session.FirstMessage)
+	assert.Equal(t, "Mend the kite tail", *write.Session.FirstMessage)
+}

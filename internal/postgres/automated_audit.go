@@ -22,7 +22,7 @@ const fullAutomationCandidatesPG = `SELECT
 	s.id, s.%s::text,
 	s.session_kind,
 	s.entrypoint,
-	s.first_message,
+	CASE WHEN ` + db.FirstMessageIsPromptSQL + ` THEN s.first_message END,
 	s.user_message_count,
 	s.is_automated,
 	s.prompt_evidence_discarded,
@@ -699,6 +699,7 @@ func auditAutomatedMatchingHashPG(
 			CASE
 				WHEN s.user_message_count <= 1
 				 AND s.first_message IS NOT NULL
+				 AND `+db.FirstMessageIsPromptSQL+`
 				THEN substring(
 					convert_to(s.first_message, 'UTF8') FROM 1 FOR $1
 				)
@@ -706,6 +707,7 @@ func auditAutomatedMatchingHashPG(
 			CASE
 				WHEN s.user_message_count <= 1
 				 AND s.first_message IS NOT NULL
+				 AND `+db.FirstMessageIsPromptSQL+`
 				THEN octet_length(s.first_message)
 			END AS first_message_length
 		 FROM sessions s

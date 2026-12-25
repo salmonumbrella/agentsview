@@ -174,6 +174,32 @@ func chunkHasRealUserPrompt(agent parser.AgentType, msgs []parser.ParsedMessage)
 	return false
 }
 
+// chunkChangesPeerTitle reports whether a chunk changes the title of a session
+// with no typed prompt: it brings the first peer message with text, or the
+// first typed row after a peer message supplied the title. Only a full parse
+// applies either.
+func chunkChangesPeerTitle(
+	inc *db.IncrementalInfo, msgs []parser.ParsedMessage,
+) bool {
+	if inc.UserMsgCount > 0 {
+		return false
+	}
+	for _, m := range msgs {
+		if m.Role != parser.RoleUser || m.SourceSubtype == parser.SourceSubtypeToolResult {
+			continue
+		}
+		if inc.FirstMessage == "" {
+			if m.SourceSubtype == parser.SourceSubtypePeerMessage &&
+				parser.PeerMessagePreview(m.Content) != "" {
+				return true
+			}
+		} else if inc.PeerMsgCount > 0 && !m.IsSystem {
+			return true
+		}
+	}
+	return false
+}
+
 // countUserMsgs counts user messages in parsed messages.
 func countUserMsgs(msgs []parser.ParsedMessage) int {
 	n := 0

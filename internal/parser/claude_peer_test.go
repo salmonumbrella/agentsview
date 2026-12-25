@@ -125,3 +125,40 @@ func TestClaudePeerRewindPreservesLegacyBranches(t *testing.T) {
 	require.Len(t, results[1].Messages, 2)
 	assert.Equal(t, "retry answer", results[1].Messages[1].Content)
 }
+
+func TestPeerMessagePreview(t *testing.T) {
+	const open = `<cross-session-message from="uds:/tmp/peer.sock" from-name="Docs & tests > notes">`
+	tests := []struct {
+		name, content, want string
+	}{
+		{
+			"framing line and trailing notice",
+			"Another Claude session sent a message:\n" + open + "\nMend the kite tail\n</cross-session-message>\n\nThis came from another Claude session.",
+			"Mend the kite tail",
+		},
+		{
+			"queued wrapper with several lines",
+			open + "\nMend the kite tail\nTie the bridle\n</cross-session-message>",
+			"Mend the kite tail Tie the bridle",
+		},
+		{
+			"teammate element",
+			`<teammate-message teammate_id="lead">` + "\nPatch the sail\n</teammate-message>",
+			"Patch the sail",
+		},
+		{
+			"body holds the element's own closing tag",
+			"<hc from=\"lead\">\nReplace </hc> with <br> & stop\n</hc>",
+			"Replace </hc> with <br> & stop",
+		},
+		{"no element", "Explain <cross-session-message> here.", "Explain <cross-session-message> here."},
+		{"unclosed element", open + "\nMend", open + " Mend"},
+		{"empty body", open + "\n</cross-session-message>", ""},
+		{"long body", strings.Repeat("a", 400), strings.Repeat("a", 300) + "..."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, PeerMessagePreview(tt.content))
+		})
+	}
+}

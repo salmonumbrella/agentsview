@@ -1071,10 +1071,11 @@ func coachWorkflowClusterID(key string) string {
 }
 
 func firstPromptText(s db.Session) string {
-	if s.FirstMessage == nil {
+	prompt := s.PromptPreview()
+	if prompt == nil {
 		return ""
 	}
-	return strings.TrimSpace(*s.FirstMessage)
+	return strings.TrimSpace(*prompt)
 }
 
 func normalizeCoachPrompt(raw string) string {

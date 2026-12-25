@@ -327,6 +327,7 @@ func rewriteManifestForImport(
 			}
 		}
 	}
+	db.ApplyPeerMessages(&session, messages)
 	signals := signalsFromImportedSession(session)
 	signals.ToolObservations = ingest.ComputeToolObservations(session, db.AllToolCallRows(messages))
 	var externalParent *string

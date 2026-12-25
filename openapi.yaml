@@ -3256,6 +3256,9 @@ components:
         peak_context_tokens:
           format: int64
           type: integer
+        peer_message_count:
+          format: int64
+          type: integer
         pr_links:
           items:
             $ref: "#/components/schemas/ParserPRLink"
@@ -8618,6 +8621,9 @@ components:
           format: int64
           type: integer
         peak_context_tokens:
+          format: int64
+          type: integer
+        peer_message_count:
           format: int64
           type: integer
         plan_usage:

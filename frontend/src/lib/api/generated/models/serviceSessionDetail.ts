@@ -57,6 +57,7 @@ export interface ServiceSessionDetail {
   parent_session_ids?: string[];
   parser_malformed_lines?: number;
   peak_context_tokens: number;
+  peer_message_count?: number;
   plan_usage?: DbPlanUsageView;
   pr_links?: ParserPRLink[];
   project: string;

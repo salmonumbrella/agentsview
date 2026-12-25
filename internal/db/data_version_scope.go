@@ -193,6 +193,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 	282: {parser.AgentCrush, parser.AgentDeepSeekHarness},
+	283: {}, // Count and title peer messages from stored rows at open; older binaries cannot keep the count.
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions

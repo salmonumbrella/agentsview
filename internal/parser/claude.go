@@ -3829,19 +3829,30 @@ func firstMessageAndUserCountContext(
 	return firstMsg, userCount, ctx.Err()
 }
 
+// openingElement reads the opening tag that starts text and returns its name
+// and the text after it. It parses that tag only.
+func openingElement(text string, strict bool) (xml.Name, string, bool) {
+	decoder := xml.NewDecoder(strings.NewReader(text))
+	decoder.Strict = strict
+	token, err := decoder.Token()
+	opening, ok := token.(xml.StartElement)
+	if err != nil || !ok {
+		return xml.Name{}, "", false
+	}
+	return opening.Name, text[decoder.InputOffset():], true
+}
+
 // claudeChannelPreview parses opening tags only: channel bodies are user text,
 // so XML characters in a question must remain literal.
 func claudeChannelPreview(text string) string {
 	remaining := strings.TrimSpace(text)
 	var bodies []string
 	for remaining != "" {
-		decoder := xml.NewDecoder(strings.NewReader(remaining))
-		token, err := decoder.Token()
-		opening, ok := token.(xml.StartElement)
-		if err != nil || !ok || opening.Name.Local != "channel" || opening.Name.Space != "" {
+		name, rest, ok := openingElement(remaining, true)
+		if !ok || name.Local != "channel" || name.Space != "" {
 			return text
 		}
-		body, tail, ok := strings.Cut(remaining[decoder.InputOffset():], "</channel>")
+		body, tail, ok := strings.Cut(rest, "</channel>")
 		if !ok {
 			return text
 		}
@@ -3849,6 +3860,26 @@ func claudeChannelPreview(text string) string {
 		remaining = strings.TrimSpace(tail)
 	}
 	return strings.Join(bodies, " ")
+}
+
+// claudePeerFraming is the line Claude Code writes before a peer message it
+// records as a user entry.
+const claudePeerFraming = "Another Claude session sent a message:"
+
+// PeerMessagePreview returns the session title a stored peer message supplies:
+// its text without Claude Code's framing line and the element around it. The
+// body stays literal. Text after the closing tag is Claude Code's notice.
+func PeerMessagePreview(content string) string {
+	text, _ := SplitUserImageLines(content)
+	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(strings.TrimPrefix(text, claudePeerFraming))
+	// Sender attributes are free text, so the tag is not read strictly.
+	if name, rest, ok := openingElement(text, false); ok && name.Space == "" {
+		if end := strings.LastIndex(rest, "</"+name.Local+">"); end >= 0 {
+			text = strings.TrimSpace(rest[:end])
+		}
+	}
+	return truncate(strings.ReplaceAll(text, "\n", " "), 300)
 }
 
 func wrappedText(text, tag string) (string, bool) {
@@ -3904,7 +3935,7 @@ func isRealClaudeUserMessage(m ParsedMessage) bool {
 func isUsageProbeSession(messages []ParsedMessage) bool {
 	sawUsage := false
 	for _, m := range messages {
-		if m.SourceSubtype == "peer_message" || m.SourceSubtype == SourceSubtypeWithdrawn {
+		if m.SourceSubtype == SourceSubtypePeerMessage || m.SourceSubtype == SourceSubtypeWithdrawn {
 			return false
 		}
 		if !isRealClaudeUserMessage(m) {
@@ -3954,7 +3985,7 @@ func extractCompactSummary(line string) string {
 
 func classifyClaudeUserMessage(line, content string) string {
 	if gjson.Get(line, "origin.kind").Str == "peer" {
-		return "peer_message"
+		return SourceSubtypePeerMessage
 	}
 	return classifyClaudeSystemMessage(content)
 }
@@ -3981,7 +4012,7 @@ func classifyClaudeSystemMessage(content string) string {
 		// Another Claude Code session sent this message. Claude Code
 		// persists it as a queued_command whose prompt keeps the
 		// sender attributes in this wrapper.
-		return "peer_message"
+		return SourceSubtypePeerMessage
 	case strings.HasPrefix(trimmed, "Stop hook feedback:"):
 		return "stop_hook"
 	case strings.HasPrefix(trimmed, "<system-reminder>"):

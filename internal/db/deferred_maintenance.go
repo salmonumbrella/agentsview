@@ -243,15 +243,15 @@ var widenedArchiveIndexSpecs = []struct {
 		`CREATE INDEX IF NOT EXISTS idx_sessions_search_recency
 		 ON sessions(julianday(COALESCE(ended_at, started_at)) DESC, id ASC,
 		             project, agent, machine, git_branch, message_count,
-		             user_message_count, is_automated, relationship_type,
+		             user_message_count, peer_message_count, is_automated, relationship_type,
 		             parent_session_id, deleted_at, started_at, ended_at, created_at)`,
 	},
 	{
 		"idx_sessions_message_count",
 		sessionMessageCountIndexColumns,
 		`CREATE INDEX IF NOT EXISTS idx_sessions_message_count
-		 ON sessions(message_count, is_automated, deleted_at, relationship_type, parent_session_id, user_message_count,
-		             project, agent, machine, started_at, created_at)`,
+		 ON sessions(message_count, is_automated, deleted_at, relationship_type, parent_session_id,
+		             user_message_count, peer_message_count, project, agent, machine, started_at, created_at)`,
 	},
 	{
 		"idx_sessions_parent",
@@ -265,7 +265,7 @@ var widenedArchiveIndexSpecs = []struct {
 // sessionMessageCountIndexColumns covers root counts, stats, projects, and agents.
 var sessionMessageCountIndexColumns = []string{
 	"message_count", "is_automated", "deleted_at", "relationship_type", "parent_session_id", "user_message_count",
-	"project", "agent", "machine", "started_at", "created_at",
+	"peer_message_count", "project", "agent", "machine", "started_at", "created_at",
 }
 
 // searchRecencyIndexColumns lists the named columns of the wide
@@ -273,7 +273,7 @@ var sessionMessageCountIndexColumns = []string{
 // cover every column content search's session scope reads.
 var searchRecencyIndexColumns = []string{
 	"id", "project", "agent", "machine", "git_branch", "message_count",
-	"user_message_count", "is_automated", "relationship_type",
+	"user_message_count", "peer_message_count", "is_automated", "relationship_type",
 	"parent_session_id", "deleted_at", "started_at", "ended_at", "created_at",
 }
 

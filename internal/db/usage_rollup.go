@@ -668,7 +668,7 @@ func readUsageRollupInstalls(
 	query := `SELECT i.id, i.session_id,
 		i.fact_install_revision, i.install_revision, i.source_change_revision, i.cached_at,
 		i.source_sync_marker, i.source_transcript_rev, i.usage_event_fingerprint,
-		i.baked_agent, i.baked_started_at, i.project, i.machine, i.git_branch, i.is_automated, i.user_message_count, i.group_key, i.group_label, i.pricing_inputs, i.pricing_hash
+		i.baked_agent, i.baked_started_at, i.project, i.machine, i.git_branch, i.is_automated, i.user_message_count, i.peer_message_count, i.group_key, i.group_label, i.pricing_inputs, i.pricing_hash
 		FROM usage_rollup_timezones tz JOIN usage_rollup_installs i
 		  ON i.timezone_id = tz.id WHERE tz.timezone_key = ?`
 	args := []any{identity.Key}
@@ -705,7 +705,7 @@ func readUsageRollupInstalls(
 		if err := rows.Scan(&item.ID, &item.SessionID, &item.FactRevision,
 			&item.InstallRevision, &item.SourceChangeRevision, &item.CachedAt, &source.SyncMarker,
 			&source.TranscriptRevision, &source.UsageEventFingerprint,
-			&installed.Agent, &installed.StartedAt, &installed.Project, &installed.Machine, &installed.GitBranch, &installed.IsAutomated, &installed.UserMessageCount, &installed.GroupKey, &installed.GroupLabel, &installedInputs, &item.PricingHash); err != nil {
+			&installed.Agent, &installed.StartedAt, &installed.Project, &installed.Machine, &installed.GitBranch, &installed.IsAutomated, &installed.UserMessageCount, &installed.PeerMessageCount, &installed.GroupKey, &installed.GroupLabel, &installedInputs, &item.PricingHash); err != nil {
 			_ = rows.Close()
 			return nil, nil, err
 		}
@@ -897,23 +897,23 @@ func installUsageRollupBuilds(
 			}
 			_, err = stmts.ExecContext(ctx, `UPDATE usage_rollup_installs SET
 				source_sync_marker=?, source_transcript_rev=?, usage_event_fingerprint=?,
-				fact_install_revision=?, baked_agent=?, baked_started_at=?, project=?, machine=?, git_branch=?, is_automated=?, user_message_count=?, group_key=?, group_label=?, has_authoritative=?,
+				fact_install_revision=?, baked_agent=?, baked_started_at=?, project=?, machine=?, git_branch=?, is_automated=?, user_message_count=?, peer_message_count=?, group_key=?, group_label=?, has_authoritative=?,
 				pricing_inputs=?, pricing_hash=?, install_revision=?, cached_at=?, source_change_revision=?, source_pricing=?
 				WHERE id=?`,
 				build.Source.SyncMarker, build.Source.TranscriptRevision,
 				build.Source.UsageEventFingerprint, build.FactRevision,
-				build.Agent, build.StartedAt, build.Project, build.Machine, build.GitBranch, build.IsAutomated, build.UserMessageCount, build.GroupKey, build.GroupLabel, build.HasAuthoritative, build.PricingInputs, build.PricingHash,
+				build.Agent, build.StartedAt, build.Project, build.Machine, build.GitBranch, build.IsAutomated, build.UserMessageCount, build.PeerMessageCount, build.GroupKey, build.GroupLabel, build.HasAuthoritative, build.PricingInputs, build.PricingHash,
 				nextRevision, now, build.ChangeRevision, build.SourcePricing, installID)
 		} else {
 			result, insertErr := stmts.ExecContext(ctx, `INSERT INTO usage_rollup_installs(
 				timezone_id, session_id, source_sync_marker, source_transcript_rev,
 				usage_event_fingerprint, fact_install_revision, baked_agent,
-				baked_started_at, project, machine, git_branch, is_automated, user_message_count, group_key, group_label, has_authoritative, pricing_inputs, pricing_hash, install_revision,
+				baked_started_at, project, machine, git_branch, is_automated, user_message_count, peer_message_count, group_key, group_label, has_authoritative, pricing_inputs, pricing_hash, install_revision,
 				cached_at, source_change_revision, source_pricing
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, timezoneID, build.SessionID,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, timezoneID, build.SessionID,
 				build.Source.SyncMarker, build.Source.TranscriptRevision,
 				build.Source.UsageEventFingerprint, build.FactRevision,
-				build.Agent, build.StartedAt, build.Project, build.Machine, build.GitBranch, build.IsAutomated, build.UserMessageCount, build.GroupKey, build.GroupLabel, build.HasAuthoritative, build.PricingInputs, build.PricingHash,
+				build.Agent, build.StartedAt, build.Project, build.Machine, build.GitBranch, build.IsAutomated, build.UserMessageCount, build.PeerMessageCount, build.GroupKey, build.GroupLabel, build.HasAuthoritative, build.PricingInputs, build.PricingHash,
 				nextRevision, now, build.ChangeRevision, build.SourcePricing)
 			if insertErr != nil {
 				return insertErr
@@ -1107,6 +1107,7 @@ func usageRollupCallKey(
 		writeUsageHashString(digest, bakedUsageSession(session).GroupLabel)
 		writeUsageHashBool(digest, session.IsAutomated)
 		writeUsageHashInt64(digest, int64(session.UserMessageCount))
+		writeUsageHashInt64(digest, int64(session.PeerMessageCount))
 	}
 	return hex.EncodeToString(digest.Sum(nil))
 }
@@ -1135,7 +1136,7 @@ type usageBakedSession struct {
 	Agent, StartedAt, Project, Machine, GitBranch string
 	GroupKey, GroupLabel                          string
 	IsAutomated                                   bool
-	UserMessageCount                              int
+	UserMessageCount, PeerMessageCount            int
 }
 
 func bakedUsageSession(session usageQuerySession) usageBakedSession {
@@ -1143,5 +1144,5 @@ func bakedUsageSession(session usageQuerySession) usageBakedSession {
 	if session.GroupKey != "" {
 		groupLabel = parser.HermesCronJobName(session.GroupKey, session.SessionName)
 	}
-	return usageBakedSession{session.Agent, session.StartedAt, session.Project, session.Machine, session.GitBranch, session.GroupKey, groupLabel, session.IsAutomated, session.UserMessageCount}
+	return usageBakedSession{session.Agent, session.StartedAt, session.Project, session.Machine, session.GitBranch, session.GroupKey, groupLabel, session.IsAutomated, session.UserMessageCount, session.PeerMessageCount}
 }

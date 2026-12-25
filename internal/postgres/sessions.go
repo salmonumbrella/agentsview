@@ -112,7 +112,7 @@ type frustrationSaveQueue struct {
 const pgSessionBaseCols = `id, project, project_assigned, machine, agent,
 	agent_label, entrypoint, session_kind,
 	first_message, COALESCE(display_name, session_name) AS display_name, created_at, started_at,
-	ended_at, message_count, user_message_count,
+	ended_at, message_count, user_message_count, peer_message_count,
 	parent_session_id, parser_parent_session_id, relationship_type,
 	total_output_tokens, peak_context_tokens,
 	has_total_output_tokens, has_peak_context_tokens,
@@ -204,7 +204,7 @@ func scanPGSessionWithExtras(
 		&s.AgentLabel, &s.Entrypoint, &s.SessionKind,
 		&s.FirstMessage, &s.DisplayName,
 		&createdAt, &startedAt, &endedAt,
-		&s.MessageCount, &s.UserMessageCount,
+		&s.MessageCount, &s.UserMessageCount, &s.PeerMessageCount,
 		&s.ParentSessionID, &s.ParserParentSessionID, &s.RelationshipType,
 		&s.TotalOutputTokens, &s.PeakContextTokens,
 		&s.HasTotalOutputTokens, &s.HasPeakContextTokens,
@@ -1035,9 +1035,9 @@ func (s *Store) GetStats(
 	filter := "message_count > 0 AND deleted_at IS NULL AND " + db.StatsTotalsRootWhere(s.sessionDialect())
 	if excludeOneShot {
 		if !excludeAutomated {
-			filter += " AND (user_message_count > 1 OR is_automated = TRUE)"
+			filter += " AND (" + db.NotOneShotSQL("") + " OR is_automated = TRUE)"
 		} else {
-			filter += " AND user_message_count > 1"
+			filter += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -1103,9 +1103,9 @@ func (s *Store) GetProjects(
 		  AND deleted_at IS NULL`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = TRUE)"
+			q += " AND (" + db.NotOneShotSQL("") + " OR is_automated = TRUE)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -1169,9 +1169,9 @@ func (s *Store) GetAgents(
 		  AND relationship_type NOT IN ('subagent', 'fork')`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = TRUE)"
+			q += " AND (" + db.NotOneShotSQL("") + " OR is_automated = TRUE)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -1205,9 +1205,9 @@ func machineVisibilitySQL(prefix string, excludeOneShot, excludeAutomated bool) 
 	var clauses string
 	if excludeOneShot {
 		if excludeAutomated {
-			clauses += " AND " + prefix + "user_message_count > 1"
+			clauses += " AND " + db.NotOneShotSQL(prefix)
 		} else {
-			clauses += " AND (" + prefix + "user_message_count > 1 OR " + prefix + "is_automated = TRUE)"
+			clauses += " AND (" + db.NotOneShotSQL(prefix) + " OR " + prefix + "is_automated = TRUE)"
 		}
 	}
 	if excludeAutomated {
@@ -1253,9 +1253,9 @@ func (s *Store) GetBranches(
 		  AND deleted_at IS NULL`
 	if excludeOneShot {
 		if !excludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = TRUE)"
+			q += " AND (" + db.NotOneShotSQL("") + " OR is_automated = TRUE)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if excludeAutomated {
@@ -1298,9 +1298,9 @@ func (s *Store) SearchBranchNames(
 	}
 	if query.ExcludeOneShot {
 		if !query.ExcludeAutomated {
-			q += " AND (user_message_count > 1 OR is_automated = TRUE)"
+			q += " AND (" + db.NotOneShotSQL("") + " OR is_automated = TRUE)"
 		} else {
-			q += " AND user_message_count > 1"
+			q += " AND " + db.NotOneShotSQL("")
 		}
 	}
 	if query.ExcludeAutomated {

@@ -59,6 +59,10 @@ func storedFields(v reflect.Value, root string) any {
 			if field.Name == "ForkedFromSessionID" && v.Field(i).Len() == 0 {
 				continue
 			}
+			// Sessions without peer messages keep the digests recorded before the field existed.
+			if field.Name == "PeerMessageCount" && v.Field(i).IsZero() {
+				continue
+			}
 			if v.Type() == reflect.TypeFor[db.Session]() {
 				switch field.Name {
 				case "Models": // Derived when listing sessions.

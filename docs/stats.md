@@ -51,8 +51,9 @@ The command gathers several categories of data:
 
 ## Automation scope
 
-By default, `agentsview report stats` excludes one-shot sessions (one user
-message or fewer) and automated sessions. Pass `--include-one-shot` to add
+By default, `agentsview report stats` excludes one-shot sessions (at most one
+typed prompt and at most one message from another agent) and automated
+sessions. Pass `--include-one-shot` to add
 one-shot sessions back, and pass `--include-automated` to add automated
 sessions back. Non-automated one-shot subagents count toward totals and mixes
 either way.

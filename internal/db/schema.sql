@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     ended_at    TEXT,
     message_count INTEGER NOT NULL DEFAULT 0,
     user_message_count INTEGER NOT NULL DEFAULT 0,
+    -- Messages other agents sent into the session.
+    peer_message_count INTEGER NOT NULL DEFAULT 0,
     file_path   TEXT,
     file_size   INTEGER,
     file_mtime  INTEGER,

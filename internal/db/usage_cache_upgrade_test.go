@@ -39,6 +39,7 @@ func TestUsageCacheUpgradeRechecksTrashedSessions(t *testing.T) {
 	old := usageCacheGenerationPath(path, 25, id)
 	require.NoError(t, os.Rename(cache.path, old))
 	raw := openRawUsageCacheTestDB(t, old)
+	removeUsageCachePeerCount(t, raw)
 	_, err = raw.ExecContext(ctx, `UPDATE usage_cache_metadata SET value='25' WHERE key='format_version';
 		UPDATE usage_rollup_timezones SET change_revision=?`, revision)
 	require.NoError(t, err)
@@ -50,6 +51,21 @@ func TestUsageCacheUpgradeRechecksTrashedSessions(t *testing.T) {
 	assertJournaledDailyUsageLegacy(t, reopened, filter)
 	warmJournaledUsage(t, reopened, filter)
 	assertJournaledDailyUsageLegacy(t, reopened, filter)
+}
+
+// removeUsageCachePeerCount gives a current cache the pre-27 columns. The
+// upgrade replaces the day totals objects, so placeholders stand in for them.
+func removeUsageCachePeerCount(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	_, err := raw.ExecContext(t.Context(), `
+		DROP TRIGGER usage_day_totals_insert;
+		DROP TRIGGER usage_day_totals_delete;
+		DROP TABLE usage_day_totals;
+		ALTER TABLE usage_rollup_installs DROP COLUMN peer_message_count;
+		CREATE TABLE usage_day_totals (placeholder INTEGER);
+		CREATE TRIGGER usage_day_totals_insert AFTER INSERT ON usage_daily_rollups BEGIN SELECT 1; END;
+		CREATE TRIGGER usage_day_totals_delete AFTER DELETE ON usage_daily_rollups BEGIN SELECT 1; END;`)
+	require.NoError(t, err)
 }
 
 func TestUsageCacheUpgradePreservesWarmFacts(t *testing.T) {
@@ -78,7 +94,7 @@ func TestUsageCacheUpgradePreservesWarmFacts(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, fresh.Close()) })
 	assertUsageMatchesFresh(t, fresh, database)
 	assert.Empty(t, extracted)
-	assert.Zero(t, installed)
+	assert.Positive(t, installed, "format 27 rebuilds rollups from the kept facts")
 	assert.Equal(t, facts, usageSpoolFactValues(t, cache.db, factsQuery))
 	assert.Equal(t, revisions, usageSpoolFactValues(t, cache.db, revisionsQuery))
 	probe := probeUsageCache(t.Context(), cache.path)
@@ -412,7 +428,7 @@ func TestUsableCopiedUsageCache(t *testing.T) {
 	}
 }
 
-func TestUsageCacheUpgradeV24ToV25AddsAuthoritativeIndexWithoutRebuild(t *testing.T) {
+func TestUsageCacheUpgradeFromV24AddsIndexesAndKeepsFacts(t *testing.T) {
 	t.Parallel()
 	archivePath := filepath.Join(t.TempDir(), "sessions.db")
 	database, err := Open(t.Context(), archivePath)
@@ -429,6 +445,7 @@ func TestUsageCacheUpgradeV24ToV25AddsAuthoritativeIndexWithoutRebuild(t *testin
 	v24Path := usageCacheGenerationPath(archivePath, 24, id)
 	require.NoError(t, os.Rename(v25Path, v24Path))
 	raw := openRawUsageCacheTestDB(t, v24Path)
+	removeUsageCachePeerCount(t, raw)
 	_, err = raw.ExecContext(t.Context(), `DROP INDEX usage_rollup_installs_authoritative; DROP INDEX cursor_usage_facts_timestamp; UPDATE usage_cache_metadata SET value='24' WHERE key='format_version'`)
 	require.NoError(t, err)
 	require.NoError(t, raw.Close())
@@ -446,8 +463,8 @@ func TestUsageCacheUpgradeV24ToV25AddsAuthoritativeIndexWithoutRebuild(t *testin
 	got, err := reopened.GetDailyUsage(t.Context(), filter)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-	assert.Zero(t, extracted, "v24 -> v25 upgrade must not re-extract usage facts")
-	assert.Zero(t, installed, "v24 -> v25 upgrade must not rebuild rollups")
+	assert.Zero(t, extracted, "the upgrade must not re-extract usage facts")
+	assert.Positive(t, installed, "format 27 rebuilds rollups")
 	for _, idx := range []string{"usage_rollup_installs_authoritative", "cursor_usage_facts_timestamp"} {
 		var hasIndex bool
 		require.NoError(t, cache.db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?)`, idx).Scan(&hasIndex))

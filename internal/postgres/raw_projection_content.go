@@ -249,7 +249,7 @@ func rawJSONContentRevision(structure any) (string, error) {
 
 var (
 	rawSessionType         = reflect.TypeFor[db.Session]()
-	rawPostV1SessionFields = map[string]bool{"PRLinks": true, "Labels": true, "ForkedFromSessionID": true}
+	rawPostV1SessionFields = map[string]bool{"PRLinks": true, "Labels": true, "ForkedFromSessionID": true, "PeerMessageCount": true}
 )
 
 func rawCanonicalValue(v reflect.Value, field string) (any, error) {
@@ -316,8 +316,9 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 			// Session fields added after normalized-content-v1 was recorded
 			// stay out of the representation while empty, so sessions without
 			// them keep their existing content identity.
+			// IsZero covers the count; Len also drops an empty, non-nil list.
 			if v.Type() == rawSessionType && rawPostV1SessionFields[f.Name] &&
-				v.Field(i).Len() == 0 {
+				(v.Field(i).IsZero() || v.Field(i).Len() == 0) {
 				continue
 			}
 			// Friction is derived after content identity is assigned; including it

@@ -308,7 +308,7 @@ func verifyForwardUsageRollupSessions(
 		query := `SELECT s.session_id, s.source_change_revision, s.source_pricing,
 			s.pricing_inputs, s.pricing_hash,
 			s.baked_agent, s.baked_started_at, s.project, s.machine, s.git_branch,
-			s.is_automated, s.user_message_count, s.group_key, s.group_label, (` + passingExpr + `)
+			s.is_automated, s.user_message_count, s.peer_message_count, s.group_key, s.group_label, (` + passingExpr + `)
 			FROM (SELECT *, baked_agent AS agent FROM usage_rollup_installs) s
 			WHERE s.timezone_id = ` + tzArg + ` AND s.session_id IN (` + strings.Join(idArgs, ",") + `)`
 		rows, err := conn.QueryContext(ctx, query, b.Args()...)
@@ -325,7 +325,8 @@ func verifyForwardUsageRollupSessions(
 				&item.pricingInputs, &item.pricingHash,
 				&item.baked.Agent, &item.baked.StartedAt, &item.baked.Project,
 				&item.baked.Machine, &item.baked.GitBranch, &isAutomated,
-				&item.baked.UserMessageCount, &item.baked.GroupKey,
+				&item.baked.UserMessageCount, &item.baked.PeerMessageCount,
+				&item.baked.GroupKey,
 				&item.baked.GroupLabel, &item.passesFilter,
 			); err != nil {
 				return err
@@ -381,6 +382,7 @@ func verifyForwardUsageRollupSessions(
 			session.GitBranch = item.baked.GitBranch
 			session.IsAutomated = item.baked.IsAutomated
 			session.UserMessageCount = item.baked.UserMessageCount
+			session.PeerMessageCount = item.baked.PeerMessageCount
 			session.GroupKey = item.baked.GroupKey
 			session.PassesFilter = item.passesFilter
 			session.StartedAtMillis = nil
@@ -395,6 +397,7 @@ func verifyForwardUsageRollupSessions(
 		got := item.baked
 		if filter.MinUserMessages == 0 && !filter.ExcludeOneShot {
 			want.UserMessageCount = got.UserMessageCount
+			want.PeerMessageCount = got.PeerMessageCount
 		}
 		if want != got {
 			return fmt.Errorf("%w: usage rollup session %s changed before read",

@@ -199,10 +199,11 @@ func ApplySessionMessageDerivedFieldsContext(
 		session.MessageCount = len(messages)
 		session.UserMessageCount = user
 	}
+	db.ApplyPeerMessages(session, messages)
 	session.IsAutomated = db.IsAutomatedSessionMetadata(
 		session.SessionKind, session.Entrypoint,
 	) || db.IsAutomatedTranscript(
-		session.UserMessageCount, messages, session.FirstMessage,
+		session.UserMessageCount, messages, session.PromptPreview(),
 	)
 	return ctx.Err()
 }

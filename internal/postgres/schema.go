@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     deletion_cause     TEXT,
     message_count      INT NOT NULL DEFAULT 0,
     user_message_count INT NOT NULL DEFAULT 0,
+    peer_message_count INT NOT NULL DEFAULT 0,
     parent_session_id  TEXT,
     parser_parent_session_id TEXT,
     external_parent_session_id TEXT,

@@ -530,6 +530,12 @@ fixtures retain this field; missing identities remain source-local.
   sources recover the message without changing session identity. Deleted sources
   cannot recover messages omitted by the previous parser.
 
+  A session with no typed prompt takes its title from the first peer message
+  that has text, without the framing line, the element around the body, or the
+  notice after its closing tag. Peer messages are counted apart from prompts, and
+  more than one keeps a session from being one-shot. Opening an older archive
+  fills both from stored rows, without reparsing sources.
+
 - **Evidence:** `no-public-source`.
 
 - **Upstream:** The public
