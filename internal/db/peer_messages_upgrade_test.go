@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/dbtest"
-	"go.kenn.io/agentsview/internal/parser"
 )
 
 func TestPeerMessageCountUpgradeFillsStoredSessions(t *testing.T) {
@@ -25,17 +24,12 @@ func TestPeerMessageCountUpgradeFillsStoredSessions(t *testing.T) {
 	dbtest.SeedSession(t, d, "typed", "kites", func(s *db.Session) {
 		s.FirstMessage, s.UserMessageCount = new("Patch the sail"), 1
 	})
-	peer := func(sessionID string, ordinal int, content string) db.Message {
-		msg := dbtest.UserMsg(sessionID, ordinal, content)
-		msg.IsSystem, msg.SourceSubtype = true, parser.SourceSubtypePeerMessage
-		return msg
-	}
 	require.NoError(t, d.ReplaceSessionMessages(ctx, "peers", []db.Message{
-		peer("peers", 0, task), dbtest.AsstMsg("peers", 1, "Done."),
-		peer("peers", 2, "Tie the bridle"),
+		db.PeerMsgForTest("peers", 0, task), dbtest.AsstMsg("peers", 1, "Done."),
+		db.PeerMsgForTest("peers", 2, "Tie the bridle"),
 	}))
 	require.NoError(t, d.ReplaceSessionMessages(ctx, "typed", []db.Message{
-		dbtest.UserMsg("typed", 0, "Patch the sail"), peer("typed", 1, "Fly it"),
+		dbtest.UserMsg("typed", 0, "Patch the sail"), db.PeerMsgForTest("typed", 1, "Fly it"),
 	}))
 	require.NoError(t, d.Close())
 

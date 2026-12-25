@@ -299,6 +299,31 @@ func TestRawTranscriptPrefixMergesEqualLengthAutomatedUpgrade(t *testing.T) {
 	})
 }
 
+// /model counts as typed input but supplies no title, so a copy that gained
+// only that still extends the peer-titled copy.
+func TestRawTranscriptPrefixLeavesPeerTitleOut(t *testing.T) {
+	peer := db.Message{
+		Ordinal: 0, Role: "user", Content: "Mend the kite tail",
+		IsSystem: true, SourceSubtype: parser.SourceSubtypePeerMessage,
+	}
+	reply := db.Message{Ordinal: 1, Role: "assistant", Content: "Done."}
+	short := ingest.PreparedSession{
+		Session: db.Session{
+			ID: "peers", Agent: "claude", FirstMessage: new("Mend the kite tail"),
+			MessageCount: 2, PeerMessageCount: 1,
+		},
+		Messages: []db.Message{peer, reply},
+	}
+	long := short
+	long.Session.FirstMessage = nil
+	long.Session.MessageCount, long.Session.UserMessageCount = 3, 1
+	long.Messages = []db.Message{peer, reply, {Ordinal: 2, Role: "user", Content: "/model opus"}}
+
+	matches, err := rawTranscriptPrefix(short, long)
+	require.NoError(t, err)
+	assert.True(t, matches)
+}
+
 func TestRawTranscriptPrefixDirectionalGrokProvenance(t *testing.T) {
 	makeGrok := func(msgs []db.Message, inferred bool) ingest.PreparedSession {
 		p := ingest.PreparedSession{

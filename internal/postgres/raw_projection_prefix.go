@@ -115,11 +115,10 @@ func rawTranscriptPrefix(short, long ingest.PreparedSession) (bool, error) {
 		s := &p.Session
 		if !sameTotalEqualLength {
 			s.EndedAt, s.TerminationStatus = nil, nil
-			// A peer title comes from the transcript, so take it from the
-			// compared messages.
+			// A peer title is derived from messages that are already
+			// compared, so it is left out of the comparison.
 			if s.UserMessageCount == 0 && s.PeerMessageCount > 0 {
 				s.FirstMessage = nil
-				db.ApplyPeerMessages(s, p.Messages)
 			}
 			s.MessageCount, s.UserMessageCount, s.PeerMessageCount = 0, 0, 0
 			s.TotalOutputTokens, s.PeakContextTokens = 0, 0

@@ -318,7 +318,7 @@ func rawCanonicalValue(v reflect.Value, field string) (any, error) {
 			// them keep their existing content identity.
 			// IsZero covers the count; Len also drops an empty, non-nil list.
 			if v.Type() == rawSessionType && rawPostV1SessionFields[f.Name] &&
-				(v.Field(i).IsZero() || v.Field(i).Len() == 0) {
+				(v.Field(i).IsZero() || v.Field(i).Kind() == reflect.Slice && v.Field(i).Len() == 0) {
 				continue
 			}
 			// Friction is derived after content identity is assigned; including it

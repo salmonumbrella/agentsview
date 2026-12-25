@@ -193,7 +193,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 	282: {parser.AgentCrush, parser.AgentDeepSeekHarness},
-	283: {}, // Count and title peer messages from stored rows at open; older binaries cannot keep the count.
+	283: {}, // Count and title peer messages from stored rows at open; older binaries cannot keep the count. Usage archives reparse.
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
@@ -224,6 +224,8 @@ var dataVersionUsageOnlyScopes = map[int]bool{codexUsageClassificationDataVersio
 // only when the archive strips tool metadata under archive_content="usage".
 var dataVersionUsageOnlyProviders = map[int][]parser.AgentType{
 	213: {parser.AgentClaude},
+	// Usage storage keeps no message subtype to count peer messages from.
+	283: {parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate, parser.AgentCodeBuddy},
 }
 
 func versionScopedProviders(version int, usageOnly bool) []parser.AgentType {

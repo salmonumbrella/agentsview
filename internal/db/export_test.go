@@ -8,6 +8,8 @@ import (
 
 var TranscriptContainsForTest = transcriptContains
 
+var PeerMsgForTest = peerMsg
+
 func InstallDataVersionScopesForTest(scopes map[int][]parser.AgentType) func() {
 	previous, previousSession, previousUsageOnly, previousUsageOnlyProviders := dataVersionScopes, dataVersionSessionScopes, dataVersionUsageOnlyScopes, dataVersionUsageOnlyProviders
 	dataVersionScopes = scopes

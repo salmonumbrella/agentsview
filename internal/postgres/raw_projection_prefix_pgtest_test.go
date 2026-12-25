@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/gob"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,27 +128,37 @@ func seedLegacyRawReviewCapture(t *testing.T, f projectionFixture, sessionID, so
 	m, _ := f.accept(t, "device-a", "legacy-capture", "", parser.AgentClaude)
 	require.NoError(t, f.sink.Project(ctx, f.lease(t, m), m, outcome))
 
+	return outcome, rewriteAsLegacyRawCapture(t, f, sessionID, func(prepared *ingest.PreparedSession) {
+		prepared.Session.ID = sessionID
+		prepared.Session.SourceSessionID = sourceSessionID
+		prepared.Session.IsAutomated = false
+		prepared.Session.RelationshipType = string(parser.RelSubagent)
+		prepared.Signals = ingest.RefreshSignalRecencyAt(
+			prepared.Session, prepared.Messages, prepared.Signals,
+			time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		)
+		require.Equal(t, "completed", prepared.Signals.Outcome)
+		require.Equal(t, "medium", prepared.Signals.OutcomeConfidence)
+	})
+}
+
+// rewriteAsLegacyRawCapture replaces a member's stored capture with the row an
+// earlier version wrote for it, which downgrade derives from the current one.
+func rewriteAsLegacyRawCapture(t *testing.T, f projectionFixture, memberID string, downgrade func(*ingest.PreparedSession)) string {
+	t.Helper()
+	ctx := t.Context()
 	var groupID, currentID string
 	var currentPayload []byte
 	require.NoError(t, f.runtime.QueryRowContext(ctx,
 		`SELECT r.group_id, r.session_id, r.payload
 		 FROM raw_session_branches b
 		 JOIN raw_content_revisions r ON r.session_id = b.captured_session_id
-		 WHERE b.member_id = $1`, sessionID,
+		 WHERE b.member_id = $1`, memberID,
 	).Scan(&groupID, &currentID, &currentPayload))
 
 	prepared, err := decodeRawPayload(currentPayload)
 	require.NoError(t, err)
-	prepared.Session.ID = sessionID
-	prepared.Session.SourceSessionID = sourceSessionID
-	prepared.Session.IsAutomated = false
-	prepared.Session.RelationshipType = string(parser.RelSubagent)
-	prepared.Signals = ingest.RefreshSignalRecencyAt(
-		prepared.Session, prepared.Messages, prepared.Signals,
-		time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
-	)
-	require.Equal(t, "completed", prepared.Signals.Outcome)
-	require.Equal(t, "medium", prepared.Signals.OutcomeConfidence)
+	downgrade(&prepared)
 
 	// Encode without a trailing rawRelationshipProvenance record to match a
 	// capture stored before this upgrade.
@@ -165,7 +176,7 @@ func seedLegacyRawReviewCapture(t *testing.T, f projectionFixture, sessionID, so
 	require.NoError(t, err)
 	_, err = f.runtime.ExecContext(ctx,
 		`UPDATE raw_session_branches SET session_id=$1, captured_session_id=$1, content_revision=$2 WHERE member_id=$3`,
-		legacyID, legacyRev, sessionID,
+		legacyID, legacyRev, memberID,
 	)
 	require.NoError(t, err)
 	_, err = f.runtime.ExecContext(ctx,
@@ -181,7 +192,7 @@ func seedLegacyRawReviewCapture(t *testing.T, f projectionFixture, sessionID, so
 	require.NoError(t, err)
 	_, err = f.runtime.ExecContext(ctx, `DELETE FROM raw_content_revisions WHERE session_id=$1`, currentID)
 	require.NoError(t, err)
-	return outcome, legacyID
+	return legacyID
 }
 
 func TestRawProjectionUpgradeIdenticalHeadlessReviewResolvesUniquely(t *testing.T) {
@@ -267,6 +278,67 @@ func TestRawProjectionWithdrawalRestoresLegacyAutomatedReview(t *testing.T) {
 	assert.Empty(t, got.RelationshipType, "restored legacy review must not stay under Subagents")
 	assert.Equal(t, "unknown", got.Outcome, "restored automated review must refresh outcome from completed to unknown")
 	assert.Equal(t, "low", got.OutcomeConfidence, "restored automated review must refresh confidence from medium to low")
+}
+
+// A copy stored before peer messages were counted has neither the count nor the
+// title. It still merges into a longer copy, and reading it fills both.
+func TestRawProjectionFillsPeerFieldsOfRetainedCopy(t *testing.T) {
+	t.Parallel()
+	f := newProjectionFixture(t)
+	ctx := t.Context()
+	peer := func(ordinal int, body string) parser.ParsedMessage {
+		return parser.ParsedMessage{
+			Ordinal: ordinal, Role: parser.RoleUser, IsSystem: true,
+			SourceSubtype: parser.SourceSubtypePeerMessage,
+			Content: `<cross-session-message from="uds:/tmp/synthetic/peer.sock">` +
+				"\n" + body + "\n</cross-session-message>",
+		}
+	}
+	short := projectionOutcome("")
+	result := &short.Outcome.Results[0].Result
+	result.Session.ID, result.Session.SourceSessionID = "peers", "peers"
+	result.Session.Agent = parser.AgentClaude
+	result.Messages = []parser.ParsedMessage{
+		peer(0, "Mend the kite tail"),
+		{Ordinal: 1, Role: parser.RoleAssistant, Content: "Done."},
+	}
+	a, _ := f.accept(t, "device-a", "before-upgrade", "", parser.AgentClaude)
+	require.NoError(t, f.sink.Project(ctx, f.lease(t, a), a, short))
+	legacyID := rewriteAsLegacyRawCapture(t, f, "peers", func(p *ingest.PreparedSession) {
+		p.Session.PeerMessageCount, p.Session.FirstMessage = 0, nil
+	})
+
+	long := short
+	long.Outcome.Results = []parser.ParseResultOutcome{{Result: *result}}
+	long.Outcome.Results[0].Result.Messages = append(slices.Clone(result.Messages),
+		peer(2, "Tie the bridle"),
+		parser.ParsedMessage{Ordinal: 3, Role: parser.RoleAssistant, Content: "Tied."},
+	)
+	b, accepted := f.accept(t, "device-b", "longer", "", parser.AgentClaude)
+	require.NoError(t, f.sink.Project(ctx, f.lease(t, b), b, long))
+
+	resolved, err := f.sink.Resolve(ctx, "peers")
+	require.NoError(t, err)
+	assert.Equal(t, RawIdentityUnique, resolved.State)
+	assert.NotEqual(t, legacyID, resolved.SessionID)
+
+	// Withdrawing the longer copy materializes the retained one again.
+	b, _ = f.accept(t, "device-b", "withdrawn", accepted.Receipt, parser.AgentClaude)
+	require.NoError(t, f.sink.Project(ctx, f.lease(t, b), b, rawderive.ParsedManifest{
+		Outcome: parser.ParseOutcome{ResultSetComplete: true, ForceReplace: true},
+	}))
+	resolved, err = f.sink.Resolve(ctx, "peers")
+	require.NoError(t, err)
+	require.Equal(t, legacyID, resolved.SessionID)
+
+	h, err := newHostedAdapter(ctx, f.runtime, f.tenant)
+	require.NoError(t, err)
+	got, err := h.GetSessionFull(ctx, "peers")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, 1, got.PeerMessageCount)
+	require.NotNil(t, got.FirstMessage)
+	assert.Equal(t, "Mend the kite tail", *got.FirstMessage)
 }
 
 func TestRawProjectionWithdrawalPreservesLegacyAgentSubagent(t *testing.T) {

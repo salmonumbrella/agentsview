@@ -524,6 +524,12 @@ func loadRawPayloadBytes(ctx context.Context, tx *sql.Tx, id string, payload []b
 	if err != nil {
 		return p, err
 	}
+	// Payloads retained before peer messages were counted carry neither the
+	// count nor the title. A stored count stays: usage-only payloads keep no
+	// subtype to recount from.
+	if p.Session.PeerMessageCount == 0 {
+		db.ApplyPeerMessages(&p.Session, p.Messages)
+	}
 	if string(recency) != "{}" {
 		state, err := decodeRawRecency(recency)
 		if err != nil {
