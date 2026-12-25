@@ -8341,10 +8341,10 @@ schemas keep their existing ordering behavior.
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured
   parent field; see run classification for the derived subagent parent link.
-- **Message breaks:** a reply carries `<message_break/>`, always written
-  exactly so, where the app starts a new chat bubble. Muse itself reported this
-  on 2026-12-25 from 23 items, read from its runtime views, not session files;
-  no example was inside code. In assistant `message` text and `message_parts`
+- **Message breaks:** a reply carries `<message_break/>`, always written exactly
+  so, where the app starts a new chat bubble. Muse itself reported this on
+  2026-12-25 from 23 items, read from its runtime views, not session files; no
+  example was inside code. In assistant `message` text and `message_parts`
   `text` parts, AgentsView replaces each tag outside Markdown code with an
   empty line.
 - **Run classification:** every `item` line carries a top-level `source`; the
