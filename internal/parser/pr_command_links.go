@@ -308,6 +308,44 @@ func shellScriptWord(args []*syntax.Word) *syntax.Word {
 	return nil
 }
 
+// walkShellCalls passes visit the words of every command the scripts would
+// run, including those in substitutions, and follows sh -c scripts, read with
+// unquote. It skips function bodies.
+func walkShellCalls(
+	commands []string,
+	unquote func(*syntax.Word) (string, bool),
+	visit func(args []*syntax.Word),
+) {
+	var scan func(command string, depth int)
+	scan = func(command string, depth int) {
+		file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+		if err != nil || depth > 8 {
+			return
+		}
+		syntax.Walk(file, func(node syntax.Node) bool {
+			if _, ok := node.(*syntax.FuncDecl); ok {
+				return false
+			}
+			call, ok := node.(*syntax.CallExpr)
+			if !ok {
+				return true
+			}
+			args := unwrapPRCommand(call.Args, nil)
+			if word := shellScriptWord(args); word != nil {
+				if script, ok := unquote(word); ok {
+					scan(script, depth+1)
+				}
+				return false
+			}
+			visit(args)
+			return true
+		})
+	}
+	for _, command := range commands {
+		scan(command, 0)
+	}
+}
+
 // MayContainPRCommand reports whether text could possibly hold a literal
 // `gh` + `pr` shell invocation under shellLiteral's quoting rules. Callers may
 // use it as a fast reject before JSON or shell parsing; false guarantees

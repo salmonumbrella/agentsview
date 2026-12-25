@@ -67,7 +67,8 @@ describe("peer session links", () => {
   it("opens the sender of a received message at the call", async () => {
     peers.mockResolvedValue([{ session_id: "lead", agent: "claude", ordinal: 2 }]);
     const navigate = vi.spyOn(router, "navigateToSession");
-    const [link] = await draw(SystemBoundaryCard, card('<hc from="t3 lead">go</hc>'));
+    // Codex keeps the whitespace around a received message.
+    const [link] = await draw(SystemBoundaryCard, card('\n<hc from="t3 lead">go</hc>'));
 
     expect(peers.mock.calls[0]!.slice(0, 2)).toEqual([{ id: "worker", ordinal: 0 }, {}]);
     expect(link!.textContent).toContain("Open sending session");
@@ -91,7 +92,6 @@ describe("peer session links", () => {
       content: "",
       toolCall: shellCall("ls"),
     });
-    await draw(SystemBoundaryCard, card("<cross-session-message>go</cross-session-message>"));
     expect(peers).not.toHaveBeenCalled();
   });
 });

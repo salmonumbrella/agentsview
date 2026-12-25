@@ -59,7 +59,7 @@
       &middot; {formatTimestamp(timestamp, ui.alwaysShowYear)}
     </span>
   {/if}
-  {#if subtype === "peer_message" && sessionId && ordinal !== undefined && content.startsWith("<hc from=")}
+  {#if subtype === "peer_message" && sessionId && ordinal !== undefined}
     <PeerSessionLinks {sessionId} {ordinal} row={content} />
   {/if}
   {#if preview}

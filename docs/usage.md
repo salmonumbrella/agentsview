@@ -848,12 +848,16 @@ is no link when:
 - JavaScript builds the command, or a Codex code-mode script branches, loops, or
   calls tools other than `exec_command` and `apply_patch`;
 - `hc send` sits in a script file, or in shell the parser cannot read;
-- the same text is sent again within 10 minutes;
+- `hc` or `send` has quotes inside, such as `hc se'nd'`; both must be written
+  without them;
+- the same text is sent again within 10 minutes, including a retry after `hc`
+  refused it, such as for a blocked terminal;
 - Claude Code recorded the received message inside `pasted_content`.
 
 One wrong link is possible. If the session that really sent a message did so in a
 way AgentsView cannot read, and another session has a readable `hc send` of the
-same text within the 10 minutes, that call gets the link, even if it never ran.
+same text within the 10 minutes, that call gets the link, even if it never ran
+or `hc` refused it.
 
 Links come from the local SQLite archive and are worked out when a row is shown,
 so a session archived later appears after you reopen this one. Servers reading
