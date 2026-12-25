@@ -193,7 +193,7 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	280: {parser.AgentQwen},
 	281: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter},
 	282: {parser.AgentCrush, parser.AgentDeepSeekHarness},
-	283: {parser.AgentMusePersonal},
+	283: {}, // Name blank Muse Personal projects from the archive at open.
 }
 
 // dataVersionSessionScopes optionally narrows a scoped version to sessions
