@@ -1,6 +1,8 @@
 package peerlink
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
@@ -28,6 +30,21 @@ func receives(session string, at time.Duration, text string) peerRow {
 	return peerRow{session: session, at: at, received: `<hc from="t3 lead">` + text + `</hc>`}
 }
 
+// trashingReader trashes a session just before the third query, which is
+// between the reads of the first Find call.
+type trashingReader struct {
+	db.Reader
+	queries int
+	trash   func()
+}
+
+func (r *trashingReader) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if r.queries++; r.queries == 3 {
+		r.trash()
+	}
+	return r.Reader.Query(ctx, query, args...)
+}
+
 func TestFind(t *testing.T) {
 	t.Parallel()
 	const s = time.Second
@@ -35,6 +52,8 @@ func TestFind(t *testing.T) {
 		name    string
 		rows    []peerRow
 		trashed string
+		// trashedMidRead is trashed while the first row's links are read.
+		trashedMidRead string
 		// want maps a row to the rows it links to; other rows link to none.
 		want map[int][]int
 	}{
@@ -101,6 +120,12 @@ func TestFind(t *testing.T) {
 			want:    map[int][]int{0: {2}, 2: {0}},
 		},
 		{
+			name:           "sender replaced between reads",
+			rows:           []peerRow{sends("lead", 0, "go"), sends("other", s, "go"), receives("worker", 5*s, "go")},
+			trashedMidRead: "lead",
+			want:           map[int][]int{1: {2}, 2: {1}},
+		},
+		{
 			name: "history a fork copied",
 			rows: []peerRow{
 				sends("lead", 0, "go"),
@@ -149,6 +174,12 @@ func TestFind(t *testing.T) {
 			if tc.trashed != "" {
 				require.NoError(t, d.SoftDeleteSession(t.Context(), tc.trashed))
 			}
+			reader := d.Reader()
+			if tc.trashedMidRead != "" {
+				reader = &trashingReader{Reader: reader, trash: func() {
+					require.NoError(t, d.SoftDeleteSession(t.Context(), tc.trashedMidRead))
+				}}
+			}
 
 			for i, row := range tc.rows {
 				var callIndex *int
@@ -159,7 +190,7 @@ func TestFind(t *testing.T) {
 				for _, other := range tc.want[i] {
 					want = append(want, links[other])
 				}
-				got, err := Find(t.Context(), d.Reader(), row.session, links[i].Ordinal, callIndex)
+				got, err := Find(t.Context(), reader, row.session, links[i].Ordinal, callIndex)
 				require.NoError(t, err)
 				assert.Equal(t, want, got, "row %d", i)
 			}
@@ -177,6 +208,7 @@ func TestQueriesSearchByTime(t *testing.T) {
 		rows, err := d.Reader().Query(t.Context(), "EXPLAIN QUERY PLAN "+query+atTime,
 			"2026-10-01T10:00:00", "2026-10-01T10:10:01")
 		require.NoError(t, err)
+		defer rows.Close()
 		var plan []string
 		for rows.Next() {
 			var id, parent, unused int
@@ -185,7 +217,6 @@ func TestQueriesSearchByTime(t *testing.T) {
 			plan = append(plan, detail)
 		}
 		require.NoError(t, rows.Err())
-		require.NoError(t, rows.Close())
 		require.NotEmpty(t, plan)
 		assert.Equal(t, "SEARCH m USING INDEX "+index+" (timestamp>? AND timestamp<?)", plan[0])
 	}

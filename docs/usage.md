@@ -851,7 +851,7 @@ is no link when:
 - `hc` or `send` has quotes inside, such as `hc se'nd'`; both must be written
   without them;
 - the same text is sent again within 10 minutes, including a retry after `hc`
-  refused it, such as for a blocked terminal;
+  refused it for any reason, such as a blocked terminal or a bad flag;
 - Claude Code recorded the received message inside `pasted_content`.
 
 One wrong link is possible. If the session that really sent a message did so in a

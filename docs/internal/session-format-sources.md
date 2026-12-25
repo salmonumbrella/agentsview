@@ -193,18 +193,19 @@ receiving transcript backs this; the fixtures are synthetic.
 The sending side is a shell call running `hc send`.
 [`SendParams`](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/api/types.rs)
 (checked 2026-12-25) takes exactly a terminal and a text, plus `--force`,
-`--wait`, `--if` (`idle` or `working`), and `--timeout` (finite seconds, 0 or
-more);
+`--wait`, `--if`, and `--timeout`;
 [`Cli`](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/cli.rs)
-also accepts `--json` before the command. The command reads no stdin or file and
-prints no session ID or text, so the archive pairs a send with a received
-message by their text and times. `tagged` wraps the text unchanged, and writes
-no tag when notes are off, when either side does not report its status (for a
-send across machines, only the target is checked), or for a send to itself, so
-those messages cannot be linked. Delivery waits for the terminal to be quiet and
-for a person's unfinished draft, so a message can trail its call. The 10-minute
-pairing limit is AgentsView's own choice; the producer bounds neither the script
-before the send nor the receiver's queue.
+also accepts `--json` before the command. AgentsView does not parse these
+options: any readable argument of `hc send` may be the text, and only an equal
+received message links. The command reads no stdin or file and prints no session
+ID or text, so the archive pairs a send with a received message by their text
+and times. `tagged` wraps the text unchanged, and writes no tag when notes are
+off, when either side does not report its status (for a send across machines,
+only the target is checked), or for a send to itself, so those messages cannot
+be linked. Delivery waits for the terminal to be quiet and for a person's
+unfinished draft, so a message can trail its call. The 10-minute pairing limit
+is AgentsView's own choice; the producer bounds neither the script before the
+send nor the receiver's queue.
 
 ## Claude Code (`claude`)
 

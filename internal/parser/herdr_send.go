@@ -5,17 +5,14 @@ package parser
 import (
 	"encoding/json/jsontext"
 	"path"
-	"regexp"
-	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// HerdrSentTexts returns the text of every hc send command in a shell call's
-// input. A command counts only when its text can be read without running the
-// script.
+// HerdrSentTexts returns what each hc send command in a shell call's input may
+// have sent: every argument that can be read without running the script.
 func HerdrSentTexts(input string) []string {
 	var commands []string
 	if !jsontext.Value(input).IsValid() && CodeModeToolCallRE.MatchString(input) {
@@ -26,26 +23,20 @@ func HerdrSentTexts(input string) []string {
 	}
 	var texts []string
 	walkShellCalls(commands, unquotedWord, func(args []*syntax.Word) {
-		if text, ok := herdrSendText(args); ok {
-			texts = append(texts, text)
-		}
+		texts = append(texts, herdrSendText(args)...)
 	})
 	return texts
 }
 
-// hcValueOption matches the --if and --timeout values hc parses. It rejects
-// any other value before typing anything.
-var hcValueOption = regexp.MustCompile(`^--(if=(idle|working)|timeout=\+?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?)$`)
-
-// herdrSendText reads one command as hc send, which takes exactly a terminal
-// and a text. See the options of SendParams in
-// https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/api/types.rs
-func herdrSendText(args []*syntax.Word) (string, bool) {
-	words, literal := shellWords(args)
+// herdrSendText returns the readable arguments of one hc send command. One of
+// them is the text, and only an equal received message links, so options are
+// not parsed.
+func herdrSendText(args []*syntax.Word) []string {
+	words, _ := shellWords(args)
 	// Lit refuses quotes inside hc and send, which the substring filters on
 	// stored input would not see through.
 	if len(words) == 0 || path.Base(args[0].Lit()) != "hc" {
-		return "", false
+		return nil
 	}
 	i := 1
 	// --json is the only flag hc accepts before a command.
@@ -53,53 +44,32 @@ func herdrSendText(args []*syntax.Word) (string, bool) {
 		i++
 	}
 	if i >= len(words) || args[i].Lit() != "send" {
-		return "", false
+		return nil
 	}
-	var positional []*syntax.Word
-	options := true
-	for i++; i < len(words); i++ {
-		word := words[i]
-		if !options || !literal[i] || len(word) < 2 || word[0] != '-' {
-			positional = append(positional, args[i])
-			continue
+	var texts []string
+	for _, arg := range args[i+1:] {
+		text, ok := unquotedWord(arg)
+		if !ok {
+			text, ok = catHeredoc(arg)
 		}
-		flag, value, attached := strings.Cut(word, "=")
-		switch {
-		case word == "--":
-			options = false
-		case flag == "--if" || flag == "--timeout":
-			fixed := true
-			if !attached {
-				i++
-				if i == len(words) {
-					return "", false
-				}
-				value, fixed = words[i], literal[i]
-			}
-			// A value only the shell knows may well be valid.
-			if fixed && !hcValueOption.MatchString(flag+"="+value) {
-				return "", false
-			}
-		case slices.Contains([]string{"--force", "--wait", "--json"}, word):
-		default:
-			// hc rejects other flags, so nothing was sent.
-			return "", false
+		if ok {
+			texts = append(texts, text)
 		}
 	}
-	if len(positional) != 2 {
-		return "", false
-	}
-	if text, ok := unquotedWord(positional[1]); ok {
-		return text, true
-	}
-	return catHeredoc(positional[1])
+	return texts
 }
 
 // unquotedWord returns a literal word as the shell passes it on, with quotes
 // and escapes removed.
 func unquotedWord(word *syntax.Word) (string, bool) {
-	if _, ok := shellLiteral(word.Parts); !ok {
-		return "", false
+	for _, part := range word.Parts {
+		// expand.Literal decodes $'...', which shellLiteral refuses.
+		if quoted, ok := part.(*syntax.SglQuoted); ok && quoted.Dollar {
+			continue
+		}
+		if _, ok := shellLiteral([]syntax.WordPart{part}); !ok {
+			return "", false
+		}
 	}
 	value, err := expand.Literal(nil, word)
 	return value, err == nil

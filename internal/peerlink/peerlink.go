@@ -99,7 +99,8 @@ func Find(
 		if err != nil {
 			return nil, err
 		}
-		if len(rivals) == 1 {
+		// The reads share no snapshot, so the way back must reach this row.
+		if len(rivals) == 1 && rivals[0].Link == here.Link {
 			links = append(links, others[0].Link)
 		}
 	}

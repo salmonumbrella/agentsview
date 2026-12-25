@@ -335,7 +335,7 @@ func walkShellCalls(
 				if script, ok := unquote(word); ok {
 					scan(script, depth+1)
 				}
-				return false
+				return true
 			}
 			visit(args)
 			return true
