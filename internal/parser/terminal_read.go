@@ -26,9 +26,9 @@ func WaitsForHelper(input string) bool {
 	}
 	// ShellInputCommands keeps only a script's literal commands, which can
 	// leave out other work the script does.
-	if !jsontext.Value(input).IsValid() && CodeModeToolCallRE.MatchString(input) {
-		commands := CodeModeCommands(input)
-		return len(commands) == 1 && len(CodeModeCalls(input)) == 1 && scriptRunsOnly(commands[0], wait)
+	calls := CodeModeCalls(input)
+	if !jsontext.Value(input).IsValid() && (len(calls) > 0 || CodeModeToolCallRE.MatchString(input)) {
+		return len(calls) == 1 && calls[0].Tool == "exec_command" && scriptRunsOnly(calls[0].Fields["cmd"], wait)
 	}
 	return runsOnly(input, wait)
 }

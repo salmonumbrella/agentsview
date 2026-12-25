@@ -72,6 +72,8 @@ func TestWaitsForHelper(t *testing.T) {
 		{"code mode const command", `const c = "hc wait t7"; await tools.exec_command({cmd: c});`, true},
 		{"code mode after a runtime command", `const cmd = "kitectl"; await tools.exec_command({cmd}); await tools.exec_command({cmd: "hc wait t7"});`, false},
 		{"code mode wait and patch", `await tools.exec_command({cmd: "hc wait t7"}); await tools.apply_patch("*** Begin Patch");`, false},
+		{"code mode line break before the method", "await tools\n.exec_command({cmd: \"hc wait t7\"});", true},
+		{"code mode wait in a try", `try { await tools.exec_command({cmd: "hc wait t7"}); } catch (e) { text(e); }`, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, WaitsForHelper(tt.input))
