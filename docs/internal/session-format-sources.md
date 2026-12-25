@@ -174,6 +174,22 @@ a prompt. Only the Activity chart skips marked messages; transcripts, search,
 and session counts keep them. Commands and skills an agent sends through T3 Code
 carry no header and count as typed.
 
+## Herdr Peer Messages
+
+An agent sends text to another through herdr-core by typing it into that agent's
+terminal, so the receiver stores it as user input. The producer's
+[`tagged`](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/notes.rs)
+(checked 2026-12-24) writes `<hc from="{sender}">{text}</hc>`, adding
+`reach="hc send {address} when done or stuck"` after `from` on a launch task.
+The sender is an address with an optional name, or `machine/address`. The text
+is not escaped, so it can span lines and contain `</hc>`. The Claude, Codex, and
+Pi parsers, and the providers that share them, keep a user message that is one
+such envelope from start to end as a system row with `source_subtype`
+`peer_message`, so it is not a prompt or a title. A prompt that quotes the tag
+stays the user's, except one that both starts and ends with it. The `<hc>` tag
+without `from` is a status note from hc itself and is unaffected. No recorded
+receiving transcript backs this; the fixtures are synthetic.
+
 ## Claude Code (`claude`)
 
 - **Recorded rewinds (Claude Code 2.1.357):** In an interactive recording, both a rewind to the first prompt and a later-turn rewind wrote a `last-prompt` record with `explicit: true` and an all-zero `leafUuid` after the replacement prompt and its attachments. The replacement shared the discarded prompt’s parent, including a null parent for the first prompt.

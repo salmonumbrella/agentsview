@@ -694,8 +694,14 @@ func (b *codexSessionBuilder) handleResponseItem(ctx context.Context,
 				// not the truncated first-message preview.
 				return
 			}
-			b.observeFirstMessage(content)
 			msg.DirectSkills = skills
+			// Another agent's message still starts a turn, but it is neither
+			// the user's prompt nor a session title.
+			if isHerdrPeerMessage(content) {
+				msg.IsSystem, msg.SourceType, msg.SourceSubtype = true, "system", "peer_message"
+			} else {
+				b.observeFirstMessage(content)
+			}
 		}
 		b.committedUsageTarget = nil
 		b.committedReasoningTarget = nil
@@ -710,7 +716,9 @@ func (b *codexSessionBuilder) handleResponseItem(ctx context.Context,
 		msg.ProviderID = b.serviceTierProviderID
 	}
 	b.sink.AppendMessage(msg)
-	if msgRole == RoleUser && !msg.IsSystem {
+	// Codex writes skill expansions after the input that named them, including
+	// another agent's message.
+	if msgRole == RoleUser && (!msg.IsSystem || msg.SourceSubtype == "peer_message") {
 		b.promptIndex = len(b.sink.Messages())
 	}
 	if shellRecord != "" {

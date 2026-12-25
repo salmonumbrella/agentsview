@@ -4360,6 +4360,123 @@ func TestLocalCommandUpgradeReparsesInPlace(t *testing.T) {
 	}
 }
 
+func TestHerdrPeerMessageUpgradeReparsesTaggedSessions(t *testing.T) {
+	assert.ElementsMatch(t, []parser.AgentType{
+		parser.AgentClaude, parser.AgentCowork, parser.AgentQoder, parser.AgentIcodemate,
+		parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentInterpreter,
+		parser.AgentPi, parser.AgentOMP, parser.AgentOMO, parser.AgentStepCode,
+		parser.AgentDirectAPI, parser.AgentPrimeAgent,
+	}, db.ScopedDataVersionProviders(281, 282))
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(282))
+	ctx := t.Context()
+	const tagged, plain = "a0000000-0000-4000-8000-000000000282", "b0000000-0000-4000-8000-000000000282"
+	const peer = `<hc from="t7 review">quartzrelay</hc>`
+	claudeRoot, codexRoot, piRoot := t.TempDir(), t.TempDir(), t.TempDir()
+	for id, first := range map[string]string{tagged: peer, plain: "Fix the bug"} {
+		dbtest.WriteTestFile(t, filepath.Join(claudeRoot, "project", id+".jsonl"),
+			[]byte(testjsonl.NewSessionBuilder().
+				AddClaudeUserWithUUID("2026-12-02T10:00:00Z", first, "u1", "").
+				AddClaudeUserWithUUID("2026-12-02T10:00:01Z", "Please run the tests", "u2", "u1").String()))
+		dbtest.WriteTestFile(t, filepath.Join(codexRoot, "2026", "12", "02", "rollout-2026-12-02T10-00-00-"+id+".jsonl"),
+			[]byte(testjsonl.NewSessionBuilder().
+				AddCodexMeta("2026-12-02T10:00:00Z", id, "/work", "user").
+				AddCodexMessage("2026-12-02T10:00:01Z", "user", first).
+				AddCodexMessage("2026-12-02T10:00:02Z", "user", "Please run the tests").String()))
+		dbtest.WriteTestFile(t, filepath.Join(piRoot, "encoded-cwd", id+".jsonl"), fmt.Appendf(nil,
+			`{"type":"session","version":3,"id":%q,"timestamp":"2026-12-02T10:00:00Z","cwd":"/work"}`+"\n"+
+				`{"type":"message","id":"u1","timestamp":"2026-12-02T10:00:01Z","message":{"role":"user","content":%q}}`+"\n"+
+				`{"type":"message","id":"u2","parentId":"u1","timestamp":"2026-12-02T10:00:02Z","message":{"role":"user","content":"Please run the tests"}}`+"\n", id, first))
+	}
+	cfg := sync.EngineConfig{
+		Machine: "local",
+		AgentDirs: map[parser.AgentType][]string{
+			parser.AgentClaude: {claudeRoot}, parser.AgentCodex: {codexRoot}, parser.AgentPi: {piRoot},
+		},
+		DisableFilesystemProjectDiscovery: true,
+	}
+	database := dbtest.OpenTestDB(t)
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 6, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+
+	// Restore what the previous parser stored for a peer message.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`UPDATE sessions SET user_message_count = 2, first_message = '` + peer + `'
+				WHERE id IN (SELECT session_id FROM messages WHERE source_subtype = 'peer_message')`,
+			`UPDATE messages SET is_system = 0, source_subtype = '', source_type = ''
+				WHERE source_subtype = 'peer_message'`,
+			"UPDATE sessions SET data_version = 281",
+			"PRAGMA user_version = 281",
+		} {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	reopened, err := db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	require.False(t, reopened.NeedsResync())
+	upgraded := sync.NewEngine(ctx, reopened, cfg)
+	t.Cleanup(upgraded.Close)
+	stats := upgraded.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	assert.Equal(t, 3, stats.Synced)
+	assert.Equal(t, 3, stats.Skipped, "transcripts without the tag are not reparsed")
+
+	fresh := dbtest.OpenTestDB(t)
+	freshEngine := sync.NewEngine(ctx, fresh, cfg)
+	require.Equal(t, 6, freshEngine.SyncAll(ctx, nil).Synced)
+	freshEngine.Close()
+	for _, id := range []string{
+		tagged, "codex:" + tagged, "pi:" + tagged,
+		plain, "codex:" + plain, "pi:" + plain,
+	} {
+		assertParsedSessionEqual(t, reopened, fresh, id)
+	}
+
+	for _, id := range []string{tagged, "codex:" + tagged, "pi:" + tagged} {
+		session, err := reopened.GetSession(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		assert.Equal(t, dbtest.Ptr("Please run the tests"), session.FirstMessage, id)
+		assert.Equal(t, 1, session.UserMessageCount, id)
+		messages, err := reopened.GetAllMessages(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, messages, 2, id)
+		assert.Equal(t, peer, messages[0].Content, id)
+		assert.True(t, messages[0].IsSystem, id)
+		assert.Equal(t, "system", messages[0].SourceType, id)
+		assert.Equal(t, "peer_message", messages[0].SourceSubtype, id)
+		assert.False(t, messages[1].IsSystem, id)
+	}
+
+	// Each tagged session holds one human turn, so it is one-shot.
+	multiTurn, err := reopened.ListSessions(ctx, db.SessionFilter{ExcludeOneShot: true})
+	require.NoError(t, err)
+	var multiTurnIDs []string
+	for _, session := range multiTurn.Sessions {
+		multiTurnIDs = append(multiTurnIDs, session.ID)
+	}
+	assert.ElementsMatch(t, []string{plain, "codex:" + plain, "pi:" + plain}, multiTurnIDs)
+
+	results, err := reopened.Search(ctx, db.SearchFilter{Query: "quartzrelay", Limit: 10})
+	require.NoError(t, err)
+	assert.Empty(t, results.Results, "session search returns user and assistant text only")
+	content, err := reopened.SearchContent(ctx, db.ContentSearchFilter{
+		Pattern: "quartzrelay", Sources: []string{"messages"}, IncludeOneShot: true, Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, content.Matches, 3, "peer messages stay in the transcript")
+	for _, match := range content.Matches {
+		assert.True(t, match.System, match.SessionID)
+	}
+}
+
 func TestArchivedOpenCodeSubagentUsage(t *testing.T) {
 	t.Run("in place", func(t *testing.T) { checkArchivedOpenCodeUsage(t, false) })
 	t.Run("full rebuild", func(t *testing.T) { checkArchivedOpenCodeUsage(t, true) })

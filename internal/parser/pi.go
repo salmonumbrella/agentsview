@@ -562,11 +562,13 @@ func parsePiUserMessages(
 	}
 	m := piSkillExpansionRE.FindStringSubmatch(text)
 	if m == nil {
-		return []ParsedMessage{
-			newPiUserMessage(
-				line, ordinal, withImages(text), sourceUUID, sourceParentUUID,
-			),
+		row := newPiUserMessage(
+			line, ordinal, withImages(text), sourceUUID, sourceParentUUID,
+		)
+		if isHerdrPeerMessage(text) {
+			row.IsSystem, row.SourceType, row.SourceSubtype = true, "system", "peer_message"
 		}
+		return []ParsedMessage{row}
 	}
 
 	skillName := m[1]

@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-22T10:00:00Z","type":"session_meta","payload":{"id":"0198c0de-0000-7000-8000-000000000281","cwd":"/workspace/app","originator":"user"}}
+{"timestamp":"2026-12-22T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<hc from=\"t3 lead\" reach=\"hc send t3 when done or stuck\">Review x.rs.\nThe fixture ends a note with </hc> on purpose.</hc>"}]}}
+{"timestamp":"2026-12-22T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Reviewing."}]}}
+{"timestamp":"2026-12-22T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"What does <hc from=\"t7 review\">text</hc> mean?"}]}}

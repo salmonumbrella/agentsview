@@ -1,0 +1,15 @@
+{
+  "version": 281,
+  "digest": "c0b14d6cc5eb9a0500c98ec69c515d34a8bdc6b0ddb9a6d3c2723604559e4168",
+  "providers": {
+    "claude": {
+      "project/herdr_peer_messages.jsonl": "866b3171226da01354360762ad6342c09262d5f93771952e04c883471c5880b7"
+    },
+    "codex": {
+      "2026/12/22/rollout-2026-12-22T10-00-00-0198c0de-0000-7000-8000-000000000281.jsonl": "6612a2e4afbc9eab0c7d919daf7687b8a2e59afd1bc41bcc2bc384f0f5c0ac3b"
+    },
+    "pi": {
+      "encoded-cwd/session-herdr-peer.jsonl": "e5c630a61d8031c0728b364c978eded1c310faa12b74df3daabfb44047f675c6"
+    }
+  }
+}
