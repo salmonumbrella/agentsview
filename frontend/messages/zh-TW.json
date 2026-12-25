@@ -391,6 +391,8 @@
   ],
   "subagent_inline_open_as_full_session": "作為完整對話開啟",
   "subagent_inline_open_session": "開啟對話",
+  "peer_links_open_sending": "開啟傳送方對話",
+  "peer_links_open_receiving": "開啟接收方對話",
   "subagent_inline_failed_to_load": "載入失敗",
   "shared_failed_to_load": "載入失敗",
   "subagent_inline_loading": "正在載入...",

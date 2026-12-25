@@ -27,6 +27,7 @@ import (
 	"go.kenn.io/agentsview/internal/ingest"
 	"go.kenn.io/agentsview/internal/money"
 	"go.kenn.io/agentsview/internal/parser"
+	"go.kenn.io/agentsview/internal/peerlink"
 	"go.kenn.io/agentsview/internal/secrets"
 	"go.kenn.io/agentsview/internal/service"
 	"go.kenn.io/agentsview/internal/sessionwatch"
@@ -50,6 +51,7 @@ func (s *Server) registerSessionRoutes() {
 	s.get(group, "/sessions/{id}", "Get session", s.humaGetSession)
 	s.get(group, "/sessions/{id}/messages", "List session messages", s.humaGetMessages)
 	s.post(group, "/sessions/{id}/messages/changes", "List changed session messages", s.humaMessageChanges)
+	s.get(group, "/sessions/{id}/messages/{ordinal}/peers", "List sessions linked by a message sent between agents", s.humaPeerLinks)
 	s.get(group, "/sessions/{id}/commits", "List session commits", s.humaSessionCommits)
 	s.get(group, "/sessions/{id}/file-references", "Find session images in Docbank", s.humaFileReferences)
 	s.get(group, "/sessions/{id}/tool-calls", "List session tool calls", s.humaToolCalls)
@@ -538,6 +540,28 @@ func (s *Server) humaGetMessages(
 		}
 	}
 	return &jsonOutput[*service.MessageList]{Body: list}, nil
+}
+
+type peerLinksInput struct {
+	ID        string           `path:"id" required:"true" doc:"Session ID"`
+	Ordinal   int              `path:"ordinal" minimum:"0" doc:"Message ordinal"`
+	CallIndex optionalIntParam `query:"call_index" minimum:"0" doc:"Tool call whose hc send receivers to find; omit to find the sender of a received message"`
+}
+
+// humaPeerLinks answers from the store the server reads, local or replica.
+func (s *Server) humaPeerLinks(
+	ctx context.Context,
+	in *peerLinksInput,
+) (*jsonOutput[[]peerlink.Link], error) {
+	var callIndex *int
+	if in.CallIndex.IsSet {
+		callIndex = &in.CallIndex.Value
+	}
+	links, err := peerlink.Find(ctx, peerlink.Of(s.db), in.ID, in.Ordinal, callIndex)
+	if err != nil {
+		return nil, serverError(err)
+	}
+	return &jsonOutput[[]peerlink.Link]{Body: links}, nil
 }
 
 // splitTrimmedNonEmpty splits s on commas, trims surrounding whitespace from

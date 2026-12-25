@@ -391,6 +391,8 @@
   ],
   "subagent_inline_open_as_full_session": "전체 세션으로 열기",
   "subagent_inline_open_session": "세션 열기",
+  "peer_links_open_sending": "보낸 세션 열기",
+  "peer_links_open_receiving": "받은 세션 열기",
   "subagent_inline_failed_to_load": "불러오기 실패",
   "shared_failed_to_load": "불러오기 실패",
   "subagent_inline_loading": "불러오는 중...",

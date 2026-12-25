@@ -825,6 +825,44 @@ inline without leaving the parent session. Messages load on demand when you
 expand the section, showing the full subagent conversation with role labels and
 timestamps.
 
+### Messages between agents
+
+When one agent sends another text with [herdr](https://github.com/herdrdev/herdr-core)'s
+`hc send`, AgentsView links the two transcripts. The shell call shows **Open
+receiving session**, and the received message's card shows **Open sending
+session**. Each link names the other agent and session and opens it at that
+message. Neither session becomes a subagent of the other.
+
+A link appears only when one send and one received message match each other and
+nothing else. To match, their text must be identical, the message's time must be
+within 10 minutes either side of the call's recorded time, and they must be in
+different sessions. On a server reading PostgreSQL or ClickHouse, both sessions
+must also come from the same pushed archive. Trashed sessions and history a fork
+copied do not count. If two sessions send the same short text, or a loop sends
+one text to several terminals, the other side is ambiguous and no link appears.
+
+AgentsView reads the sent text from the shell call without running it, so there
+is no link when:
+
+- the text comes from a variable, backticks, or a substitution other than
+  `"$(cat <<'EOF' ... EOF)"`;
+- JavaScript works out the command as it runs, or a Codex code-mode script
+  branches, loops, or calls tools other than `exec_command` and `apply_patch`;
+- `hc send` sits in a script file, or in shell the parser cannot read;
+- `hc` or `send` is written with quotes or backslashes, such as `hc se'nd'`;
+- the same text is sent again within 10 minutes of the message, including a
+  retry after `hc` refused it for any reason, such as a blocked terminal or a
+  bad flag;
+- Claude Code recorded the received message inside `pasted_content`.
+
+One wrong link is possible: when AgentsView cannot read the call that really
+sent a message, but another session has a readable `hc send` with an argument
+identical to the message, within the same 10 minutes. That call gets the link,
+even if it never ran or `hc` refused it.
+
+Links are worked out when a row is shown, so if the other session is archived
+later, reopen this one to see its link.
+
 ### Tool call groups
 
 Consecutive tool-only assistant messages collapse into compact "N tool calls"

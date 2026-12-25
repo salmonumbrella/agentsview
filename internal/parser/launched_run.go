@@ -80,64 +80,41 @@ func LaunchedRunID(input, output string) string {
 	}
 	agent, launches, resumed := "", 0, false
 	ids := map[string]bool{}
-	var scan func(command string, depth int)
-	scan = func(command string, depth int) {
-		file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
-		if err != nil || depth > 8 {
+	unquote := func(word *syntax.Word) (string, bool) { return shellLiteral(word.Parts) }
+	walkShellCalls(commands, unquote, func(args []*syntax.Word) {
+		words, literal := shellWords(args)
+		if len(words) == 0 || !literal[0] {
 			return
 		}
-		syntax.Walk(file, func(node syntax.Node) bool {
-			if _, ok := node.(*syntax.FuncDecl); ok {
-				return false
+		name := strings.ToLower(strings.ReplaceAll(words[0], `\`, "/"))
+		name = strings.TrimSuffix(path.Base(name), ".exe")
+		if name != "codex" && name != "claude" || !OneShotRunArgs(name, words) {
+			return
+		}
+		agent = name
+		launches++
+		positional := 0
+		for i := 1; i < len(words) && words[i] != "--"; i++ {
+			flag, value, attached := strings.Cut(words[i], "=")
+			fixed := literal[i]
+			if !strings.HasPrefix(flag, "-") {
+				// The hook links only new runs, so a resume links nothing.
+				positional++
+				resumed = resumed || name == "codex" && positional == 2 && fixed && words[i] == "resume"
+				continue
 			}
-			call, ok := node.(*syntax.CallExpr)
-			if !ok {
-				return true
+			if !attached && launchedFlagTakesValue(name, flag) && i+1 < len(words) {
+				i++
+				value, fixed = words[i], fixed && literal[i]
 			}
-			args := unwrapPRCommand(call.Args, nil)
-			if inner, ok := shellCommand(args); ok {
-				scan(inner, depth+1)
-				return false
+			switch {
+			case name == "claude" && fixed && (flag == "-r" || flag == "--resume" || flag == "-c" || flag == "--continue"):
+				resumed = true
+			case name == "claude" && flag == "--session-id" && fixed && launchedValidID.MatchString(value):
+				ids[strings.ToLower(value)] = true
 			}
-			words, literal := shellWords(args)
-			if len(words) == 0 || !literal[0] {
-				return true
-			}
-			name := strings.ToLower(strings.ReplaceAll(words[0], `\`, "/"))
-			name = strings.TrimSuffix(path.Base(name), ".exe")
-			if name != "codex" && name != "claude" || !OneShotRunArgs(name, words) {
-				return true
-			}
-			agent = name
-			launches++
-			positional := 0
-			for i := 1; i < len(words) && words[i] != "--"; i++ {
-				flag, value, attached := strings.Cut(words[i], "=")
-				fixed := literal[i]
-				if !strings.HasPrefix(flag, "-") {
-					// The hook links only new runs, so a resume links nothing.
-					positional++
-					resumed = resumed || name == "codex" && positional == 2 && fixed && words[i] == "resume"
-					continue
-				}
-				if !attached && launchedFlagTakesValue(name, flag) && i+1 < len(words) {
-					i++
-					value, fixed = words[i], fixed && literal[i]
-				}
-				switch {
-				case name == "claude" && fixed && (flag == "-r" || flag == "--resume" || flag == "-c" || flag == "--continue"):
-					resumed = true
-				case name == "claude" && flag == "--session-id" && fixed && launchedValidID.MatchString(value):
-					ids[strings.ToLower(value)] = true
-				}
-			}
-			// Walk into substitutions so a launch in an argument also counts.
-			return true
-		})
-	}
-	for _, command := range commands {
-		scan(command, 0)
-	}
+		}
+	})
 	if launches != 1 || resumed {
 		return ""
 	}

@@ -593,6 +593,13 @@ framing line before the wrapper and a notice after it. From a herdr agent, in
 Claude Code, Codex, or Pi format sessions, its `content` keeps the
 `<hc from="...">` tag.
 
+`GET /api/v1/sessions/{id}/messages/{ordinal}/peers` returns the other side of a
+herdr message as `[{"session_id": "...", "agent": "...", "ordinal": 3}]`. With
+`call_index`, it lists the sessions that received the `hc send` commands of that
+tool call; without it, it lists the sender of the received message at
+`ordinal`. The list is empty when no pair is certain. The
+[matching rules](/docs/usage/#messages-between-agents) apply.
+
 ______________________________________________________________________
 
 ### `agentsview session tool-calls`

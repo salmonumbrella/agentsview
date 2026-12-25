@@ -10,6 +10,7 @@ package backendcontract
 import (
 	clickhousestore "go.kenn.io/agentsview/internal/clickhouse"
 	"go.kenn.io/agentsview/internal/db"
+	"go.kenn.io/agentsview/internal/peerlink"
 	postgresstore "go.kenn.io/agentsview/internal/postgres"
 	"go.kenn.io/agentsview/internal/storage"
 )
@@ -35,6 +36,13 @@ var (
 	_ storage.Replica      = clickhousestore.Backend{}
 	_ storage.Pusher       = (*clickhousestore.Sync)(nil)
 	_ storage.ReplicaStore = (*clickhousestore.Store)(nil)
+)
+
+// Replicas that read the rows of messages sent between agents.
+var (
+	_ peerlink.Source = (*postgresstore.Store)(nil)
+	_ peerlink.Source = (*postgresstore.HostedStore)(nil)
+	_ peerlink.Source = (*clickhousestore.Store)(nil)
 )
 
 // Replicas that serve semantic search over pushed embeddings.

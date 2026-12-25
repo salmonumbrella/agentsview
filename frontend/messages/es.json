@@ -406,6 +406,8 @@
   ],
   "subagent_inline_open_as_full_session": "Abrir como sesión completa",
   "subagent_inline_open_session": "Abrir sesión",
+  "peer_links_open_sending": "Abrir la sesión emisora",
+  "peer_links_open_receiving": "Abrir la sesión receptora",
   "subagent_inline_failed_to_load": "Error al cargar",
   "shared_failed_to_load": "Error al cargar",
   "subagent_inline_loading": "Cargando...",

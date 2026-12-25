@@ -272,30 +272,79 @@ func ShellScript(command string) (string, bool) {
 }
 
 func shellCommand(args []*syntax.Word) (string, bool) {
-	words, literal := shellWords(args)
-	if len(words) < 3 || !literal[0] {
+	word := shellScriptWord(args)
+	if word == nil {
 		return "", false
+	}
+	return shellLiteral(word.Parts)
+}
+
+// shellScriptWord returns the literal script word that sh, bash or zsh runs
+// with -c, or nil.
+func shellScriptWord(args []*syntax.Word) *syntax.Word {
+	words, literal := shellWords(args)
+	if len(args) < 3 || !literal[0] {
+		return nil
 	}
 	switch path.Base(words[0]) {
 	case "sh", "bash", "zsh":
 	default:
-		return "", false
+		return nil
 	}
 	for i := 1; i < len(words); i++ {
 		if !literal[i] || !strings.HasPrefix(words[i], "-") || strings.HasPrefix(words[i], "--") {
-			return "", false
+			return nil
 		}
 		if strings.Contains(words[i][1:], "n") {
-			return "", false
+			return nil
 		}
 		if strings.Contains(words[i][1:], "c") {
 			if i+1 < len(words) && literal[i+1] {
-				return words[i+1], true
+				return args[i+1]
 			}
-			return "", false
+			return nil
 		}
 	}
-	return "", false
+	return nil
+}
+
+// walkShellCalls calls visit with the words of every command in the scripts,
+// including those in substitutions. It follows a script passed to sh -c when
+// unquote can read it, and then skips that call's other arguments. It also
+// skips function bodies.
+func walkShellCalls(
+	commands []string,
+	unquote func(*syntax.Word) (string, bool),
+	visit func(args []*syntax.Word),
+) {
+	var scan func(command string, depth int)
+	scan = func(command string, depth int) {
+		file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+		if err != nil || depth > 8 {
+			return
+		}
+		syntax.Walk(file, func(node syntax.Node) bool {
+			if _, ok := node.(*syntax.FuncDecl); ok {
+				return false
+			}
+			call, ok := node.(*syntax.CallExpr)
+			if !ok {
+				return true
+			}
+			args := unwrapPRCommand(call.Args, nil)
+			if word := shellScriptWord(args); word != nil {
+				if script, ok := unquote(word); ok {
+					scan(script, depth+1)
+					return false
+				}
+			}
+			visit(args)
+			return true
+		})
+	}
+	for _, command := range commands {
+		scan(command, 0)
+	}
 }
 
 // MayContainPRCommand reports whether text could possibly hold a literal
