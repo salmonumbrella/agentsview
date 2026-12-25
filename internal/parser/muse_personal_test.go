@@ -311,6 +311,35 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalMessageBreaks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, role, text, want string
+		file                   string
+	}{
+		{"reply", "assistant", "Red kites are back.<message_break/>Want a map?", "Red kites are back.\n\nWant a map?", ""},
+		{"inline code", "assistant", "`<message_break/>` starts a bubble.<message_break/>Want a map?", "`<message_break/>` starts a bubble.\n\nWant a map?", ""},
+		// The first break turns the backticks after it into a code fence.
+		{"break before a code fence", "assistant", "Run this:<message_break/>```\nkites\n\necho '<message_break/>'\n```\nDone.<message_break/>Want a map?", "Run this:\n\n```\nkites\n\necho '<message_break/>'\n```\nDone.\n\nWant a map?", ""},
+		{"text part beside a file", "assistant", "Red kites are back.<message_break/>Want a map?", "Red kites are back.\n\nWant a map?\n[File: kites.txt (text/plain), path: files/kites.txt]", "kites.txt"},
+		{"user text", "user", "Red kites are back.<message_break/>Want a map?", "Red kites are back.<message_break/>Want a map?", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reply := fmt.Sprintf(`{"type":"message","role":%q,"text":%q}`, tc.role, tc.text)
+			if tc.file != "" {
+				reply = fmt.Sprintf(`{"type":"message_parts","role":%q,"parts":[{"type":"text","text":%q},{"type":"file_ref","filename":%q,"mime_type":"text/plain","path":%q}]}`, tc.role, tc.text, tc.file, "files/"+tc.file)
+			}
+			p, _ := musePersonalTestProvider(t, musePersonalTestItem(0, reply))
+			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			assert.Equal(t, tc.want, msgs[0].Content)
+			assert.Equal(t, tc.want, *msgs[0].DialogueText)
+			assert.Equal(t, len(tc.want), msgs[0].ContentLength)
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)

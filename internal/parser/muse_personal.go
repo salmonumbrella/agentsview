@@ -264,6 +264,36 @@ func musePersonalSessionKind(source, content string) string {
 	}
 }
 
+// musePersonalMessageBreak is where Muse starts a new chat bubble inside a
+// reply.
+const musePersonalMessageBreak = "<message_break/>"
+
+// musePersonalShowBreaks replaces each message break outside Markdown code
+// with an empty line. It goes front to back and finds the code again for each
+// break, because an earlier empty line can turn what follows it into a code
+// fence.
+func musePersonalShowBreaks(reply string) string {
+	for from := 0; ; {
+		i := strings.Index(reply[from:], musePersonalMessageBreak)
+		if i < 0 {
+			return reply
+		}
+		at := from + i
+		from = at + len(musePersonalMessageBreak)
+		inCode := false
+		for _, code := range markdownCodeRanges([]byte(reply)) {
+			if code.Start <= at && at < code.Stop {
+				inCode = true
+				break
+			}
+		}
+		if !inCode {
+			reply = reply[:at] + "\n\n" + reply[from:]
+			from = at + len("\n\n")
+		}
+	}
+}
+
 // parseMusePersonalSession streams original records into the supported normalized
 // projection. Opaque metadata stays in raw custody, never arbitrary system text.
 func parseMusePersonalSession(ctx context.Context, path, machine string) (*ParsedSession, []ParsedMessage, error) {
@@ -438,13 +468,20 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					msg.Content = musePersonalUnsupportedContent
 				}
 				if !strings.HasPrefix(msg.SourceSubtype, "unsupported:") {
-					msg.Content = item.Text
+					// Only the assistant's own text breaks into bubbles.
+					shown := func(text string) string {
+						if msg.Role != RoleAssistant {
+							return text
+						}
+						return musePersonalShowBreaks(text)
+					}
+					msg.Content = shown(item.Text)
 					if item.Type == "message_parts" {
 						var parts []string
 						for _, part := range item.Parts {
 							switch part.Type {
 							case "text":
-								parts = append(parts, part.Text)
+								parts = append(parts, shown(part.Text))
 							case "file_ref":
 								parts = append(parts, fmt.Sprintf("[File: %s (%s), path: %s]", part.Filename, part.MimeType, part.Path))
 							default:
