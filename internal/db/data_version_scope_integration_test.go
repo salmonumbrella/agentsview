@@ -4282,15 +4282,24 @@ func TestHerdrWorktreeUpgradeReparsesInPlace(t *testing.T) {
 	root := t.TempDir()
 	// Missing folders under the temporary root take the removed-folder path on every platform.
 	gone := filepath.ToSlash(root) + "/gone"
-	cwds := map[string]string{"herdr": gone + "/.herdr/worktrees/kites/fix-tail/cmd/app", "plain": gone + "/code/kites"}
-	for id, cwd := range cwds {
-		line := fmt.Sprintf(`{"type":"user","uuid":"u1","timestamp":"2026-10-01T10:00:00Z","cwd":%q,"message":{"role":"user","content":"Hello"}}`, cwd)
-		dbtest.WriteTestFile(t, filepath.Join(root, "project", id+".jsonl"), []byte(line+"\n"))
+	herdr, plain := gone+"/.herdr/worktrees/kites/fix-tail/cmd/app", gone+"/code/kites"
+	cwds := map[string]string{"herdr": herdr, "plain": plain, "fork": plain}
+	entry := func(uuid, parent, cwd string) string {
+		return testjsonl.ClaudeEntryJSON("user", "Hello", "2026-10-01T10:00:00Z", uuid, parent, cwd)
 	}
-	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}}, DisableFilesystemProjectDiscovery: true}
+	// The fork replays a Herdr-worktree row and then runs outside that folder.
+	replayed := strings.Replace(entry("u-replayed", "", herdr), "{", `{"forkedFrom":{"sessionId":"herdr"},`, 1)
+	for id, lines := range map[string][]string{
+		"herdr": {entry("u-herdr", "", herdr)},
+		"plain": {entry("u-plain", "", plain)},
+		"fork":  {replayed, entry("u-fork", "u-replayed", plain)},
+	} {
+		dbtest.WriteTestFile(t, filepath.Join(root, "project", id+".jsonl"), []byte(testjsonl.JoinJSONL(lines...)))
+	}
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentClaude: {root}}}
 	database := dbtest.OpenTestDB(t)
 	engine := sync.NewEngine(ctx, database, cfg)
-	require.Equal(t, 2, engine.SyncAll(ctx, nil).Synced)
+	require.Equal(t, 3, engine.SyncAll(ctx, nil).Synced)
 	engine.Close()
 	// Version 282 named a removed Herdr worktree after its subfolder.
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
@@ -4310,9 +4319,9 @@ func TestHerdrWorktreeUpgradeReparsesInPlace(t *testing.T) {
 	engine = sync.NewEngine(ctx, database, cfg)
 	t.Cleanup(engine.Close)
 	stats := engine.SyncAll(ctx, nil)
-	assert.Equal(t, 1, stats.Synced)
+	assert.Equal(t, 2, stats.Synced)
 	assert.Equal(t, 1, stats.Skipped)
-	for id, want := range map[string]string{"herdr": "kites", "plain": "app"} {
+	for id, want := range map[string]string{"herdr": "kites", "fork": "kites", "plain": "app"} {
 		session, err := database.GetSessionFull(ctx, id)
 		require.NoError(t, err)
 		require.NotNil(t, session, id)

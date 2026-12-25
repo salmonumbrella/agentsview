@@ -231,9 +231,11 @@ var dataVersionSessionScopes = map[int]string{
 	269: transcriptContains("<user_shell_command>"),
 	275: transcriptContains("bashExecution"),
 	281: transcriptContains("history_base"),
-	// The listed agents can name a project from a folder other than the stored cwd.
+	// The listed agents can name a project from a folder other than the stored
+	// cwd. So can a Claude background fork, from the parent rows it replays.
 	283: `agent IN ('cowork', 'crush', 'grok', 'icodemate', 'kilo', 'kiro-ide', 'mimocode', 'opencode', 'zencoder')` +
-		` OR cwd = '' OR replace(cwd, '\', '/') LIKE '%/.herdr/worktrees/%'`,
+		` OR cwd = '' OR replace(cwd, '\', '/') LIKE '%/.herdr/worktrees/%'` +
+		` OR (agent = 'claude' AND ` + transcriptContains(".herdr") + `)`,
 }
 
 // dataVersionUsageOnlyScopes limits projection upgrades to usage-only archives.
