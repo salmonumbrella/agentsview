@@ -8374,6 +8374,18 @@ schemas keep their existing ordering behavior.
   per first-user source; none is a capture.
   `TestMusePersonalSessionKindUsesFirstUserItem` covers sessions with no user
   item and other edge cases inline.
+- **Tool calls:**
+  [issue #4727](https://github.com/kenn-io/agentsview/issues/4727) reports that
+  Muse Personal names many tools with a dot, such as `process.poll`, `browser.act`
+  and `todo.write`, also calls `memory_search`, reads skills as `SKILL.md`
+  files and writes thinking items with no text; these rest on the issue alone.
+  On 2026-12-25 a Muse Personal assistant asked about its own runtime also
+  named `subagent.spawn`, `subagent.send` and `subagent.resume`, and reported
+  29 replies to first calls of tools loaded on demand, all with `success` false,
+  each opening with exactly
+  `tool <name> is deferred and was not yet loaded. Its full schema follows and it is NOW LOADED: retry the call with arguments matching this schema.`,
+  then an empty line and the schema as a JSON array. This is the assistant's own
+  report, not a capture: nobody checked session files.
 - **Agentsview:** `internal/parser/muse_personal.go` and
   `internal/parser/muse_personal_provider.go` require UUID layout and matching
   version-1 header identity. Recognized future transcript versions and
@@ -8396,6 +8408,12 @@ schemas keep their existing ordering behavior.
   or discard previous rows. Outputs attach only to a unique preceding
   unmatched call ID; sequential reuse works, ambiguity leaves outputs
   unpaired. Source/sequence occurrence provenance distinguishes retained rows.
+  A dotted tool name takes the category of the part before the dot and
+  `memory_search` is `Tool`. A `SKILL.md` read records the skill name. A
+  failed output that opens with the deferred reply for its own tool name is
+  stored with status `deferred`, which is not a tool failure. A thinking item
+  with no text is stored as a hidden `withdrawn` row, so a pin or note on it
+  survives a reparse.
   Unknown variants retain a bounded sanitized type marker even when their body
   fields have unfamiliar JSON shapes; their bodies stay raw-only. Unknown
   records accept the RFC3339 and integer epoch-second timestamp shapes already

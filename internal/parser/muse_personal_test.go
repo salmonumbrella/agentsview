@@ -311,6 +311,74 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalToolCategoriesAndSkillNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, args, category, skill string }{
+		{"process.poll", `{}`, "Bash", ""},
+		{"browser.act", `{}`, "Tool", ""},
+		{"todo.write", `{}`, "Tool", ""},
+		{"memory_search", `{}`, "Tool", ""},
+		{"chat.rename", `{}`, "Other", ""},
+		{"read", `{"path":"/home/me/skills/kite-care/SKILL.md"}`, "Read", "kite-care"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := musePersonalTestProvider(t, musePersonalTestItem(0,
+				fmt.Sprintf(`{"type":"function_call","call_id":"a","name":%q,"arguments":%q}`, tc.name, tc.args)))
+			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			require.Len(t, msgs[0].ToolCalls, 1)
+			assert.Equal(t, tc.category, msgs[0].ToolCalls[0].Category)
+			assert.Equal(t, tc.skill, msgs[0].ToolCalls[0].SkillName)
+		})
+	}
+}
+
+func TestMusePersonalDeferredToolReply(t *testing.T) {
+	t.Parallel()
+	const reply = "tool chat.rename is deferred and was not yet loaded. Its full schema follows and it is NOW LOADED: retry the call with these arguments."
+	for _, tc := range []struct {
+		name, tool, output, status string
+		success                    bool
+	}{
+		{"deferred", "chat.rename", reply, "deferred", false},
+		{"successful output", "chat.rename", reply, "completed", true},
+		{"another tool's reply", "exec", reply, "error", false},
+		{"quoted by a failure", "chat.rename", "rename failed after: " + reply, "error", false},
+		{"other failure", "chat.rename", "tool chat.rename failed", "error", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"a","name":%q,"arguments":"{}"}`, tc.tool))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"a","output":%q,"success":%t}`, tc.output, tc.success)))
+			msgs := musePersonalTestParse(t, p).Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			events := msgs[0].ToolCalls[0].ResultEvents
+			require.Len(t, events, 1)
+			assert.Equal(t, tc.status, events[0].Status)
+			assert.Equal(t, tc.output, events[0].Content)
+		})
+	}
+}
+
+func TestMusePersonalHidesEmptyThinking(t *testing.T) {
+	t.Parallel()
+	p, _ := musePersonalTestProvider(t,
+		musePersonalTestItem(0, `{"type":"thinking","thinking":"","signature":""}`)+
+			musePersonalTestItem(1, `{"type":"thinking","thinking":"consider","signature":""}`))
+	messages := musePersonalTestParse(t, p).Results[0].Result.Messages
+	require.Len(t, messages, 2)
+	// The empty item keeps its row and identity for pins, but is hidden.
+	assert.True(t, messages[0].IsSystem)
+	assert.Equal(t, SourceSubtypeWithdrawn, messages[0].SourceSubtype)
+	assert.NotEmpty(t, messages[0].SourceUUID)
+	assert.Empty(t, messages[0].Content)
+	assert.False(t, messages[0].HasThinking)
+	assert.False(t, messages[1].IsSystem)
+	assert.Equal(t, "consider", messages[1].ThinkingText)
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)

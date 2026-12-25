@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2593,6 +2594,115 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 			assert.Equal(t, 1, sessions, "the reparse keeps the session identity")
 		})
 	}
+}
+
+func TestMusePersonalToolCallUpgradeReparsesInPlace(t *testing.T) {
+	scope := db.ScopedDataVersionProviders(282, 283)
+	assert.Equal(t, []parser.AgentType{parser.AgentMusePersonal}, scope)
+	version := db.CurrentDataVersion()
+	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
+
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root := t.TempDir()
+	const sessionPath = "agent-77777777-8888-4999-8aaa-bbbbbbbbbbbb/sessions/77777777-8888-4999-8aaa-bbbbbbbbbbbb.jsonl"
+	data, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "muse-personal", filepath.FromSlash(sessionPath)))
+	require.NoError(t, err)
+	dbtest.WriteTestFile(t, filepath.Join(root, filepath.FromSlash(sessionPath)), data)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentMusePersonal: {root}}, DisableFilesystemProjectDiscovery: true}
+	engine := sync.NewEngine(ctx, database, cfg)
+	stats := engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 1, stats.Synced)
+	engine.Close()
+	const id = "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+	imported, err := database.GetSession(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, imported)
+	assert.Zero(t, imported.ToolFailureSignalCount, "loading a tool on first use is not a failure")
+
+	// Reproduce the version-282 empty Thinking row, pinned with a note.
+	const thinkingUUID = "77777777-8888-4999-8aaa-bbbbbbbbbbbb:item:1:1"
+	old, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	old = slices.DeleteFunc(old, func(m db.Message) bool { return m.SourceUUID == thinkingUUID })
+	const emptyThinking = "[Thinking]\n\n[/Thinking]"
+	old = slices.Insert(old, 1, db.Message{SessionID: id, Role: "assistant", Content: emptyThinking, ContentLength: len(emptyThinking), HasThinking: true, SourceType: "runtime", SourceSubtype: "thinking", SourceUUID: thinkingUUID, Timestamp: "2026-10-05T19:00:01Z"})
+	for i := range old {
+		old[i].Ordinal = i
+	}
+	require.NoError(t, database.ReplaceSessionMessages(ctx, id, old))
+	old, err = database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	_, err = database.PinMessage(ctx, id, old[1].ID, new("Keep this note"))
+	require.NoError(t, err)
+
+	// Reproduce a version-282 tool call and its failure count.
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`UPDATE tool_calls SET category = CASE tool_name WHEN 'read' THEN 'Read' ELSE 'Other' END, skill_name = NULL WHERE session_id = ?`,
+			`UPDATE tool_result_events SET status = 'error' WHERE session_id = ? AND status = 'deferred'`,
+			`UPDATE sessions SET tool_failure_signal_count = 1 WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	require.NoError(t, database.SetSessionDataVersion(ctx, id, version-1))
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", version-1))
+		return err
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, path)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	stats = engine.SyncAll(ctx, nil)
+	require.Zero(t, stats.Failed)
+	require.Equal(t, 1, stats.Synced)
+
+	sess, err := database.GetSession(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, sess)
+	assert.Zero(t, sess.ToolFailureSignalCount, "loading a tool on first use is not a failure")
+	messages, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	var got []string
+	for _, message := range messages {
+		assert.False(t, message.HasThinking)
+		assert.NotContains(t, message.Content, "[Thinking]")
+		for _, call := range message.ToolCalls {
+			require.Len(t, call.ResultEvents, 1)
+			got = append(got, strings.Join([]string{call.ToolName, call.Category, call.SkillName, call.ResultEvents[0].Status}, " "))
+		}
+	}
+	assert.Equal(t, []string{
+		"read Read kite-care completed",
+		"process.poll Bash  completed",
+		"browser.act Tool  completed",
+		"memory_search Tool  completed",
+		"chat.rename Other  deferred",
+		"chat.rename Other  completed",
+	}, got)
+	pins, err := database.ListPinnedMessages(ctx, id, "")
+	require.NoError(t, err)
+	require.Len(t, pins, 1, "the reparse keeps the pin on the empty Thinking item")
+	assert.Equal(t, new("Keep this note"), pins[0].Note)
+	pinned := messages[pins[0].Ordinal]
+	assert.Equal(t, thinkingUUID, pinned.SourceUUID)
+	assert.True(t, pinned.IsSystem, "the pinned item stays hidden")
+	assert.Equal(t, parser.SourceSubtypeWithdrawn, pinned.SourceSubtype)
+	var sessions int
+	require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
+	assert.Equal(t, 1, sessions, "the reparse keeps the session identity")
 }
 
 func TestClaudeToolResultImageUpgradeReparsesAndIndexes(t *testing.T) {

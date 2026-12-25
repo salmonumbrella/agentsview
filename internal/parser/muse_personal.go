@@ -247,6 +247,16 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 	return parent
 }
 
+// musePersonalToolCategory maps Muse Personal tool names. A dotted
+// "<tool>.<action>" name takes the category of its tool.
+func musePersonalToolCategory(name string) string {
+	if name == "memory_search" {
+		return "Tool"
+	}
+	tool, _, _ := strings.Cut(name, ".")
+	return NormalizeToolCategory(tool)
+}
+
 // musePersonalSessionKind classifies a session from its first user item.
 // Delegated work and subagent runs are headless workers: the non-interactive
 // kind makes them Subagent sessions. Real conversations use plain runtime,
@@ -458,6 +468,11 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					msg.DialogueText = &visible
 				}
 			case "thinking":
+				if item.Thinking == "" {
+					// No text to show. The hidden row keeps any pin or note on it.
+					msg.withdraw()
+					break
+				}
 				msg.Content = "[Thinking]\n" + item.Thinking + "\n[/Thinking]"
 				msg.ThinkingText = item.Thinking
 				msg.HasThinking = true
@@ -465,18 +480,22 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 				msg.Content, msg.SourceSubtype, msg.DialogueText = item.Text, "commentary", &item.Text
 			case "function_call":
 				msg.HasToolUse = true
-				msg.ToolCalls = []ParsedToolCall{{ToolUseID: item.CallID, ToolName: item.Name, Category: NormalizeToolCategory(item.Name), InputJSON: item.Arguments}}
+				msg.ToolCalls = []ParsedToolCall{{ToolUseID: item.CallID, ToolName: item.Name, Category: musePersonalToolCategory(item.Name), InputJSON: item.Arguments, SkillName: inferToolSkillName(ctx, item.Name, item.Arguments)}}
 				if item.CallID != "" {
 					pending[item.CallID] = append(pending[item.CallID], len(messages))
 				}
 			case "function_call_output":
 				candidates := pending[item.CallID]
 				if item.CallID != "" && len(candidates) == 1 {
-					status := "error"
-					if item.Success {
-						status = "completed"
-					}
 					call := &messages[candidates[0]].ToolCalls[0]
+					status := "error"
+					switch {
+					case item.Success:
+						status = "completed"
+					case strings.HasPrefix(item.Output, "tool "+call.ToolName+" is deferred and was not yet loaded. Its full schema follows and it is NOW LOADED: retry the call"):
+						// The first call to an unloaded tool only loads it.
+						status = "deferred"
+					}
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
 					delete(pending, item.CallID)
 					continue
