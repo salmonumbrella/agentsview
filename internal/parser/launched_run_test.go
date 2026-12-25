@@ -63,6 +63,19 @@ func TestLaunchedRunID(t *testing.T) {
 		{"claude option before print", "claude --model opus -p --session-id " + launchedID, "", launchedID},
 		{"codex directory named exec", "codex -C exec", banner, ""},
 		{"claude prompt flag value", "claude --append-system-prompt -p --session-id " + launchedID, "", ""},
+		{"codex behind hc run", `hc run codex exec "Count kites"`, banner, "codex:" + launchedID},
+		{"claude behind hc run options", `hc run --bg --name count claude -p --session-id ` + launchedID + ` "Count kites"`, "", launchedID},
+		{"hc run options with separate values", "hc run --cwd /work --on vps --label a=b --label c=d --parent t1 --timeout 60 codex exec hello", banner, "codex:" + launchedID},
+		{"hc run options with attached values", "hc run --name=count --timeout=60 codex exec hello", banner, "codex:" + launchedID},
+		{"hc run switches and end of options", "hc run --json --no-parent --no-notify --outlive-parent --rm --keep -- codex exec hello", banner, "codex:" + launchedID},
+		{"hc run quoted variable values", `hc run --cwd "$PWD" --name="$n" --label "task=$t" codex exec hello`, banner, "codex:" + launchedID},
+		{"wrappers around hc run", "timeout 60 hc run env X=1 codex exec hello", banner, "codex:" + launchedID},
+		{"hc run argv input", `{"command":["hc","run","codex","exec","hello"]}`, banner, "codex:" + launchedID},
+		{"hc run shell line", `hc run --name count 'cd /work && codex exec "Count kites"'`, banner, "codex:" + launchedID},
+		{"hc run unquoted variable value", "hc run --cwd $PWD codex exec hello", banner, ""},
+		{"hc run unknown option", "hc run --help codex exec hello", banner, ""},
+		{"words of another program hc runs", "hc run echo codex exec hello", banner, ""},
+		{"several words to hc run are not a shell line", "hc run 'codex exec' hello", banner, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -56,6 +56,22 @@ func shellWords(args []*syntax.Word) ([]string, []bool) {
 	return words, literal
 }
 
+// literalPrefix returns the literal text a word starts with.
+func literalPrefix(word *syntax.Word) string {
+	parts := word.Parts
+	if len(parts) > 0 {
+		if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) > 0 {
+		if lit, ok := parts[0].(*syntax.Lit); ok {
+			return lit.Value
+		}
+	}
+	return ""
+}
+
 // quotedValue stays one argument when it contains a simple shell variable.
 func quotedValue(word *syntax.Word) bool {
 	for _, part := range word.Parts {
@@ -216,6 +232,22 @@ func unwrapPRCommand(args []*syntax.Word, canceled func() bool) []*syntax.Word {
 				return nil
 			}
 			at = i + 1
+		case "hc":
+			if at+1 >= len(words) || !literal[at+1] || words[at+1] != "run" {
+				return args[at:]
+			}
+			i := hcRunProgram(args[at:], words[at:], literal[at:])
+			if i < 0 {
+				return nil
+			}
+			at += i
+			// hc runs a single argument as a shell line.
+			if at == len(args)-1 {
+				word := func(value string) *syntax.Word {
+					return &syntax.Word{Parts: []syntax.WordPart{&syntax.Lit{Value: value}}}
+				}
+				return []*syntax.Word{word("sh"), word("-c"), args[at]}
+			}
 		default:
 			return args[at:]
 		}
@@ -230,6 +262,42 @@ func wrappedCommandStart(words []string, literal []bool) int {
 	}
 	if i < len(words) && literal[i] && words[i] == "--" {
 		i++
+	}
+	return i
+}
+
+// hcRunProgram returns where the program starts in an `hc run` call, after
+// the options listed by `hc run --help` (hc 0.1.23). It returns -1 for an
+// unknown option or an option word that may not stay one argument.
+func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
+	i := 2
+	for i < len(args) {
+		option := words[i]
+		if !literal[i] {
+			option = literalPrefix(args[i])
+		}
+		if !strings.HasPrefix(option, "-") {
+			break
+		}
+		flag, _, attached := strings.Cut(option, "=")
+		if !literal[i] && (!attached || !quotedValue(args[i])) {
+			return -1
+		}
+		i++
+		switch flag {
+		case "--":
+			return i
+		case "--name", "--cwd", "--on", "--label", "--parent", "--timeout":
+			if !attached {
+				if i < len(args) && !literal[i] && !quotedValue(args[i]) {
+					return -1
+				}
+				i++
+			}
+		case "--json", "--no-parent", "--no-notify", "--outlive-parent", "--rm", "--keep", "--bg":
+		default:
+			return -1
+		}
 	}
 	return i
 }

@@ -63,18 +63,7 @@ func PushTargets(command, output string) []PushTarget {
 				pushes, unsafe = pushes+1, unsafe || dynamic
 				for j := i + 1; j < len(words); j++ {
 					if !literal[j] {
-						parts := call.Args[j].Parts
-						if len(parts) > 0 {
-							if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
-								parts = quoted.Parts
-							}
-						}
-						prefix := ""
-						if len(parts) > 0 {
-							if lit, ok := parts[0].(*syntax.Lit); ok {
-								prefix = lit.Value
-							}
-						}
+						prefix := literalPrefix(call.Args[j])
 						if !quotedValue(call.Args[j]) || prefix == "" || strings.HasPrefix(prefix, "-") {
 							unsafe = true
 						}

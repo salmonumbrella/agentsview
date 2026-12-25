@@ -20,6 +20,8 @@ func TestCommandPRLinks(t *testing.T) {
 		{`gh -R example/repo pr view 42`, "https://github.com/example/repo/pull/42"},
 		{`bash -lc 'gh pr view 44 -R example/repo'`, "https://github.com/example/repo/pull/44"},
 		{`timeout 60 gh pr checks 45 -R example/repo --watch`, "https://github.com/example/repo/pull/45"},
+		{`hc run --bg gh pr view 47 -R example/repo`, "https://github.com/example/repo/pull/47"},
+		{`hc run --cwd "$PWD" 'gh pr view 48 -R example/repo'`, "https://github.com/example/repo/pull/48"},
 		{`env GH_HOST=other.example gh pr view 42 -R example/repo`, ""},
 		{`env GH_HOST=git.example gh pr view https://github.com/example/repo/pull/42`, "https://github.com/example/repo/pull/42"},
 		{`env GH_HOST=git.example bash -c 'gh pr view 42 -R example/repo'`, ""},

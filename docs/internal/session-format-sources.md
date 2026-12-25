@@ -231,6 +231,10 @@ carry no header and count as typed.
   `session_id`. The parser reads a run's ID only from the Bash `tool_use` that
   started it and that call's own `tool_result`; the
   `data-version-corpus/claude/project/launched_run.jsonl` fixture covers both.
+  Runs started through `hc run` count too: its options are those `hc run --help`
+  lists (hc 0.1.23, checked 2026-12-24), a single argument runs as a shell line,
+  and its output keeps the text without colour codes. The `hc_run_launch.jsonl`
+  fixture beside it covers this.
 
 - **Modified-time refresh without a write (observed 2026-11-15):** On a machine
   running Claude Code 2.1.325, four transcripts of open sessions received new
