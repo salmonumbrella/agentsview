@@ -396,7 +396,8 @@ Each session item shows:
   names), Gemini CLI (generated summaries), Kimi CLI, OpenClaw, OpenCode, Kilo,
   MiMo Code, Amp, VS Code Copilot, Positron, Windsurf, Kiro, Claude.ai and
   ChatGPT conversation names, Forge, Hermes, Piebald, Cortex Code, WorkBuddy,
-  and Command Code. The first message stays the first thing you typed, and a
+  Command Code, and Muse Personal (a scheduled run's job ID or a subagent run's
+  label). The first message stays the first thing you typed, and a
   title stands in for it only when a session has no user message. Manual in-app
   renames always take precedence and are never overwritten by an agent-provided
   name. As of 0.34.0, Codex titles renamed by the agent are imported from

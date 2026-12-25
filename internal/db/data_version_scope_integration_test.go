@@ -2519,6 +2519,8 @@ func TestEvenerCompactionUpgradeReparsesStoredLabels(t *testing.T) {
 func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 	scope := db.ScopedDataVersionProviders(192, 193)
 	assert.ElementsMatch(t, []parser.AgentType{parser.AgentMusePersonal}, scope)
+	assert.ElementsMatch(t, []parser.AgentType{parser.AgentMusePersonal},
+		db.ScopedDataVersionProviders(282, 283), "session titles reparse in place")
 	version := db.CurrentDataVersion()
 	t.Cleanup(db.InstallDataVersionScopesForTest(map[int][]parser.AgentType{version: scope}))
 	for _, tc := range []struct {
@@ -2528,14 +2530,15 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		wantRelationship string
 		wantParent       string
 		wantUsers        int
+		wantName         string
 	}{
 		// The cron sample has an injected approval, so it has two user
 		// messages and still counts as automated.
-		{"scheduler-cron", parser.SessionKindMuseBackground, true, "", "", 2},
+		{"scheduler-cron", parser.SessionKindMuseBackground, true, "", "", 2, "synthetic-hourly-check"},
 		// Delegated browser work becomes a parentless Subagent worker.
-		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1},
+		{"runtime-browser-input", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "", 1, ""},
 		// A subagent run links to the session named by its requester.
-		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1},
+		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1, "99999999-aaaa-4bbb-8ccc-dddddddddddd"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()
@@ -2553,9 +2556,9 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 			const id = "muse-personal:11111111-2222-4333-8444-555555555555"
 
 			// Reproduce the version-192 archive: the parser left every Muse
-			// Personal session unclassified and without a relationship.
+			// Personal session unclassified, untitled and without a relationship.
 			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `UPDATE sessions SET session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
+				_, err := tx.ExecContext(ctx, `UPDATE sessions SET session_name = NULL, session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
 				return err
 			}))
 			require.NoError(t, database.SetSessionDataVersion(ctx, id, version-1))
@@ -2588,6 +2591,11 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 				assert.Equal(t, tc.wantParent, *sess.ParentSessionID)
 			}
 			assert.Equal(t, tc.wantUsers, sess.UserMessageCount)
+			if tc.wantName == "" {
+				assert.Nil(t, sess.DisplayName)
+			} else if assert.NotNil(t, sess.DisplayName) {
+				assert.Equal(t, tc.wantName, *sess.DisplayName)
+			}
 			var sessions int
 			require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
 			assert.Equal(t, 1, sessions, "the reparse keeps the session identity")

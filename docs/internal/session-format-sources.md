@@ -8339,8 +8339,18 @@ schemas keep their existing ordering behavior.
   index keys.
 - **Usage and cost:** None emitted. `context_window_usage` is a context
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
-  public model name. Titles remain unknown, and the format has no structured
-  parent field; see run classification for the derived subagent parent link.
+  public model name. The format has no session name or structured parent field;
+  see session titles and run classification for what AgentsView derives.
+- **Session titles:** [issue #4726](https://github.com/kenn-io/agentsview/issues/4726),
+  reviewed 2026-12-24, reports three first-user openings, with made-up examples.
+  A scheduled run opens with a `[WORKER TASK]` line followed by header lines
+  such as `job_id:` and `mode:`, ended by a blank line. A subagent envelope has
+  a `- Label:` field. A chat can open with a photo (`file_ref` part) and a
+  question (`text` part). On a `scheduler.cron` run the header's `job_id` is the
+  session name, and on a subagent run `Label`, without the field's closing
+  period, is the session name. The first-message preview is the text parts, or
+  the file names when a message has no text; the stored message keeps its
+  `[File: ...]` lines.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.

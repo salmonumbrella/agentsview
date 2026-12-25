@@ -3,6 +3,7 @@ package parser
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json/jsontext"
@@ -211,17 +212,17 @@ func musePersonalAssignment(source, content string) bool {
 // "Your session" field does not reliably name the run and is ignored.
 const musePersonalRequesterField = "- Requester agent id: "
 
-// musePersonalSubagentParent returns the parent session ID recorded in the
-// envelope of a subagent run's first user item, or "" when the envelope does
-// not name exactly one other session. The envelope is the opening line and
-// the "- Field: value." lines that follow it; the delegated task after them
-// may quote other IDs.
-func musePersonalSubagentParent(source, content, sessionID string) string {
+// musePersonalSubagentFields returns the parent session ID and task label
+// recorded in the envelope of a subagent run's first user item. The parent is
+// "" when the envelope does not name exactly one other session. The envelope is
+// the opening line and the "- Field: value." lines that follow it; the
+// delegated task after them may quote other IDs and labels.
+func musePersonalSubagentFields(source, content, sessionID string) (parent, label string) {
 	if !musePersonalSubagentEnvelope(source, content) {
-		return ""
+		return "", ""
 	}
 	_, fields, _ := strings.Cut(content, "\n")
-	parent, inFields := "", false
+	inFields, ambiguous := false, false
 	for line := range strings.Lines(fields) {
 		line = strings.TrimRight(line, " \t\r\n")
 		if !strings.HasPrefix(line, "- ") {
@@ -231,20 +232,56 @@ func musePersonalSubagentParent(source, content, sessionID string) string {
 			break
 		}
 		inFields = true
+		if value, ok := strings.CutPrefix(line, "- Label: "); ok {
+			label = strings.TrimSuffix(value, ".")
+		}
 		id, ok := strings.CutPrefix(line, musePersonalRequesterField)
 		if !ok {
 			continue
 		}
 		id = strings.TrimSuffix(id, ".")
 		if !musePersonalUUID(id) || parent != "" && id != parent {
-			return ""
+			ambiguous = true
 		}
 		parent = id
 	}
-	if parent == sessionID {
+	if ambiguous || parent == sessionID {
+		parent = ""
+	}
+	return parent, label
+}
+
+// musePersonalJobID returns the job_id line of the [WORKER TASK] header that
+// opens a scheduled run, or "".
+func musePersonalJobID(source, content string) string {
+	if source != "scheduler.cron" || musePersonalFirstLine(content) != "[WORKER TASK]" {
 		return ""
 	}
-	return parent
+	for line := range strings.Lines(content) {
+		line = strings.TrimRight(line, " \t\r\n")
+		if line == "" {
+			break
+		}
+		if id, ok := strings.CutPrefix(line, "job_id: "); ok {
+			return id
+		}
+	}
+	return ""
+}
+
+// musePersonalPreview returns the text of a message's parts, or their file
+// names when there is no text, so a preview does not open with file paths.
+func musePersonalPreview(parts []musePersonalPart) string {
+	var texts, names []string
+	for _, part := range parts {
+		switch part.Type {
+		case "text":
+			texts = append(texts, part.Text)
+		case "file_ref":
+			names = append(names, part.Filename)
+		}
+	}
+	return cmp.Or(strings.Join(texts, "\n"), strings.Join(names, "\n"))
 }
 
 // musePersonalSessionKind classifies a session from its first user item.
@@ -496,13 +533,15 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 			sess.UserMessageCount++
 			if sess.UserMessageCount == 1 {
 				sess.SessionKind = musePersonalSessionKind(rec.Source, msg.Content)
-				if parent := musePersonalSubagentParent(rec.Source, msg.Content, h.SessionID); parent != "" {
+				parent, label := musePersonalSubagentFields(rec.Source, msg.Content, h.SessionID)
+				if parent != "" {
 					sess.ParentSessionID = "muse-personal:" + parent
 					sess.RelationshipType = RelSubagent
 				}
+				sess.SessionName = cmp.Or(label, musePersonalJobID(rec.Source, msg.Content))
 			}
 			if sess.FirstMessage == "" {
-				sess.FirstMessage = msg.Content
+				sess.FirstMessage = cmp.Or(musePersonalPreview(item.Parts), msg.Content)
 			}
 		}
 		messages = append(messages, msg)

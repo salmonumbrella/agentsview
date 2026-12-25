@@ -1,0 +1,3 @@
+{"type":"session_header","version":1,"session_id":"77777777-8888-4999-8aaa-bbbbbbbbbbbb","agent_id":"77777777-8888-4999-8aaa-bbbbbbbbbbbb","created_at":"2026-10-05T19:00:00.000000000+00:00"}
+{"type":"item","seq":0,"source":"scheduler.cron","created_at":"2026-10-05T19:00:00.100000000+00:00","item":{"type":"message_parts","role":"user","parts":[{"type":"text","text":"[WORKER TASK]\njob_id: kite-weather\nmode: task\n\nThe scheduled task is described below."}]}}
+{"type":"item","seq":1,"source":"runtime","created_at":"2026-10-05T19:00:10.000000000+00:00","item":{"type":"message","role":"assistant","text":"The synthetic wind is fair."}}
