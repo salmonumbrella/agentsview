@@ -8336,9 +8336,10 @@ schemas keep their existing ordering behavior.
   SHA-256 hashes were checked against the synthetic source packet on
   2026-11-02. The captures confirmed out-of-order physical writes for late
   finalized thinking, output records without metadata and additional unknown
-  index keys. The `edit` tool's arguments name the replaced and replacement
-  text `old_text` and `new_text`; the only evidence is
-  [issue 4733](https://github.com/kenn-io/agentsview/issues/4733).
+  index keys. [Issue 4733](https://github.com/kenn-io/agentsview/issues/4733)
+  and a Muse Personal assistant's report on 2026-12-25 of its own 466 `edit`
+  calls give the arguments as the strings `path`, `old_text` and `new_text`,
+  one replacement per call. Both are reports, not a checked capture.
 - **Usage and cost:** None emitted. `context_window_usage` is a context
   snapshot, not per-message usage. Internal `model_id` is not exposed as a
   public model name. Titles remain unknown, and the format has no structured
