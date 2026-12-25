@@ -404,6 +404,8 @@
   ],
   "subagent_inline_open_as_full_session": "フルセッションとして開く",
   "subagent_inline_open_session": "オープンセッション",
+  "peer_links_open_sending": "送信元のセッションを開く",
+  "peer_links_open_receiving": "受信先のセッションを開く",
   "subagent_inline_failed_to_load": "読み込めませんでした",
   "shared_failed_to_load": "読み込めませんでした",
   "subagent_inline_loading": "読み込み中...",

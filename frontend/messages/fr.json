@@ -404,6 +404,8 @@
   ],
   "subagent_inline_open_as_full_session": "Ouvrir en session complète",
   "subagent_inline_open_session": "Ouvrir la session",
+  "peer_links_open_sending": "Ouvrir la session émettrice",
+  "peer_links_open_receiving": "Ouvrir la session destinataire",
   "subagent_inline_failed_to_load": "Échec du chargement",
   "shared_failed_to_load": "Échec du chargement",
   "subagent_inline_loading": "Chargement...",

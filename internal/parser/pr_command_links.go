@@ -272,30 +272,40 @@ func ShellScript(command string) (string, bool) {
 }
 
 func shellCommand(args []*syntax.Word) (string, bool) {
-	words, literal := shellWords(args)
-	if len(words) < 3 || !literal[0] {
+	word := shellScriptWord(args)
+	if word == nil {
 		return "", false
+	}
+	return shellLiteral(word.Parts)
+}
+
+// shellScriptWord returns the literal script word that sh, bash or zsh runs
+// with -c, or nil.
+func shellScriptWord(args []*syntax.Word) *syntax.Word {
+	words, literal := shellWords(args)
+	if len(args) < 3 || !literal[0] {
+		return nil
 	}
 	switch path.Base(words[0]) {
 	case "sh", "bash", "zsh":
 	default:
-		return "", false
+		return nil
 	}
 	for i := 1; i < len(words); i++ {
 		if !literal[i] || !strings.HasPrefix(words[i], "-") || strings.HasPrefix(words[i], "--") {
-			return "", false
+			return nil
 		}
 		if strings.Contains(words[i][1:], "n") {
-			return "", false
+			return nil
 		}
 		if strings.Contains(words[i][1:], "c") {
 			if i+1 < len(words) && literal[i+1] {
-				return words[i+1], true
+				return args[i+1]
 			}
-			return "", false
+			return nil
 		}
 	}
-	return "", false
+	return nil
 }
 
 // MayContainPRCommand reports whether text could possibly hold a literal

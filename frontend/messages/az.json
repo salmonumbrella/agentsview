@@ -406,6 +406,8 @@
   ],
   "subagent_inline_open_as_full_session": "Tam sessiya kimi aç",
   "subagent_inline_open_session": "Sessiyanı aç",
+  "peer_links_open_sending": "Göndərən sessiyanı aç",
+  "peer_links_open_receiving": "Qəbul edən sessiyanı aç",
   "subagent_inline_failed_to_load": "Yükləmə uğursuz oldu",
   "shared_failed_to_load": "Yükləmə uğursuz oldu",
   "subagent_inline_loading": "Yüklənir...",

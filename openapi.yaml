@@ -6634,6 +6634,21 @@ components:
         - message_ordinal
         - call_index
       type: object
+    PeerlinkLink:
+      additionalProperties: false
+      properties:
+        agent:
+          type: string
+        ordinal:
+          format: int64
+          type: integer
+        session_id:
+          type: string
+      required:
+        - session_id
+        - agent
+        - ordinal
+      type: object
     PinMessageResponse:
       additionalProperties: false
       properties:
@@ -25566,6 +25581,113 @@ paths:
       summary: Pin message
       tags:
         - Pins
+  /api/v1/sessions/{id}/messages/{ordinal}/peers:
+    get:
+      operationId: get-api-v1-sessions-id-messages-ordinal-peers
+      parameters:
+        - description: Session ID
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Session ID
+            type: string
+        - description: Message ordinal
+          in: path
+          name: ordinal
+          required: true
+          schema:
+            description: Message ordinal
+            format: int64
+            minimum: 0
+            type: integer
+        - description: Tool call whose hc send receivers to find; omit to find the sender of a received message
+          explode: false
+          in: query
+          name: call_index
+          schema:
+            description: Tool call whose hc send receivers to find; omit to find the sender of a received message
+            format: int64
+            minimum: 0
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/PeerlinkLink"
+                type: array
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Service Unavailable
+        "504":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+          description: Gateway Timeout
+      summary: List sessions linked by a message sent between agents
+      tags:
+        - Sessions
   /api/v1/sessions/{id}/open:
     post:
       operationId: post-api-v1-sessions-id-open

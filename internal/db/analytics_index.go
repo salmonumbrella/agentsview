@@ -28,6 +28,11 @@ func ensureAnalyticsIndexLocked(ctx context.Context, w *writerHandle) error {
 			return fmt.Errorf("creating analytics metadata index: %w", err)
 		}
 	}
+	// Peer links find received messages by time across every session.
+	if _, err := w.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_messages_peer_timestamp
+		ON messages(timestamp) WHERE source_subtype = 'peer_message'`); err != nil {
+		return fmt.Errorf("creating peer message index: %w", err)
+	}
 	// Include tables not yet queried on this connection (0x10000), run
 	// ANALYZE where needed (0x02), and limit its samples (0x10). Analyzing
 	// only the new index can favor an un-analyzed, non-covering competitor.

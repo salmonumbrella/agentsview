@@ -26,6 +26,8 @@ import type {
   GetApiV1SessionsByIdFileReferencesPathParameters,
   GetApiV1SessionsByIdMdParams,
   GetApiV1SessionsByIdMdPathParameters,
+  GetApiV1SessionsByIdMessagesByOrdinalPeersParams,
+  GetApiV1SessionsByIdMessagesByOrdinalPeersPathParameters,
   GetApiV1SessionsByIdMessagesParams,
   GetApiV1SessionsByIdMessagesPathParameters,
   GetApiV1SessionsByIdPathParameters,
@@ -46,6 +48,7 @@ import type {
   OrdinalsResponse,
   PatchApiV1SessionsByIdLabelsPathParameters,
   PatchApiV1SessionsByIdRenamePathParameters,
+  PeerlinkLink,
   PostApiV1SessionsByIdMessagesChangesParams,
   PostApiV1SessionsByIdMessagesChangesPathParameters,
   PostApiV1SessionsByIdOpenPathParameters,
@@ -660,6 +663,42 @@ export const postApiV1SessionsByIdMessagesChanges = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
       body: JSON.stringify(messageChangesInputBody),
+    },
+  );
+};
+
+export const getGetApiV1SessionsByIdMessagesByOrdinalPeersUrl = (
+  { id, ordinal }: GetApiV1SessionsByIdMessagesByOrdinalPeersPathParameters,
+  params?: GetApiV1SessionsByIdMessagesByOrdinalPeersParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/sessions/${encodeURIComponent(String(id))}/messages/${encodeURIComponent(String(ordinal))}/peers?${stringifiedParams}`
+    : `/api/v1/sessions/${encodeURIComponent(String(id))}/messages/${encodeURIComponent(String(ordinal))}/peers`;
+};
+
+/**
+ * @summary List sessions linked by a message sent between agents
+ */
+export const getApiV1SessionsByIdMessagesByOrdinalPeers = async (
+  { id, ordinal }: GetApiV1SessionsByIdMessagesByOrdinalPeersPathParameters,
+  params?: GetApiV1SessionsByIdMessagesByOrdinalPeersParams,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<PeerlinkLink[]> => {
+  return orvalFetch<PeerlinkLink[]>(
+    getGetApiV1SessionsByIdMessagesByOrdinalPeersUrl({ id, ordinal }, params),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };

@@ -1246,6 +1246,7 @@
                 content={item.message.content}
                 timestamp={item.message.timestamp}
                 ordinal={item.message.ordinal}
+                sessionId={item.message.session_id}
               />
             {:else}
               <MessageContent

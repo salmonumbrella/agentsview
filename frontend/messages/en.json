@@ -404,6 +404,8 @@
   ],
   "subagent_inline_open_as_full_session": "Open as full session",
   "subagent_inline_open_session": "Open session",
+  "peer_links_open_sending": "Open sending session",
+  "peer_links_open_receiving": "Open receiving session",
   "subagent_inline_failed_to_load": "Failed to load",
   "shared_failed_to_load": "Failed to load",
   "subagent_inline_loading": "Loading...",

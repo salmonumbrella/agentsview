@@ -7,14 +7,16 @@
   import { searchBlock } from "../../search/session-block.svelte.js";
   import { searchCollapsed } from "../../search/component-state.js";
   import { inSessionSearch } from "../../stores/inSessionSearch.svelte.js";
+  import PeerSessionLinks from "../content/PeerSessionLinks.svelte";
 
   interface Props {
     subtype: string;
     content: string;
     timestamp: string;
     ordinal?: number;
+    sessionId?: string;
   }
-  let { subtype, content, timestamp, ordinal }: Props = $props();
+  let { subtype, content, timestamp, ordinal, sessionId }: Props = $props();
   let searchKey = $derived(subtype === "peer_message" && ordinal !== undefined ? blockKey(ordinal, "system", 0) : undefined);
   let userCollapsed = $state(true);
   let overrideSeq = $state(-1);
@@ -56,6 +58,9 @@
     <span class="timestamp">
       &middot; {formatTimestamp(timestamp, ui.alwaysShowYear)}
     </span>
+  {/if}
+  {#if subtype === "peer_message" && sessionId && ordinal !== undefined && content.startsWith("<hc from=")}
+    <PeerSessionLinks {sessionId} {ordinal} row={content} />
   {/if}
   {#if preview}
     <Disclosure variant="plain" open={!collapsed} summaryAttributes={{ onclick: (event) => {

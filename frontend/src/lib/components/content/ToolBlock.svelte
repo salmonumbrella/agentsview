@@ -4,6 +4,7 @@
   import { onDestroy, type Snippet } from "svelte";
   import type { DbToolCall as ToolCall } from "../../api/generated/index.js";
   import DocbankMatches from "./DocbankMatches.svelte";
+  import PeerSessionLinks from "./PeerSessionLinks.svelte";
   import SubagentInline from "./SubagentInline.svelte";
   import ToolResultImages from "./ToolResultImages.svelte";
   import { bashCommandText, toolCopyText } from "../../utils/tool-params.js";
@@ -354,6 +355,9 @@
     {/if}
   {/if}
   {#if subagentSessionId}<SubagentInline sessionId={subagentSessionId} />{/if}
+  {#if toolCall?.category === "Bash" && toolCall.input_json?.includes("hc") && toolCall.input_json.includes("send")}
+    <PeerSessionLinks {sessionId} {ordinal} callIndex={toolCall.call_index ?? 0} row={toolCall} />
+  {/if}
 </div>
 
 <style>

@@ -825,6 +825,40 @@ inline without leaving the parent session. Messages load on demand when you
 expand the section, showing the full subagent conversation with role labels and
 timestamps.
 
+### Messages between agents
+
+When one agent sends another text with [herdr](https://github.com/herdrdev/herdr-core)'s
+`hc send`, the local app links the two transcripts. The shell call shows **Open
+receiving session**, and the received message's card shows **Open sending
+session**. Each link names the other agent and session and opens it at that
+message. Neither session becomes a subagent of the other.
+
+A link appears only when one send and one received message can pair with nothing
+else: the text is identical, the message arrives no more than 10 minutes after
+the call, and the two are in different sessions. Trashed sessions and history a
+fork copied do not count. No link appears when the other side is ambiguous, such
+as the same short text sent by two sessions, or a loop that sends one text to
+several terminals.
+
+AgentsView reads the sent text from the shell call without running it, so there
+is no link when:
+
+- the text comes from a variable, backticks, or a substitution other than
+  `"$(cat <<'EOF' ... EOF)"`;
+- JavaScript builds the command, or a Codex code-mode script branches, loops, or
+  calls tools other than `exec_command` and `apply_patch`;
+- `hc send` sits in a script file, or in shell the parser cannot read;
+- the same text is sent again within 10 minutes;
+- Claude Code recorded the received message inside `pasted_content`.
+
+One wrong link is possible. If the session that really sent a message did so in a
+way AgentsView cannot read, and another session has a readable `hc send` of the
+same text within the 10 minutes, that call gets the link, even if it never ran.
+
+Links come from the local SQLite archive and are worked out when a row is shown,
+so a session archived later appears after you reopen this one. Servers reading
+PostgreSQL or ClickHouse show the messages without links.
+
 ### Tool call groups
 
 Consecutive tool-only assistant messages collapse into compact "N tool calls"

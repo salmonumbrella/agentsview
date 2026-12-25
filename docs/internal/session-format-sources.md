@@ -190,6 +190,20 @@ stays the user's, except one that both starts and ends with it. The `<hc>` tag
 without `from` is a status note from hc itself and is unaffected. No recorded
 receiving transcript backs this; the fixtures are synthetic.
 
+The sending side is a shell call running `hc send`.
+[`SendParams`](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/api/types.rs)
+(checked 2026-12-25) takes exactly a terminal and a text, plus `--force`,
+`--wait`, `--if`, and `--timeout`;
+[`Cli`](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/herdr-core/src/cli.rs)
+also accepts `--json` before the command. The command reads no stdin or file and
+prints no session ID or text, so the archive pairs a send with a received
+message by their text and times. `tagged` wraps the text unchanged, and writes
+no tag when notes are off, when either side does not report its status, or for a
+send to itself, so those messages cannot be linked. Delivery waits for the
+terminal to be quiet and for a person's unfinished draft, so a message can trail
+its call. The 10-minute pairing limit is AgentsView's own choice; the producer
+bounds neither the script before the send nor the receiver's queue.
+
 ## Claude Code (`claude`)
 
 - **Recorded rewinds (Claude Code 2.1.357):** In an interactive recording, both a rewind to the first prompt and a later-turn rewind wrote a `last-prompt` record with `explicit: true` and an all-zero `leafUuid` after the replacement prompt and its attachments. The replacement shared the discarded prompt’s parent, including a null parent for the first prompt.
