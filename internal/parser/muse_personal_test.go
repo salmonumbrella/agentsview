@@ -29,6 +29,7 @@ func TestMusePersonalFixture(t *testing.T) {
 		assert.Empty(t, result.Session.UsageEvents)
 		assert.Empty(t, result.Session.ParentSessionID)
 		assert.Empty(t, result.Session.SessionName)
+		assert.Equal(t, "muse_personal", result.Session.Project)
 		if result.Session.SourceSessionID == "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" {
 			assert.Equal(t, SessionKindMuseBackground, result.Session.SessionKind, "the fixture's run opens with a scheduler.cron user item")
 		} else {

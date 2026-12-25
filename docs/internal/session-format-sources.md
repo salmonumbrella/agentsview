@@ -8379,6 +8379,8 @@ schemas keep their existing ordering behavior.
   version-1 header identity. Recognized future transcript versions and
   duplicate session identities leave discovery incomplete so they cannot
   authorize raw custody tombstones. Sessions use `muse-personal:<session_id>`.
+  The format records no working folder, so every session uses the fixed project
+  `muse_personal`.
   Visible assistant commentary participates in dialogue search and export. The
   first user item, in sequence order, classifies the session. Scheduled and
   upkeep sources are stored as `session_kind` `muse-background` and count as

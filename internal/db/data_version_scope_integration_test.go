@@ -2552,10 +2552,10 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 			engine.Close()
 			const id = "muse-personal:11111111-2222-4333-8444-555555555555"
 
-			// Reproduce the version-192 archive: the parser left every Muse
-			// Personal session unclassified and without a relationship.
+			// Reproduce an older archive: the parser left every Muse Personal
+			// session unclassified, without a relationship or project.
 			require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `UPDATE sessions SET session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
+				_, err := tx.ExecContext(ctx, `UPDATE sessions SET project = '', session_kind = '', is_automated = 0, relationship_type = '', parser_relationship_type = NULL, parent_session_id = NULL, parser_parent_session_id = NULL WHERE id = ?`, id)
 				return err
 			}))
 			require.NoError(t, database.SetSessionDataVersion(ctx, id, version-1))
@@ -2579,6 +2579,7 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 			sess, err := database.GetSession(ctx, id)
 			require.NoError(t, err)
 			require.NotNil(t, sess)
+			assert.Equal(t, "muse_personal", sess.Project)
 			assert.Equal(t, tc.wantKind, sess.SessionKind)
 			assert.Equal(t, tc.wantAutomated, sess.IsAutomated)
 			assert.Equal(t, tc.wantRelationship, sess.RelationshipType)
