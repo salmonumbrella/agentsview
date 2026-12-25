@@ -311,6 +311,47 @@ func TestMusePersonalOccurrencePairing(t *testing.T) {
 	}
 }
 
+func TestMusePersonalShellResultText(t *testing.T) {
+	t.Parallel()
+	const listing = `{"cwd":"/home/me","durationMs":12,"exitCode":0,"stdout":"blue.txt\nred.txt\n"}`
+	for _, tc := range []struct {
+		name, tool, output, want string
+		unchanged                bool
+	}{
+		{"finished exec", "exec", listing, "blue.txt\nred.txt\n", false},
+		{"stdout then stderr and exit code", "exec", `{"exitCode":2,"stdout":"blue.txt","stderr":"no attic\n"}`, "blue.txt\nno attic\n[exit code 2]", false},
+		{"failed without output", "exec", `{"exitCode":1,"stdout":"","stderr":""}`, "[exit code 1]", false},
+		{"finished process poll", "process.poll", `{"status":"completed","exitCode":-1,"stdout":"built","stderr":""}`, "built\n[exit code -1]", false},
+		{"succeeded without output", "exec", `{"exitCode":0,"stdout":""}`, "", false},
+		{"background start", "exec", `{"status":"running","sessionId":"proc_synthetic","note":"Synthetic note."}`, "", true},
+		{"plain text", "exec", "blue.txt\n", "", true},
+		{"broken JSON", "exec", `{"exitCode":0,"stdout":"blue`, "", true},
+		{"missing exit code", "exec", `{"stdout":"blue.txt\n"}`, "", true},
+		{"null exit code", "exec", `{"exitCode":null,"stdout":"blue.txt\n"}`, "", true},
+		{"missing stdout", "exec", `{"exitCode":1,"stderr":"no attic\n"}`, "", true},
+		{"stdout not a string", "exec", `{"exitCode":0,"stdout":3}`, "", true},
+		{"another tool", "read", listing, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := tc.want
+			if tc.unchanged {
+				want = tc.output
+			}
+			p, _ := musePersonalTestProvider(t,
+				musePersonalTestItem(0, fmt.Sprintf(`{"type":"function_call","call_id":"a","name":%q,"arguments":"{}"}`, tc.tool))+
+					musePersonalTestItem(1, fmt.Sprintf(`{"type":"function_call_output","call_id":"a","output":%q,"success":false}`, tc.output)))
+			out := musePersonalTestParse(t, p)
+			require.Len(t, out.Results, 1)
+			msgs := out.Results[0].Result.Messages
+			require.Len(t, msgs, 1)
+			require.Len(t, msgs[0].ToolCalls[0].ResultEvents, 1)
+			assert.Equal(t, want, msgs[0].ToolCalls[0].ResultEvents[0].Content)
+			assert.Equal(t, "error", msgs[0].ToolCalls[0].ResultEvents[0].Status, "status follows success")
+		})
+	}
+}
+
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
 	t.Parallel()
 	one := musePersonalTestItem(9, `{"type":"message","role":"user","text":"first"}`)

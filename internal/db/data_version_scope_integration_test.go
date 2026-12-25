@@ -2595,6 +2595,54 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 	}
 }
 
+func TestMusePersonalShellResultUpgradeReparsesInPlace(t *testing.T) {
+	t.Cleanup(db.EmptyDataVersionScopesAfterForTest(283))
+	ctx := t.Context()
+	database := dbtest.OpenTestDB(t)
+	root := t.TempDir()
+	rel := filepath.Join("agent-77777777-2222-4333-8444-999999999999", "sessions", "77777777-2222-4333-8444-999999999999.jsonl")
+	data, err := os.ReadFile(filepath.Join("..", "parser", "testdata", "data-version-corpus", "muse-personal", rel))
+	require.NoError(t, err)
+	dbtest.WriteTestFile(t, filepath.Join(root, rel), data)
+	cfg := sync.EngineConfig{Machine: "local", AgentDirs: map[parser.AgentType][]string{parser.AgentMusePersonal: {root}}, DisableFilesystemProjectDiscovery: true}
+	engine := sync.NewEngine(ctx, database, cfg)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+	engine.Close()
+
+	// Reproduce the version-282 archive, which stored the JSON payload.
+	const id = "muse-personal:77777777-2222-4333-8444-999999999999"
+	const payload = `{"cwd":"/home/me","durationMs":12,"exitCode":0,"stdout":"blue.txt\nred.txt\n"}`
+	msgs, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, msgs, 6)
+	call := &msgs[1].ToolCalls[0]
+	call.ResultContent, call.ResultContentLength = payload, len(payload)
+	require.Len(t, call.ResultEvents, 1)
+	call.ResultEvents[0].Content, call.ResultEvents[0].ContentLength = payload, len(payload)
+	require.NoError(t, database.ReplaceSessionMessages(ctx, id, msgs))
+	require.NoError(t, database.SetSessionDataVersion(ctx, id, 282))
+	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "PRAGMA user_version=282")
+		return err
+	}))
+	path := database.Path()
+	require.NoError(t, database.Close())
+	database, err = db.OpenIsolated(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	_, fullRebuild, _, err := db.ArchiveResyncState(ctx, path)
+	require.NoError(t, err)
+	assert.False(t, fullRebuild)
+	engine = sync.NewEngine(ctx, database, cfg)
+	t.Cleanup(engine.Close)
+	require.Equal(t, 1, engine.SyncAll(ctx, nil).Synced)
+
+	msgs, err = database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, msgs, 6, "the reparse keeps the session identity and messages")
+	assert.Equal(t, "blue.txt\nred.txt\n", msgs[1].ToolCalls[0].ResultContent)
+}
+
 func TestClaudeToolResultImageUpgradeReparsesAndIndexes(t *testing.T) {
 	scope := db.ScopedDataVersionProviders(188, 189)
 	assert.Contains(t, scope, parser.AgentClaude)
