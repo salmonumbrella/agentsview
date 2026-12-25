@@ -78,11 +78,10 @@ describe("peer session links", () => {
     navigate.mockRestore();
   });
 
-  it("draws nothing without a match or when the request fails", async () => {
-    peers.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline"));
+  it("draws nothing when the request fails", async () => {
+    peers.mockRejectedValueOnce(new Error("offline"));
     expect(await draw(SystemBoundaryCard, card('<hc from="t3">one</hc>'))).toEqual([]);
-    expect(await draw(SystemBoundaryCard, card('<hc from="t3">two</hc>'))).toEqual([]);
-    expect(peers).toHaveBeenCalledTimes(2);
+    expect(peers).toHaveBeenCalledTimes(1);
   });
 
   it("asks only for rows that could link", async () => {

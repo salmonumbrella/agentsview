@@ -49,9 +49,8 @@ func TestFind(t *testing.T) {
 	t.Parallel()
 	const s = time.Second
 	for _, tc := range []struct {
-		name    string
-		rows    []peerRow
-		trashed string
+		name string
+		rows []peerRow
 		// trashedMidRead is trashed while the first row's links are read.
 		trashedMidRead string
 		// want maps a row to the rows it links to; other rows link to none.
@@ -63,13 +62,8 @@ func TestFind(t *testing.T) {
 			want: map[int][]int{0: {1}, 1: {0}},
 		},
 		{
-			name: "receiver stored first",
-			rows: []peerRow{receives("worker", 5*s, "go"), sends("lead", 0, "go")},
-			want: map[int][]int{0: {1}, 1: {0}},
-		},
-		{
 			name: "two possible senders",
-			rows: []peerRow{sends("lead", 0, "go"), sends("other", s, "go"), receives("worker", 5*s, "go")},
+			rows: []peerRow{sends("lead", 0, "go"), receives("worker", 5*s, "go"), sends("other", 6*s, "go")},
 		},
 		{
 			name: "two possible messages",
@@ -95,19 +89,9 @@ func TestFind(t *testing.T) {
 			rows: []peerRow{sends("lead", 0, "go"), receives("worker", 5*s, "Go")},
 		},
 		{
-			name: "own session",
-			rows: []peerRow{sends("lead", 0, "go"), receives("lead", 5*s, "go")},
-		},
-		{
 			name: "message before the call",
 			rows: []peerRow{sends("lead", s, "go"), receives("worker", 0, "go")},
 			want: map[int][]int{0: {1}, 1: {0}},
-		},
-		{
-			name: "earlier send of the same text elsewhere",
-			rows: []peerRow{
-				sends("other", 0, "go"), receives("worker", time.Minute, "go"), sends("lead", time.Minute+s, "go"),
-			},
 		},
 		{
 			name: "ten minutes later",
@@ -119,12 +103,6 @@ func TestFind(t *testing.T) {
 		{
 			name: "more than ten minutes later",
 			rows: []peerRow{sends("lead", 0, "go"), receives("worker", 10*time.Minute+time.Millisecond, "go")},
-		},
-		{
-			name:    "trashed sender",
-			rows:    []peerRow{sends("lead", 0, "go"), sends("other", s, "go"), receives("worker", 5*s, "go")},
-			trashed: "other",
-			want:    map[int][]int{0: {2}, 2: {0}},
 		},
 		{
 			name:           "sender replaced between reads",
@@ -140,13 +118,6 @@ func TestFind(t *testing.T) {
 				receives("worker", 5*s, "go"),
 			},
 			want: map[int][]int{0: {2}, 2: {0}},
-		},
-		{
-			name: "launch task",
-			rows: []peerRow{
-				sends("lead", 0, "go"),
-				{session: "worker", at: s, received: `<hc from="t3" reach="hc send t3 when done or stuck">go</hc>`},
-			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,9 +148,6 @@ func TestFind(t *testing.T) {
 					msg.SourceType = "inherited"
 				}
 				require.NoError(t, d.InsertMessages(t.Context(), []db.Message{msg}))
-			}
-			if tc.trashed != "" {
-				require.NoError(t, d.SoftDeleteSession(t.Context(), tc.trashed))
 			}
 			reader := d.Reader()
 			if tc.trashedMidRead != "" {

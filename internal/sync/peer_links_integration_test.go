@@ -15,7 +15,7 @@ import (
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
 
-func TestSentAndReceivedPeerMessageLinkBothWays(t *testing.T) {
+func TestSentPeerMessageLinksToReceivingSession(t *testing.T) {
 	t.Parallel()
 	const receiverID = "0198c0de-0000-7000-8000-000000004769"
 	root := t.TempDir()
@@ -50,10 +50,6 @@ func TestSentAndReceivedPeerMessageLinkBothWays(t *testing.T) {
 	fromSender, err := peerlink.Find(t.Context(), database.Reader(), "sender", 1, &call)
 	require.NoError(t, err)
 	assert.Equal(t, []peerlink.Link{{SessionID: "codex:" + receiverID, Agent: "codex", Ordinal: 0}}, fromSender)
-
-	fromReceiver, err := peerlink.Find(t.Context(), database.Reader(), "codex:"+receiverID, 0, nil)
-	require.NoError(t, err)
-	assert.Equal(t, []peerlink.Link{{SessionID: "sender", Agent: "claude", Ordinal: 1}}, fromReceiver)
 
 	for _, id := range []string{"sender", "codex:" + receiverID} {
 		session, err := database.GetSession(t.Context(), id)

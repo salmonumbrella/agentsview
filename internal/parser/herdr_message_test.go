@@ -12,12 +12,13 @@ import (
 
 func TestIsHerdrPeerMessage(t *testing.T) {
 	t.Parallel()
+	const launch = `<hc from="t3 lead" reach="hc send t3 when done or stuck">Review x.rs</hc>`
 	for _, tc := range []struct {
 		name, content string
 		want          bool
 	}{
 		{"report", `<hc from="t7 review">Two bugs in x.rs</hc>`, true},
-		{"launch with reach", `<hc from="t3 lead" reach="hc send t3 when done or stuck">Review x.rs</hc>`, true},
+		{"launch with reach", launch, true},
 		{"another machine", `<hc from="buildbox/t7">done</hc>`, true},
 		{"multiline text holding the closing tag", "<hc from=\"t7\">Ends with </hc>\nand goes on.</hc>", true},
 		{"surrounding whitespace", "\n<hc from=\"t7\">done</hc>\n", true},
@@ -30,6 +31,13 @@ func TestIsHerdrPeerMessage(t *testing.T) {
 	} {
 		assert.Equal(t, tc.want, isHerdrPeerMessage(tc.content), tc.name)
 	}
+
+	text, ok := HerdrPeerText("\n<hc from=\"t7\"> Ends with </hc>\nand goes on. </hc>\n")
+	assert.True(t, ok)
+	assert.Equal(t, " Ends with </hc>\nand goes on. ", text)
+	// No hc send wrote a launch task.
+	_, ok = HerdrPeerText(launch)
+	assert.False(t, ok)
 }
 
 func TestClaudeHerdrPeerMessageRows(t *testing.T) {
