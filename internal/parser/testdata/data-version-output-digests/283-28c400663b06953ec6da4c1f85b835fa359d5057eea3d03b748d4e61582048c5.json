@@ -1,7 +1,7 @@
 {
   "version": 283,
   "bump": true,
-  "digest": "c05c91564d0dc8dad0f7081bddc9b02627799cb1c91690686dd90a740ab4a4ea",
+  "digest": "28c400663b06953ec6da4c1f85b835fa359d5057eea3d03b748d4e61582048c5",
   "providers": {
     "aider": {
       "myrepo/.aider.chat.history.md": "1a3b13db6b81ec6945d4f0fcad8d8e31b047eeee77b36211446d7c98a34f9e3f",
@@ -241,7 +241,7 @@
       "agent-22222222-3333-4444-8555-666666666666/sessions/22222222-3333-4444-8555-666666666666.jsonl": "5bef18a90d6942304ab5ca1d4ae6228e5d3bb1ff73af7e76ba8309d6746fad43",
       "agent-44444444-5555-4666-8777-888888888888/sessions/44444444-5555-4666-8777-888888888888.jsonl": "9ea7041fe118e4a40e9520763288ba86fadbaa6eeb21b0c4de44a7acfb6e2f52",
       "agent-55555555-6666-4777-8888-999999999999/sessions/55555555-6666-4777-8888-999999999999.jsonl": "184a9fadd07113dd8a24c96e330516a7f90e146bf1367d063d550c410ac87efb",
-      "agent-99999999-aaaa-4bbb-8ccc-dddddddddddd/sessions/99999999-aaaa-4bbb-8ccc-dddddddddddd.jsonl": "0ae8c6cdc372e5533e04b0c5bafe1900edbb7cf4df0538aa2b60d622687a788b",
+      "agent-99999999-aaaa-4bbb-8ccc-dddddddddddd/sessions/99999999-aaaa-4bbb-8ccc-dddddddddddd.jsonl": "9e1f170d68d8cbcb1266b16c035810d2adf6ef37ecbb2ad4495208797d50cf35",
       "agent-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/sessions/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl": "dd48e14f8be45cb4a4148524f3386b54c119422953ee4bb4f85a4040152365cf"
     },
     "omnigent": {

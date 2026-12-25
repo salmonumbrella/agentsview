@@ -268,24 +268,25 @@ func musePersonalSessionKind(source, content string) string {
 
 // musePersonalWidgetMarker is where Muse draws a widget's buttons or card
 // inside a reply.
-var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:([^\]]+)\]\]`)
+var musePersonalWidgetMarker = regexp.MustCompile(`\[\[hatch_widget:([^\[\]\s]+)\]\]`)
 
-// musePersonalOptionList writes create_options choices as a Markdown list.
+// musePersonalOptionList writes create_options choices one per line. A
+// Markdown list would turn a label such as "[x] Confirm" into a checkbox.
 func musePersonalOptionList(arguments string) string {
 	var lines []string
 	for _, option := range gjson.Get(arguments, "options").Array() {
-		lines = append(lines, "- "+option.Str)
+		lines = append(lines, "• "+option.Str)
 	}
 	return strings.Join(lines, "\n")
 }
 
 // musePersonalShowWidgets replaces each widget marker with that widget's list,
-// or a short label when there is none. The blank lines keep the list apart from
-// the surrounding text in Markdown.
+// or a short label when there is none. The newlines keep the list apart from
+// any text on the marker's line.
 func musePersonalShowWidgets(text string, lists map[string]string) string {
 	return musePersonalWidgetMarker.ReplaceAllStringFunc(text, func(marker string) string {
-		if list := lists[musePersonalWidgetMarker.FindStringSubmatch(marker)[1]]; list != "" {
-			return "\n\n" + list + "\n\n"
+		if list := lists[marker[len("[[hatch_widget:"):len(marker)-2]]; list != "" {
+			return "\n" + list + "\n"
 		}
 		return "[Widget]"
 	})
@@ -509,7 +510,7 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 					}
 					call := &messages[candidates[0]].ToolCalls[0]
 					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
-					if call.ToolName == "create_options" {
+					if call.ToolName == "create_options" && item.Success {
 						widgetLists[gjson.Get(item.Output, "widget_id").Str] = musePersonalOptionList(call.InputJSON)
 					}
 					delete(pending, item.CallID)

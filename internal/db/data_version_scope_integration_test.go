@@ -2540,7 +2540,7 @@ func TestMusePersonalRunCategoryUpgradeReparsesInPlace(t *testing.T) {
 		{"runtime-subagent", parser.SessionKindNonInteractive, false, string(parser.RelSubagent), "muse-personal:77777777-8888-4999-8aaa-bbbbbbbbbbbb", 1, ""},
 		// Data version 283: a reply stored with its raw widget marker gets
 		// the choices. This case reads the digest corpus.
-		{"widget-options", "", false, "", "", 1, "Pick a kite:\n\n\n- Red\n- Blue\n\n"},
+		{"widget-options", "", false, "", "", 1, "Pick a kite:\n\n• Red\n• Blue\n"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ctx := t.Context()
