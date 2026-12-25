@@ -83,7 +83,6 @@ func TestMusePersonalSourceSessionKind(t *testing.T) {
 		// Delegated browser work and subagent runs are headless workers.
 		{"runtime-browser-input", SessionKindNonInteractive, 1},
 		{"runtime-subagent", SessionKindNonInteractive, 1},
-		// The copied "Tell me about kites." prompt is not counted.
 		{"runtime-carry-out", SessionKindNonInteractive, 2},
 		{"runtime-task-updates", SessionKindNonInteractive, 1},
 		// Conversations with the person. A context item can come before the
