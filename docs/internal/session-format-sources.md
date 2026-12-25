@@ -232,9 +232,14 @@ carry no header and count as typed.
   started it and that call's own `tool_result`; the
   `data-version-corpus/claude/project/launched_run.jsonl` fixture covers both.
   Runs started through `hc run` count too: its options are those `hc run --help`
-  lists (hc 0.1.23, checked 2026-12-24), a single argument runs as a shell line,
-  and its output keeps the text without colour codes. The `hc_run_launch.jsonl`
-  fixture beside it covers this.
+  lists and the hidden `--die-with-parent` (hc 0.1.23, checked 2026-12-24), a
+  single argument runs as a shell line, and its output keeps the text without
+  colour codes. With `--json`, hc puts the program's output inside one JSON line,
+  and sync doesn't read a session ID there. It prints only the end of long output
+  (about the last 1,100 lines, at most 50,000 bytes), so a long Codex run can
+  lose the `session id:` line and stay unlinked. A `claude --session-id` in the
+  command links either way. The `hc_run_launch.jsonl` fixture beside it covers
+  an `hc run` launch.
 
 - **Modified-time refresh without a write (observed 2026-11-15):** On a machine
   running Claude Code 2.1.325, four transcripts of open sessions received new

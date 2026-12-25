@@ -1,0 +1,9 @@
+{
+  "version": 282,
+  "digest": "093399a8e730df0a6d4b6772d6716746651b47b1caf1b1e7b88ae2330c659190",
+  "providers": {
+    "claude": {
+      "project/hc_run_launch.jsonl": "2b264a59c231806d4e8792439d151a4a4dec02eb8c90e9e4d6d1294642f2fb2a"
+    }
+  }
+}

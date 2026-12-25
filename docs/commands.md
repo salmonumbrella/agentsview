@@ -2996,11 +2996,15 @@ launchers link to the thread. Codex requires you to trust a new hook in
 Without the hook, sync links a `codex exec` or `claude -p` run, including one
 started through `hc run`, to the session whose shell call started it when that
 same call shows the run's session ID: the `session id:` line or `thread.started`
-event Codex prints, or a `--session-id` or JSON `session_id` from Claude. A call
-that starts several runs or shows conflicting IDs links nothing, an ID that
-appears only in another call's output links nothing, a resumed run
-(`codex exec resume`, `claude --resume` or `--continue`) links nothing, and a
-link the hook recorded stays.
+event Codex prints, or a `--session-id` or JSON `session_id` from Claude. With
+`--json`, hc puts the program's output inside one JSON line, and sync doesn't
+read a session ID there. `hc run` also prints only the end of long output (about
+the last 1,100 lines, at most 50,000 bytes), so a long Codex run can lose the
+`session id:` line and stay unlinked. A `claude --session-id` in the command
+links either way. A call that starts several runs or shows conflicting IDs links
+nothing, an ID that appears only in another call's output links nothing, a
+resumed run (`codex exec resume`, `claude --resume` or `--continue`) links
+nothing, and a link the hook recorded stays.
 
 A ClickHouse sidebar hides automated launched runs.
 

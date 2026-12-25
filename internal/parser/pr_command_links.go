@@ -201,7 +201,8 @@ func prCommandFlags(command string, repo *string) *pflag.FlagSet {
 }
 
 // unwrapPRCommand removes execution wrappers whose arguments have fixed roles.
-func unwrapPRCommand(args []*syntax.Word, canceled func() bool) []*syntax.Word {
+// pastHC also looks past `hc run`, which only finding launched runs does.
+func unwrapPRCommand(args []*syntax.Word, canceled func() bool, pastHC bool) []*syntax.Word {
 	words, literal := shellWords(args)
 	for at := 0; at < len(args) && (canceled == nil || !canceled()); {
 		if !literal[at] {
@@ -233,14 +234,18 @@ func unwrapPRCommand(args []*syntax.Word, canceled func() bool) []*syntax.Word {
 			}
 			at = i + 1
 		case "hc":
-			if at+1 >= len(words) || !literal[at+1] || words[at+1] != "run" {
+			run := at + 1
+			if run < len(words) && literal[run] && words[run] == "--json" {
+				run++
+			}
+			if !pastHC || run >= len(words) || !literal[run] || words[run] != "run" {
 				return args[at:]
 			}
-			i := hcRunProgram(args[at:], words[at:], literal[at:])
+			i := hcRunProgram(args[run:], words[run:], literal[run:])
 			if i < 0 {
 				return nil
 			}
-			at += i
+			at = run + i
 			// hc runs a single argument as a shell line.
 			if at == len(args)-1 {
 				word := func(value string) *syntax.Word {
@@ -266,11 +271,12 @@ func wrappedCommandStart(words []string, literal []bool) int {
 	return i
 }
 
-// hcRunProgram returns where the program starts in an `hc run` call, after
-// the options listed by `hc run --help` (hc 0.1.23). It returns -1 for an
-// unknown option or an option word that may not stay one argument.
+// hcRunProgram takes the words of an `hc run` call from `run` on and returns
+// where the program starts, after the options `hc run --help` lists and the
+// hidden --die-with-parent (hc 0.1.23). It returns -1 for an unknown option,
+// a switch with a value, or an option word that may not stay one argument.
 func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
-	i := 2
+	i := 1
 	for i < len(args) {
 		option := words[i]
 		if !literal[i] {
@@ -294,7 +300,10 @@ func hcRunProgram(args []*syntax.Word, words []string, literal []bool) int {
 				}
 				i++
 			}
-		case "--json", "--no-parent", "--no-notify", "--outlive-parent", "--rm", "--keep", "--bg":
+		case "--json", "--no-parent", "--no-notify", "--outlive-parent", "--die-with-parent", "--rm", "--keep", "--bg":
+			if attached {
+				return -1
+			}
 		default:
 			return -1
 		}
@@ -428,7 +437,7 @@ func analyzePRCommand(ctx context.Context, command string, hostUnknown bool, dep
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		args := unwrapPRCommand(call.Args, func() bool { return ctx.Err() != nil })
+		args := unwrapPRCommand(call.Args, func() bool { return ctx.Err() != nil }, false)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

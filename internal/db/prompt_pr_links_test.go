@@ -854,18 +854,17 @@ func TestPRLinksBackfillRecomputesCombinedShortFlagCommands(t *testing.T) {
 		{SessionID: id, Ordinal: 1, Role: "assistant", ToolCalls: []ToolCall{
 			{ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"gh pr merge 12 -R owner/repo -sd"}`},
 			{ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"gh pr view -R owner/repo -- 13"}`},
-			{ToolName: "Bash", Category: "Bash", InputJSON: `{"command":"hc run gh pr view 14 -R owner/repo"}`},
 		}},
 	}))
 
-	// Simulate an archive that already finished derivation version 2 without
-	// extracting these gh pr commands.
+	// Simulate an archive that already finished derivation version 1 without
+	// extracting combined-flag or post-terminator gh pr commands.
 	require.NoError(t, d.Update(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET pr_links='' WHERE id=?`, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO stats(key, value) VALUES (?, 2)
+			`INSERT INTO stats(key, value) VALUES (?, 1)
 			 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 			prLinksDerivationVersionKey,
 		); err != nil {
@@ -889,7 +888,6 @@ func TestPRLinksBackfillRecomputesCombinedShortFlagCommands(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"https://github.com/owner/repo/pull/12",
 		"https://github.com/owner/repo/pull/13",
-		"https://github.com/owner/repo/pull/14",
 	}, prLinkURLs(stored.PRLinks))
 
 	filter, err := ParsePRFilter("owner/repo#12")

@@ -23,8 +23,6 @@ func TestPushTargets(t *testing.T) {
 		{"real then opaque login shell", `git push --porcelain origin feature && bash -lc "$CMD"`, "=\tHEAD:refs/heads/feature\t[up to date]\nTo https://github.com/example/project.git\n \tHEAD:refs/heads/dry\tabc1234..def5678", nil},
 		{"literal login shell", `bash -lc 'git push --porcelain origin feature'`, porcelain, good},
 		{"literal wrapped shell", `env bash -c 'git push --porcelain origin feature'`, porcelain, good},
-		{"hc run shell line", `hc run 'git push --porcelain origin feature'`, porcelain, good},
-		{"real then opaque hc run line", `git push --porcelain origin feature && hc run "$CMD"`, "=\tHEAD:refs/heads/feature\t[up to date]\nTo https://github.com/example/project.git\n \tHEAD:refs/heads/dry\tabc1234..def5678", nil},
 		{"quoted refspec", `git push --porcelain origin "HEAD:refs/heads/$BRANCH"`, porcelain, good},
 		{"quoted cwd", `git -C "$DIR" push --porcelain`, porcelain, good},
 		{"dynamic non-push", `git add $FILES && git push --porcelain origin feature`, porcelain, good},

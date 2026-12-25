@@ -34,7 +34,7 @@ func PushTargets(command, output string) []PushTarget {
 			if !ok {
 				return true
 			}
-			if inner, ok := shellCommand(unwrapPRCommand(call.Args, nil)); ok {
+			if inner, ok := shellCommand(unwrapPRCommand(call.Args, nil, false)); ok {
 				scan(inner, depth+1)
 				return true
 			}
@@ -47,7 +47,7 @@ func PushTargets(command, output string) []PushTarget {
 				}
 			}
 			if git < 0 {
-				unsafe = unsafe || pushScriptUnknown(unwrapPRCommand(call.Args, nil))
+				unsafe = unsafe || pushScriptUnknown(unwrapPRCommand(call.Args, nil, false))
 				return true
 			}
 			for i := git + 1; i < len(words); i++ {
