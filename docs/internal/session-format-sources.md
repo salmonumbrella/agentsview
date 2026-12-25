@@ -8351,7 +8351,9 @@ schemas keep their existing ordering behavior.
   word. That shape rests on
   [issue #4735](https://github.com/kenn-io/agentsview/issues/4735) alone; the
   report saw none. Other successful results are stored as `completed`, and
-  `success` false as `error`.
+  `success` false as `error`. A stored status describes the command when that
+  call returned; a later `process.poll` result does not update the original
+  `exec` call.
 - **Run classification:** every `item` line carries a top-level `source`; the
   header has none. A private check of all 3,939 transcripts from one Muse
   Personal installation on 2026-11-25 found `source` on every item line.
