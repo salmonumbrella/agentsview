@@ -469,7 +469,9 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 				}
 			case "thinking":
 				if item.Thinking == "" {
-					continue
+					// No text to show. The hidden row keeps any pin or note on it.
+					msg.withdraw()
+					break
 				}
 				msg.Content = "[Thinking]\n" + item.Thinking + "\n[/Thinking]"
 				msg.ThinkingText = item.Thinking

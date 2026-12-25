@@ -8406,8 +8406,9 @@ schemas keep their existing ordering behavior.
   A dotted tool name takes the category of the part before the dot and
   `memory_search` is `Tool`. A `SKILL.md` read records the skill name. A
   failed output that opens with the deferred reply for its own tool name is
-  stored with status `deferred`, which is not a tool failure. Thinking items
-  with no text are skipped.
+  stored with status `deferred`, which is not a tool failure. A thinking item
+  with no text is stored as a hidden `withdrawn` row, so a pin or note on it
+  survives a reparse.
   Unknown variants retain a bounded sanitized type marker even when their body
   fields have unfamiliar JSON shapes; their bodies stay raw-only. Unknown
   records accept the RFC3339 and integer epoch-second timestamp shapes already

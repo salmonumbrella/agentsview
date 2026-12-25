@@ -874,7 +874,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_freshness_updated_at
 // (281: omit inherited Codex fork usage-only counts.)
 // (282: count stored Crush and DeepSeek harness messages after tool pairing.)
 // (283: categorize Muse Personal dotted tool names, name its skill reads, stop
-// counting its deferred-tool replies as failures, and skip empty thinking.
+// counting its deferred-tool replies as failures, and hide empty thinking.
 // Re-parse Muse Personal sources in place; source and session identities are
 // unchanged.)
 const (

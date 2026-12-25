@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2620,6 +2621,22 @@ func TestMusePersonalToolCallUpgradeReparsesInPlace(t *testing.T) {
 	require.NotNil(t, imported)
 	assert.Zero(t, imported.ToolFailureSignalCount, "loading a tool on first use is not a failure")
 
+	// Reproduce the version-282 empty Thinking row, pinned with a note.
+	const thinkingUUID = "77777777-8888-4999-8aaa-bbbbbbbbbbbb:item:1:1"
+	old, err := database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	old = slices.DeleteFunc(old, func(m db.Message) bool { return m.SourceUUID == thinkingUUID })
+	const emptyThinking = "[Thinking]\n\n[/Thinking]"
+	old = slices.Insert(old, 1, db.Message{SessionID: id, Role: "assistant", Content: emptyThinking, ContentLength: len(emptyThinking), HasThinking: true, SourceType: "runtime", SourceSubtype: "thinking", SourceUUID: thinkingUUID, Timestamp: "2026-10-05T19:00:01Z"})
+	for i := range old {
+		old[i].Ordinal = i
+	}
+	require.NoError(t, database.ReplaceSessionMessages(ctx, id, old))
+	old, err = database.GetAllMessages(ctx, id)
+	require.NoError(t, err)
+	_, err = database.PinMessage(ctx, id, old[1].ID, new("Keep this note"))
+	require.NoError(t, err)
+
 	// Reproduce a version-282 tool call and its failure count.
 	require.NoError(t, database.Update(ctx, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
@@ -2661,6 +2678,7 @@ func TestMusePersonalToolCallUpgradeReparsesInPlace(t *testing.T) {
 	var got []string
 	for _, message := range messages {
 		assert.False(t, message.HasThinking)
+		assert.NotContains(t, message.Content, "[Thinking]")
 		for _, call := range message.ToolCalls {
 			require.Len(t, call.ResultEvents, 1)
 			got = append(got, strings.Join([]string{call.ToolName, call.Category, call.SkillName, call.ResultEvents[0].Status}, " "))
@@ -2674,6 +2692,14 @@ func TestMusePersonalToolCallUpgradeReparsesInPlace(t *testing.T) {
 		"chat.rename Other  deferred",
 		"chat.rename Other  completed",
 	}, got)
+	pins, err := database.ListPinnedMessages(ctx, id, "")
+	require.NoError(t, err)
+	require.Len(t, pins, 1, "the reparse keeps the pin on the empty Thinking item")
+	assert.Equal(t, new("Keep this note"), pins[0].Note)
+	pinned := messages[pins[0].Ordinal]
+	assert.Equal(t, thinkingUUID, pinned.SourceUUID)
+	assert.True(t, pinned.IsSystem, "the pinned item stays hidden")
+	assert.Equal(t, parser.SourceSubtypeWithdrawn, pinned.SourceSubtype)
 	var sessions int
 	require.NoError(t, database.Reader().QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions))
 	assert.Equal(t, 1, sessions, "the reparse keeps the session identity")

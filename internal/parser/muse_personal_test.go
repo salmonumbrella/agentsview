@@ -362,19 +362,21 @@ func TestMusePersonalDeferredToolReply(t *testing.T) {
 	}
 }
 
-func TestMusePersonalSkipsEmptyThinking(t *testing.T) {
+func TestMusePersonalHidesEmptyThinking(t *testing.T) {
 	t.Parallel()
 	p, _ := musePersonalTestProvider(t,
 		musePersonalTestItem(0, `{"type":"thinking","thinking":"","signature":""}`)+
-			musePersonalTestItem(1, `{"type":"thinking","thinking":"consider","signature":""}`)+
-			musePersonalTestItem(2, `{"type":"message","role":"assistant","text":"done"}`))
-	result := musePersonalTestParse(t, p).Results[0].Result
-	require.Len(t, result.Messages, 2)
-	assert.Equal(t, 2, result.Session.MessageCount)
-	assert.Equal(t, "consider", result.Messages[0].ThinkingText)
-	assert.Equal(t, 0, result.Messages[0].Ordinal)
-	assert.Equal(t, "done", result.Messages[1].Content)
-	assert.Equal(t, 1, result.Messages[1].Ordinal)
+			musePersonalTestItem(1, `{"type":"thinking","thinking":"consider","signature":""}`))
+	messages := musePersonalTestParse(t, p).Results[0].Result.Messages
+	require.Len(t, messages, 2)
+	// The empty item keeps its row and identity for pins, but is hidden.
+	assert.True(t, messages[0].IsSystem)
+	assert.Equal(t, SourceSubtypeWithdrawn, messages[0].SourceSubtype)
+	assert.NotEmpty(t, messages[0].SourceUUID)
+	assert.Empty(t, messages[0].Content)
+	assert.False(t, messages[0].HasThinking)
+	assert.False(t, messages[1].IsSystem)
+	assert.Equal(t, "consider", messages[1].ThinkingText)
 }
 
 func TestMusePersonalReplayAndSequenceOrder(t *testing.T) {
