@@ -776,10 +776,7 @@ func vibeUnifiedToolResultContent(toolName string, content gjson.Result, structu
 	}
 	if !hasImages {
 		text := firstNonEmptyJSONLString(vibeUnifiedContentText(content, "\n"), vibeUnifiedStructuredResult(structured), fallback)
-		if footer != "" && text != "" && !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
-		return text + footer
+		return joinOnNewLine(text, footer)
 	}
 	var blocks []map[string]string
 	for _, block := range content.Array() {
@@ -815,11 +812,7 @@ func vibeUnifiedStructuredResult(raw jsontext.Value) string {
 	}
 	stdout, stderr := value.Get("stdout"), value.Get("stderr")
 	if stdout.Type == gjson.String || stderr.Type == gjson.String {
-		text := stdout.Str
-		if stderr.Str != "" && text != "" && !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
-		return text + stderr.Str
+		return joinOnNewLine(stdout.Str, stderr.Str)
 	}
 	if content := value.Get("content"); content.Type == gjson.String {
 		return content.Str

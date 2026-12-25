@@ -477,7 +477,11 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 						status = "completed"
 					}
 					call := &messages[candidates[0]].ToolCalls[0]
-					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
+					content := item.Output
+					if call.ToolName == "exec" || call.ToolName == "process.poll" {
+						content = musePersonalShellResult(content)
+					}
+					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: content, Timestamp: ts})
 					delete(pending, item.CallID)
 					continue
 				}
@@ -525,6 +529,30 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 		return nil, nil, err
 	}
 	return sess, messages, nil
+}
+
+// musePersonalShellResult returns a finished shell result as its stdout, then
+// stderr, then any non-zero exit code or the signal that killed it. Any other
+// payload, such as a background start, is returned as written.
+func musePersonalShellResult(output string) string {
+	var result struct {
+		Stdout     *string `json:"stdout"`
+		Stderr     string  `json:"stderr"`
+		ExitCode   *int    `json:"exitCode"`
+		ExitSignal *int    `json:"exitSignal"`
+	}
+	if json.Unmarshal([]byte(output), &result) != nil || result.Stdout == nil ||
+		(result.ExitCode == nil && result.ExitSignal == nil) {
+		return output
+	}
+	footer := ""
+	switch {
+	case result.ExitCode == nil:
+		footer = "[exit signal " + strconv.Itoa(*result.ExitSignal) + "]"
+	case *result.ExitCode != 0:
+		footer = "[exit code " + strconv.Itoa(*result.ExitCode) + "]"
+	}
+	return joinOnNewLine(joinOnNewLine(*result.Stdout, result.Stderr), footer)
 }
 
 // Index paths and opaque fields are never authorities. Only the full identity

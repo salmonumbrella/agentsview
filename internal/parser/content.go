@@ -100,6 +100,14 @@ func joinCloned(parts []string, sep string) string {
 	}
 }
 
+// joinOnNewLine appends next to text, starting it on its own line.
+func joinOnNewLine(text, next string) string {
+	if text != "" && next != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return text + next
+}
+
 func parseToolCall(ctx context.Context, block gjson.Result) (ParsedToolCall, bool) {
 	name := block.Get("name").Str
 	if name == "" {
