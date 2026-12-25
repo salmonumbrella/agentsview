@@ -23,10 +23,10 @@ func SeedSessionExclusions(t *testing.T, d *db.DB) {
 			switch id {
 			case "peer-pair":
 				s.UserMessageCount, s.PeerMessageCount = 0, 2
-				s.Agent, s.GitBranch = "codex", "peer-pair-branch"
+				s.Agent, s.GitBranch = "codebuddy", "peer-pair-branch"
 			case "peer-single":
 				s.UserMessageCount, s.PeerMessageCount = 0, 1
-				s.Agent, s.GitBranch = "gemini", "peer-single-branch"
+				s.Agent, s.GitBranch = "cowork", "peer-single-branch"
 			}
 			if id == "automated" {
 				s.IsAutomated, s.SessionKind = true, "roborev"
@@ -110,7 +110,7 @@ func AssertSessionExclusionCounts(t *testing.T, store db.Store) {
 		assert.Equal(t, []db.ProjectInfo{{Name: "exclusions", SessionCount: 3}}, projects)
 		agents, err := store.GetAgents(t.Context(), true, true)
 		require.NoError(t, err)
-		assert.ElementsMatch(t, []db.AgentInfo{{Name: "claude", SessionCount: 2}, {Name: "codex", SessionCount: 1}}, agents)
+		assert.ElementsMatch(t, []db.AgentInfo{{Name: "claude", SessionCount: 2}, {Name: "codebuddy", SessionCount: 1}}, agents)
 		branches, err := store.GetBranches(t.Context(), true, true)
 		require.NoError(t, err)
 		var listed []string

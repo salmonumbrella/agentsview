@@ -690,21 +690,18 @@ func TestSearchContentHintsNamedSessionFailedClassProbe(t *testing.T) {
 
 func TestSearchContentHintsCountPeerSessionsAsOneShot(t *testing.T) {
 	d := dbtest.OpenTestDB(t)
-	for id, peers := range map[string]int{"single": 1, "pair": 2} {
-		dbtest.SeedSession(t, d, id, "proj", func(s *db.Session) { s.PeerMessageCount = peers })
-		require.NoError(t, d.InsertMessages(t.Context(), []db.Message{dbtest.UserMsg(id, 0, "marker-"+id)}))
-	}
+	dbtest.SeedSession(t, d, "pair", "proj", func(s *db.Session) { s.PeerMessageCount = 2 })
+	dbtest.SeedSession(t, d, "kid", "proj", func(s *db.Session) {
+		s.ParentSessionID, s.RelationshipType = new("pair"), "subagent"
+	})
+	require.NoError(t, d.InsertMessages(t.Context(), []db.Message{dbtest.UserMsg("kid", 0, "marker")}))
 	svc := service.NewDirectBackend(d, nil)
 
-	shown, err := svc.SearchContent(t.Context(), service.ContentSearchRequest{Pattern: "marker-pair"})
-	require.NoError(t, err)
-	require.Len(t, shown.Matches, 1)
-
-	req := service.ContentSearchRequest{Pattern: "marker-single"}
+	req := service.ContentSearchRequest{Pattern: "marker"}
 	res, err := svc.SearchContent(t.Context(), req)
 	require.NoError(t, err)
 	require.Empty(t, res.Matches)
 	hints := service.SearchContentHints(t.Context(), svc, req, res, true, nil)
 	require.Len(t, hints, 1)
-	assert.Equal(t, "1 match is in one-shot sessions, hidden by default", hints[0].Message)
+	assert.Equal(t, "excluded_children", hints[0].Code)
 }

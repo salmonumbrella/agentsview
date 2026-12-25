@@ -18,9 +18,8 @@ func TestPeerMessageCountUpgradeFillsStoredSessions(t *testing.T) {
 	d, err := db.Open(ctx, path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = d.Close() })
-	missing := filepath.Join(t.TempDir(), "gone.jsonl")
 	task := `<cross-session-message from="uds:/tmp/peer.sock">` + "\nMend the kite tail\n</cross-session-message>"
-	dbtest.SeedSession(t, d, "peers", "kites", func(s *db.Session) { s.FilePath = &missing })
+	dbtest.SeedSession(t, d, "peers", "kites")
 	dbtest.SeedSession(t, d, "typed", "kites", func(s *db.Session) {
 		s.FirstMessage, s.UserMessageCount = new("Patch the sail"), 1
 	})

@@ -357,11 +357,9 @@ func TestUploadSession_PeerOnly(t *testing.T) {
 	t.Parallel()
 	te := setup(t)
 	builder := testjsonl.NewSessionBuilder()
-	for _, task := range []string{"Mend the kite tail", "Tie the bridle"} {
-		builder.AddClaudeUser("2024-01-01T10:00:00Z",
-			`<cross-session-message from="uds:/tmp/synthetic/peer.sock">`+"\n"+task+"\n</cross-session-message>").
-			AddClaudeAssistant("2024-01-01T10:00:05Z", "Done.")
-	}
+	builder.AddClaudeUser("2024-01-01T10:00:00Z",
+		`<cross-session-message from="uds:/tmp/synthetic/peer.sock">`+"\nMend the kite tail\n</cross-session-message>").
+		AddClaudeAssistant("2024-01-01T10:00:05Z", "Done.")
 
 	w := te.upload(t, "peers.jsonl", builder.String(), "project=kites")
 	assertStatus(t, w, http.StatusOK)
@@ -369,7 +367,7 @@ func TestUploadSession_PeerOnly(t *testing.T) {
 	sess, err := te.db.GetSessionFull(t.Context(), "peers")
 	require.NoError(t, err)
 	require.NotNil(t, sess)
-	assert.Equal(t, 2, sess.PeerMessageCount)
+	assert.Equal(t, 1, sess.PeerMessageCount)
 	assert.Zero(t, sess.UserMessageCount)
 	require.NotNil(t, sess.FirstMessage)
 	assert.Equal(t, "Mend the kite tail", *sess.FirstMessage)

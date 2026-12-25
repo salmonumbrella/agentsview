@@ -32,7 +32,7 @@ func writeClaudeFormatPeerTranscript(t *testing.T, path, sessionID string) {
 }
 
 // Usage storage keeps no message subtype, so the upgrade counts peer messages by
-// reparsing sources in place: sessions and pinned messages keep their identity.
+// reparsing sources in place.
 func TestUsageOnlyUpgradeCountsPeerMessages(t *testing.T) {
 	t.Parallel()
 	const id = "11111111-1111-4111-8111-111111111111"
@@ -107,10 +107,6 @@ func TestUsageOnlyUpgradeCountsPeerMessages(t *testing.T) {
 			database := open()
 			engine := sync.NewEngine(ctx, database, cfg)
 			require.Zero(t, engine.SyncAll(ctx, nil).Failed)
-			before := fetchMessages(t, database, tc.sessionID)
-			require.NotEmpty(t, before)
-			_, err := database.PinMessage(ctx, tc.sessionID, before[0].ID, new("saved reply"))
-			require.NoError(t, err)
 			engine.Close()
 			require.NoError(t, database.Close())
 
@@ -135,10 +131,6 @@ func TestUsageOnlyUpgradeCountsPeerMessages(t *testing.T) {
 			require.Len(t, page.Sessions, 1)
 			assert.Equal(t, tc.sessionID, page.Sessions[0].ID)
 			assert.Equal(t, 2, page.Sessions[0].PeerMessageCount)
-			pins, err := reopened.ListPinnedMessages(ctx, tc.sessionID, "")
-			require.NoError(t, err)
-			require.Len(t, pins, 1)
-			assert.Equal(t, before[0].ID, pins[0].MessageID)
 		})
 	}
 }

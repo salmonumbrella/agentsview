@@ -748,10 +748,9 @@ func TestSessionPushKeepsRecordedSessionTotal(t *testing.T) {
 // the receiver rebuilds both from the pushed transcript.
 func TestSessionPushCountsPeerMessages(t *testing.T) {
 	source := testDB(t)
-	session := db.Session{ID: "peers", Agent: "claude", Machine: "source", MessageCount: 2}
+	session := db.Session{ID: "peers", Agent: "claude", Machine: "source", MessageCount: 1}
 	_, err := source.WriteSessionBatchAtomic(t.Context(), []db.SessionBatchWrite{{Session: session, Messages: []db.Message{
 		{SessionID: session.ID, Ordinal: 0, Role: "user", Content: "Mend the kite tail", IsSystem: true, SourceSubtype: "peer_message"},
-		{SessionID: session.ID, Ordinal: 1, Role: "user", Content: "Tie the bridle", IsSystem: true, SourceSubtype: "peer_message"},
 	}, ReplaceMessages: true}})
 	require.NoError(t, err)
 	packet, _, err := EncodeSessionPush(t.Context(), source, session.ID, "")
@@ -764,7 +763,7 @@ func TestSessionPushCountsPeerMessages(t *testing.T) {
 	got, err := receiver.GetSession(t.Context(), session.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got)
-	assert.Equal(t, 2, got.PeerMessageCount)
+	assert.Equal(t, 1, got.PeerMessageCount)
 	require.NotNil(t, got.FirstMessage)
 	assert.Equal(t, "Mend the kite tail", *got.FirstMessage)
 }

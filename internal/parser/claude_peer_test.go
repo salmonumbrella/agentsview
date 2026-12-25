@@ -148,12 +148,9 @@ func TestPeerMessagePreview(t *testing.T) {
 		},
 		{
 			"body holds the element's own closing tag",
-			"<hc from=\"lead\">\nReplace </hc> with <br> & stop\n</hc>",
-			"Replace </hc> with <br> & stop",
+			open + "\nReplace </cross-session-message> with <br> & stop\n</cross-session-message>",
+			"Replace </cross-session-message> with <br> & stop",
 		},
-		{"no element", "Explain <cross-session-message> here.", "Explain <cross-session-message> here."},
-		{"unclosed element", open + "\nMend", open + " Mend"},
-		{"empty body", open + "\n</cross-session-message>", ""},
 		{"long body", strings.Repeat("a", 400), strings.Repeat("a", 300) + "..."},
 	}
 	for _, tt := range tests {

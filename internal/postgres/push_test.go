@@ -1189,6 +1189,13 @@ func TestSessionPushFingerprintDiffers(t *testing.T) {
 			},
 		},
 		{
+			name: "peer message count change",
+			modify: func(s db.Session) db.Session {
+				s.PeerMessageCount = 2
+				return s
+			},
+		},
+		{
 			name: "display name change",
 			modify: func(s db.Session) db.Session {
 				name := "new name"
@@ -1298,15 +1305,6 @@ func TestSessionPushFingerprintDiffers(t *testing.T) {
 
 // A reviewed session's fingerprint must follow every friction summary field,
 // or a changed review would never reach PostgreSQL.
-func TestSessionPushFingerprintTracksPeerMessageCount(t *testing.T) {
-	base := db.Session{ID: "s1", Project: "proj", Machine: "laptop", Agent: "claude"}
-	peers := base
-	peers.PeerMessageCount = 2
-	assert.NotEqual(t,
-		sessionPushFingerprint(base, base.Machine, "", "", "", ""),
-		sessionPushFingerprint(peers, peers.Machine, "", "", "", ""))
-}
-
 func TestSessionPushFingerprintTracksReviewedFriction(t *testing.T) {
 	reviewed := db.Session{
 		ID: "s1", Project: "proj", Machine: "laptop", Agent: "claude",

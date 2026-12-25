@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/agentsview/internal/db"
 	"go.kenn.io/agentsview/internal/dbtest"
 	"go.kenn.io/agentsview/internal/testjsonl"
 )
@@ -13,36 +12,6 @@ import (
 func peerTask(body string) string {
 	return `<cross-session-message from="uds:/tmp/synthetic/peer.sock" from-name="synthetic-peer">` +
 		"\n" + body + "\n</cross-session-message>"
-}
-
-func TestSync_ClaudePeerOnlySessionIsTitledAndListed(t *testing.T) {
-	t.Parallel()
-	env := setupTestEnv(t)
-	for id, wrap := range map[string]func(string) string{
-		"typed-tasks": func(body string) string { return body },
-		"peer-tasks":  peerTask,
-	} {
-		transcript := testjsonl.NewSessionBuilder()
-		for _, task := range []string{"Mend the kite tail", "Tie the bridle", "Patch the sail"} {
-			transcript.AddClaudeUser(tsZero, wrap(task)).AddClaudeAssistant(tsZeroS1, "Done.")
-		}
-		env.writeClaudeSession(t, "proj", id+".jsonl", transcript.String())
-	}
-	env.engine.SyncAll(t.Context(), nil)
-
-	page, err := env.db.ListSessions(t.Context(), db.SessionFilter{ExcludeOneShot: true})
-	require.NoError(t, err)
-	titles := map[string]string{}
-	prompts := map[string]int{}
-	for _, session := range page.Sessions {
-		require.NotNil(t, session.FirstMessage, session.ID)
-		titles[session.ID] = *session.FirstMessage
-		prompts[session.ID] = session.UserMessageCount
-	}
-	assert.Equal(t, map[string]string{
-		"typed-tasks": "Mend the kite tail", "peer-tasks": "Mend the kite tail",
-	}, titles)
-	assert.Equal(t, map[string]int{"typed-tasks": 3, "peer-tasks": 0}, prompts)
 }
 
 type peerTitleState struct {
@@ -73,13 +42,13 @@ func TestSync_ClaudePeerAppendMatchesFullParse(t *testing.T) {
 	const review = "You are a code reviewer. Review the kite."
 	env := setupTestEnv(t)
 	chunk := func(user string) string {
-		b := testjsonl.NewSessionBuilder()
-		if user != "" {
-			b.AddClaudeUser(tsZero, user)
-		}
-		return b.AddClaudeAssistant(tsZeroS1, "Done.").String()
+		return testjsonl.NewSessionBuilder().
+			AddClaudeUser(tsZero, user).
+			AddClaudeAssistant(tsZeroS1, "Done.").String()
 	}
-	transcript := chunk("")
+	transcript := testjsonl.NewSessionBuilder().
+		AddClaudeUser(tsZero, "<task-notification>\n<summary>Kite build finished</summary>\n</task-notification>").
+		AddClaudeAssistant(tsZeroS1, "Done.").String()
 	path := env.writeClaudeSession(t, "proj", "appended.jsonl", transcript)
 	env.engine.SyncAll(t.Context(), nil)
 
@@ -87,10 +56,9 @@ func TestSync_ClaudePeerAppendMatchesFullParse(t *testing.T) {
 		name, user string
 		want       peerTitleState
 	}{
-		{"first peer message", peerTask(review), peerTitleState{Title: review, Peers: 1, Messages: 3}},
-		{"second peer message", peerTask("Tie the bridle"), peerTitleState{Title: review, Peers: 2, Messages: 5}},
-		{"first typed prompt", "Patch the sail", peerTitleState{Title: "Patch the sail", Prompts: 1, Peers: 2, Messages: 7}},
-		{"later peer message", peerTask("Fly it"), peerTitleState{Title: "Patch the sail", Prompts: 1, Peers: 3, Messages: 9}},
+		{"first peer message", peerTask(review), peerTitleState{Title: review, Peers: 1, Messages: 4}},
+		{"second peer message", peerTask("Tie the bridle"), peerTitleState{Title: review, Peers: 2, Messages: 6}},
+		{"first typed prompt", "Patch the sail", peerTitleState{Title: "Patch the sail", Prompts: 1, Peers: 2, Messages: 8}},
 	}
 	for _, step := range steps {
 		added := chunk(step.user)

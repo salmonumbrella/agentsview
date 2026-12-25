@@ -674,7 +674,8 @@ func TestBuildCannedCoachSummaryDoesNotGradePeerTitles(t *testing.T) {
 		{ID: "peer-only", Project: "kites", PeerMessageCount: 2, FirstMessage: &title},
 	})
 
-	assert.Zero(t, summary.IntentDistribution["Implementation"]+summary.IntentDistribution["Exploration"])
+	assert.Equal(t, map[string]int{
+		"Planning": 0, "Implementation": 0, "Debugging": 0, "Review": 0, "Exploration": 0,
+	}, summary.IntentDistribution)
 	assert.Empty(t, summary.PromptMaturity.SamplePrompts)
-	assert.Empty(t, summary.WorkflowClusters)
 }

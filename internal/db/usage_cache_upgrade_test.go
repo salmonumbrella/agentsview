@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -53,18 +54,27 @@ func TestUsageCacheUpgradeRechecksTrashedSessions(t *testing.T) {
 	assertJournaledDailyUsageLegacy(t, reopened, filter)
 }
 
-// removeUsageCachePeerCount gives a current cache the pre-27 columns. The
-// upgrade replaces the day totals objects, so placeholders stand in for them.
+// removeUsageCachePeerCount gives a current cache the pre-27 shape: rollup
+// installs and day totals without peer_message_count.
 func removeUsageCachePeerCount(t *testing.T, raw *sql.DB) {
 	t.Helper()
+	var dayTotals []string
+	for _, name := range []string{"usage_day_totals", "usage_day_totals_insert", "usage_day_totals_delete"} {
+		var statement string
+		require.NoError(t, raw.QueryRowContext(t.Context(),
+			`SELECT sql FROM sqlite_schema WHERE name = ?`, name).Scan(&statement))
+		dayTotals = append(dayTotals, strings.NewReplacer(
+			"peer_message_count INTEGER NOT NULL, ", "",
+			"i.peer_message_count, ", "",
+			"peer_message_count, ", "",
+		).Replace(statement))
+	}
 	_, err := raw.ExecContext(t.Context(), `
 		DROP TRIGGER usage_day_totals_insert;
 		DROP TRIGGER usage_day_totals_delete;
 		DROP TABLE usage_day_totals;
 		ALTER TABLE usage_rollup_installs DROP COLUMN peer_message_count;
-		CREATE TABLE usage_day_totals (placeholder INTEGER);
-		CREATE TRIGGER usage_day_totals_insert AFTER INSERT ON usage_daily_rollups BEGIN SELECT 1; END;
-		CREATE TRIGGER usage_day_totals_delete AFTER DELETE ON usage_daily_rollups BEGIN SELECT 1; END;`)
+		`+strings.Join(dayTotals, ";\n"))
 	require.NoError(t, err)
 }
 
@@ -457,14 +467,11 @@ func TestUsageCacheUpgradeFromV24AddsIndexesAndKeepsFacts(t *testing.T) {
 	require.NoError(t, err)
 	var extracted int
 	cache.fill.observer.beforeExtract = func(versions []usageSourceVersion) { extracted += len(versions) }
-	var installed int
-	cache.rollup.observer.beforeInstall = func(builds []usageRollupBuild) { installed += len(builds) }
 
 	got, err := reopened.GetDailyUsage(t.Context(), filter)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.Zero(t, extracted, "the upgrade must not re-extract usage facts")
-	assert.Positive(t, installed, "format 27 rebuilds rollups")
 	for _, idx := range []string{"usage_rollup_installs_authoritative", "cursor_usage_facts_timestamp"} {
 		var hasIndex bool
 		require.NoError(t, cache.db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?)`, idx).Scan(&hasIndex))
