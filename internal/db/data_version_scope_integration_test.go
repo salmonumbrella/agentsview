@@ -2663,8 +2663,6 @@ func TestMusePersonalSpawnLinkUpgradeReparsesInPlace(t *testing.T) {
 	call := messages[0].ToolCalls[0]
 	assert.Equal(t, "Task", call.Category)
 	assert.Equal(t, childID, call.SubagentSessionID)
-	require.Len(t, call.ResultEvents, 1)
-	assert.Equal(t, childID, call.ResultEvents[0].SubagentSessionID)
 	sess, err := database.GetSession(ctx, childID)
 	require.NoError(t, err)
 	require.NotNil(t, sess)

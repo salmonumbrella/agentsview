@@ -489,12 +489,12 @@ func parseMusePersonalSession(ctx context.Context, path, machine string) (*Parse
 				candidates := pending[item.CallID]
 				if item.CallID != "" && len(candidates) == 1 {
 					call := &messages[candidates[0]].ToolCalls[0]
-					status, child := "error", ""
+					status := "error"
 					if item.Success {
-						status, child = "completed", musePersonalSpawnedSession(call.ToolName, item.Output, h.SessionID)
+						status = "completed"
+						call.SubagentSessionID = musePersonalSpawnedSession(call.ToolName, item.Output, h.SessionID)
 					}
-					call.SubagentSessionID = child
-					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts, SubagentSessionID: child})
+					call.ResultEvents = append(call.ResultEvents, ParsedToolResultEvent{ToolUseID: item.CallID, Source: rec.Source, Status: status, Content: item.Output, Timestamp: ts})
 					delete(pending, item.CallID)
 					continue
 				}

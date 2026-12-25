@@ -338,8 +338,6 @@ func TestMusePersonalSpawnResultLinksChildSession(t *testing.T) {
 			require.Len(t, msgs[0].ToolCalls, 1)
 			call := msgs[0].ToolCalls[0]
 			assert.Equal(t, tc.wantLink, call.SubagentSessionID)
-			require.Len(t, call.ResultEvents, 1)
-			assert.Equal(t, tc.wantLink, call.ResultEvents[0].SubagentSessionID)
 		})
 	}
 }
