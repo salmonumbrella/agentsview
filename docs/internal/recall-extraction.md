@@ -454,9 +454,13 @@ generation, staged `archived` under a building one — scoped to the project,
 with: title and body from the model (entity lists folded into the body as an
 `Entities:` line), an empty trigger, session context (project, cwd, git branch,
 agent), the source session id, the generation fingerprint as `source_run_id`,
-the segmenter name as `extractor_method`, and one evidence row spanning the
-unit's message-ordinal range. Generated entries remain outside trusted Recall
-until a separate promotion decision.
+the segmenter name as `extractor_method`, and evidence rows for cited contiguous
+message ranges. Only multi-message action units ask the model for citations;
+each split leaf authorizes only the ordinals shown in that leaf. Duplicate
+ordinals are collapsed, but a list longer than the number of shown ordinals is
+invalid even if it contains duplicates. Missing or invalid citations fall back
+to the unit's range. Generated entries remain outside trusted Recall until a
+separate promotion decision.
 
 ## CLI and ownership
 

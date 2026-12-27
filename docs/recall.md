@@ -472,6 +472,13 @@ message ordinals, stable message identities when available, the selected tool
 uses, and a digest of the model-visible content. Whenever a transcript is
 reparsed or rewritten, AgentsView verifies that evidence mechanically.
 
+Automatic extraction asks the model which messages support each entry.
+AgentsView joins consecutive citations into ranges and verifies each range
+against the archive. If the model omits citations, returns an empty list, or
+cites any message outside the text it received, the entry keeps the full
+extraction unit as evidence. A valid citation can still leave out context.
+Changes to extraction prompts or schema build a new extraction generation.
+
 If an anchored message disappears, becomes ambiguous, or changes its selected
 content, AgentsView revokes the entry's provenance. Revocation is sticky, so
 later parser output does not automatically restore trust or replace the stored

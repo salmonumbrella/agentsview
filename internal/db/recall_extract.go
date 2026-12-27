@@ -1766,8 +1766,7 @@ func nullableStringEqual(stored sql.NullString, expected *string) bool {
 
 // bindExtractedEvidenceTx stamps host-derived provenance onto each entry's
 // evidence rows: the content digest and stable endpoint UUIDs the evidence
-// reconciler later re-verifies. Ranges are bound once and shared, since every
-// entry of one unit cites the same transcript window.
+// reconciler later re-verifies. Identical ranges share their bound metadata.
 func bindExtractedEvidenceTx(
 	ctx context.Context, tx *sql.Tx, u ExtractUnitCommit,
 ) ([]RecallEntry, error) {
