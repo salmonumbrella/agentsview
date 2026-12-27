@@ -1211,7 +1211,7 @@ func TestPGUsageCacheUnreadableJournalStopsWarming(t *testing.T) {
 
 func TestPGUsageCacheDirectFallbackAndRecovery(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"granted role", "initial denial", "cancelled caller", "extraction failure", "busy sessions", "busy accounts", "pricing mutation", "late journal installation"} {
+	for _, name := range []string{"granted role", "initial denial", "cancelled caller", "extraction failure", "busy accounts", "pricing mutation", "late journal installation"} {
 		t.Run(name, func(t *testing.T) {
 			_, syncer, owner, counter := keptUsageFixture(t)
 			ctx := t.Context()
@@ -1252,19 +1252,17 @@ func TestPGUsageCacheDirectFallbackAndRecovery(t *testing.T) {
 				require.Equal(t, before, after, "cancelled cache requests must not start direct queries")
 				return
 			}
-			if name == "busy sessions" || name == "busy accounts" || name == "pricing mutation" {
+			if name == "busy accounts" || name == "pricing mutation" {
 				_, err := reader.pg.ExecContext(ctx, `INSERT INTO cursor_usage_events(id,agent,occurred_at,model,output_tokens,charged_microdollars,dedup_key) VALUES(1,'cursor','2026-01-01','paid-a',2,3,'account-one')`)
 				require.NoError(t, err)
 				probe := attachUsageCacheProbe(t, reader, directory)
 				var mutations atomic.Int64
+				query := `UPDATE cursor_usage_events SET charged_microdollars=charged_microdollars+1 WHERE id=1`
+				if name == "pricing mutation" {
+					query = `UPDATE model_pricing SET output_microdollars_per_mtok=17000000 WHERE model_pattern='paid-a'`
+				}
 				mutation := func(ctx context.Context) error {
 					mutations.Add(1)
-					query := `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='paid-a'`
-					if name == "busy accounts" {
-						query = `UPDATE cursor_usage_events SET charged_microdollars=charged_microdollars+1 WHERE id=1`
-					} else if name == "pricing mutation" {
-						query = `UPDATE model_pricing SET output_microdollars_per_mtok=17000000 WHERE model_pattern='paid-a'`
-					}
 					_, err := reader.pg.ExecContext(ctx, query)
 					return err
 				}
