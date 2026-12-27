@@ -31,13 +31,9 @@ import (
 
 func TestPGUsageCachePersistsRollupsBeforeInterruptedFill(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := usageBatchSessions(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'batch-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
 VALUES ('batch-1','provider','paid-a',20,'2026-01-01','shared'),
        ('batch-999','provider','paid-a',30,'2026-01-01','shared')`)
 	require.NoError(t, err)
@@ -428,12 +424,8 @@ func TestPGUsageCacheDeferredReadUsesSnapshot(t *testing.T) {
 
 func TestPGUsageCacheWaitsForDirectReadBeforeWarm(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := usageBatchSessions(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'warm-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
 	directory := t.TempDir()
 	probe := attachUsageCacheProbe(t, store, directory)
 	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
@@ -443,7 +435,7 @@ FROM generate_series(1, 1100) n`)
 	probe.before = func(context.Context, []string) error { signal(); return nil }
 	release := store.usageCache.HoldWarm()
 	t.Cleanup(release)
-	_, err = store.usageCache.GetDailyUsage(ctx, db.UsageFilter{Timezone: "UTC"})
+	_, err := store.usageCache.GetDailyUsage(ctx, db.UsageFilter{Timezone: "UTC"})
 	require.ErrorIs(t, err, db.ErrUsageCacheWarming)
 	select {
 	case <-started:
@@ -472,7 +464,7 @@ FROM generate_series(1, 1100) n`)
 	}, 10*time.Second, 10*time.Millisecond)
 }
 
-func multiBatchUsageFixture(t *testing.T) *Store {
+func usageBatchSessions(t *testing.T) *Store {
 	t.Helper()
 	_, _, store, _ := keptUsageFixture(t)
 	ctx := t.Context()
@@ -480,7 +472,14 @@ func multiBatchUsageFixture(t *testing.T) *Store {
 SELECT 'batch-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
 FROM generate_series(1, 1100) n`)
 	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
+	return store
+}
+
+func multiBatchUsageFixture(t *testing.T) *Store {
+	t.Helper()
+	store := usageBatchSessions(t)
+	ctx := t.Context()
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
 SELECT 'batch-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
 FROM generate_series(1, 1100) n`)
 	require.NoError(t, err)
