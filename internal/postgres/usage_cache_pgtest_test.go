@@ -526,6 +526,43 @@ func TestPGUsageCacheWarmFinishesDuringPushes(t *testing.T) {
 	assert.Equal(t, []string{"batch-1", "batch-2"}, probe.takeExtracted())
 }
 
+func TestPGUsageCacheProjectMoveDuringRefresh(t *testing.T) {
+	t.Parallel()
+	// Give each filter the first read after the move, before another read can repair the cache.
+	for _, zone := range []string{"UTC", "America/Los_Angeles"} {
+		for _, project := range []string{"", "project-a", "project-b"} {
+			t.Run(zone+"/project="+project, func(t *testing.T) {
+				t.Parallel()
+				_, _, store, _ := keptUsageFixture(t)
+				ctx := t.Context()
+				probe := attachUsageCacheProbe(t, store, t.TempDir())
+				t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
+				utc := db.UsageFilter{Timezone: "UTC", Breakdowns: true}
+				readWarmedUsage(t, store, utc)
+				readWarmedUsage(t, store, db.UsageFilter{Timezone: "America/Los_Angeles"})
+
+				_, err := store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=600 WHERE session_id='paid-a'`)
+				require.NoError(t, err)
+				var moved atomic.Bool
+				probe.before = func(ctx context.Context, ids []string) error {
+					if !slices.Contains(ids, "paid-a") || moved.Swap(true) {
+						return nil
+					}
+					_, err := store.pg.ExecContext(ctx, `
+WITH moved AS (UPDATE sessions SET project='project-b' WHERE id='paid-a' RETURNING id)
+UPDATE usage_events SET output_tokens=900 WHERE session_id IN (SELECT id FROM moved)`)
+					return err
+				}
+				_, err = store.usageCache.GetDailyUsage(ctx, utc)
+				require.NoError(t, err)
+				require.True(t, moved.Load())
+				probe.before = nil
+				requireCachedUsageMatchesDirect(t, store, db.UsageFilter{Timezone: zone, Project: project, Breakdowns: true})
+			})
+		}
+	}
+}
+
 func TestPGUsageCacheRetriesFailedWarmWithoutAnotherRequest(t *testing.T) {
 	t.Parallel()
 	_, _, store, _ := keptUsageFixture(t)

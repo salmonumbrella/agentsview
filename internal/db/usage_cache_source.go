@@ -713,8 +713,9 @@ func (c *usageFillCoordinator) extractExternalSessions(ctx context.Context, vers
 	if snapshot.DatabaseID != c.cache.databaseID {
 		return nil, nil, errUsageCacheSourceChanged
 	}
-	// A session can be newer than the listing. StreamUsage reads its
-	// version and facts in the same transaction, so they still match.
+	// StreamUsage reads the session version and facts in one transaction,
+	// but this report can pair newer usage with the project from the listing.
+	// Claiming only the listed revision lets the next read correct attribution.
 	extracted := make(map[string]usageSourceVersion, len(snapshot.Versions))
 	for _, version := range snapshot.Versions {
 		extracted[version.SessionID] = version
