@@ -31,13 +31,9 @@ import (
 
 func TestPGUsageCachePersistsRollupsBeforeInterruptedFill(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := usageBatchSessions(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'batch-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
 VALUES ('batch-1','provider','paid-a',20,'2026-01-01','shared'),
        ('batch-999','provider','paid-a',30,'2026-01-01','shared')`)
 	require.NoError(t, err)
@@ -428,12 +424,8 @@ func TestPGUsageCacheDeferredReadUsesSnapshot(t *testing.T) {
 
 func TestPGUsageCacheWaitsForDirectReadBeforeWarm(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := usageBatchSessions(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'warm-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
 	directory := t.TempDir()
 	probe := attachUsageCacheProbe(t, store, directory)
 	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
@@ -443,7 +435,7 @@ FROM generate_series(1, 1100) n`)
 	probe.before = func(context.Context, []string) error { signal(); return nil }
 	release := store.usageCache.HoldWarm()
 	t.Cleanup(release)
-	_, err = store.usageCache.GetDailyUsage(ctx, db.UsageFilter{Timezone: "UTC"})
+	_, err := store.usageCache.GetDailyUsage(ctx, db.UsageFilter{Timezone: "UTC"})
 	require.ErrorIs(t, err, db.ErrUsageCacheWarming)
 	select {
 	case <-started:
@@ -470,6 +462,104 @@ FROM generate_series(1, 1100) n`)
 		err = cached.QueryRowContext(ctx, `SELECT count(*) FROM usage_rollup_installs WHERE session_id <> ''`).Scan(&count)
 		return err == nil && count > 0
 	}, 10*time.Second, 10*time.Millisecond)
+}
+
+func usageBatchSessions(t *testing.T) *Store {
+	t.Helper()
+	_, _, store, _ := keptUsageFixture(t)
+	ctx := t.Context()
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
+SELECT 'batch-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
+FROM generate_series(1, 1100) n`)
+	require.NoError(t, err)
+	return store
+}
+
+func multiBatchUsageFixture(t *testing.T) *Store {
+	t.Helper()
+	store := usageBatchSessions(t)
+	ctx := t.Context()
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
+SELECT 'batch-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
+FROM generate_series(1, 1100) n`)
+	require.NoError(t, err)
+	return store
+}
+
+func TestPGUsageCacheWarmFinishesDuringPushes(t *testing.T) {
+	t.Parallel()
+	store := multiBatchUsageFixture(t)
+	ctx := t.Context()
+
+	probe := attachUsageCacheProbe(t, store, t.TempDir())
+	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
+	store.usageCache.DeferWork()
+	var captures, calls atomic.Int64
+	probe.afterCapture = func(context.Context) error { captures.Add(1); return nil }
+	probe.before = func(ctx context.Context, _ []string) error {
+		// paid-a keeps changing until its facts are read in the second batch.
+		_, err := store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='paid-a'`)
+		if err != nil {
+			return err
+		}
+		switch calls.Add(1) {
+		case 1:
+			_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id='batch-2'`)
+		case 2:
+			_, err = store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='batch-1'`)
+		}
+		return err
+	}
+
+	filter := db.UsageFilter{Timezone: "UTC"}
+	_, err := store.GetDailyUsage(ctx, filter)
+	require.NoError(t, err)
+	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	require.NoError(t, store.usageCache.WaitWarm(waitCtx))
+	assert.Equal(t, int64(2), captures.Load(), "one identity probe and one full listing")
+
+	probe.before = nil
+	probe.takeExtracted()
+	requireCachedUsageMatchesDirect(t, store, filter)
+	assert.Equal(t, []string{"batch-1", "batch-2"}, probe.takeExtracted())
+}
+
+func TestPGUsageCacheProjectMoveDuringRefresh(t *testing.T) {
+	t.Parallel()
+	// Give each filter the first read after the move, before another read can repair the cache.
+	for _, zone := range []string{"UTC", "America/Los_Angeles"} {
+		for _, project := range []string{"", "project-a", "project-b"} {
+			t.Run(zone+"/project="+project, func(t *testing.T) {
+				t.Parallel()
+				_, _, store, _ := keptUsageFixture(t)
+				ctx := t.Context()
+				probe := attachUsageCacheProbe(t, store, t.TempDir())
+				t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
+				utc := db.UsageFilter{Timezone: "UTC", Breakdowns: true}
+				readWarmedUsage(t, store, utc)
+				readWarmedUsage(t, store, db.UsageFilter{Timezone: "America/Los_Angeles"})
+
+				_, err := store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=600 WHERE session_id='paid-a'`)
+				require.NoError(t, err)
+				var moved atomic.Bool
+				probe.before = func(ctx context.Context, ids []string) error {
+					if !slices.Contains(ids, "paid-a") || moved.Swap(true) {
+						return nil
+					}
+					_, err := store.pg.ExecContext(ctx, `
+WITH moved AS (UPDATE sessions SET project='project-b' WHERE id='paid-a' RETURNING id)
+UPDATE usage_events SET output_tokens=900 WHERE session_id IN (SELECT id FROM moved)`)
+					return err
+				}
+				_, err = store.usageCache.GetDailyUsage(ctx, utc)
+				require.NoError(t, err)
+				require.True(t, moved.Load())
+				probe.before = nil
+				requireCachedUsageMatchesDirect(t, store, db.UsageFilter{Timezone: zone, Project: project, Breakdowns: true})
+			})
+		}
+	}
 }
 
 func TestPGUsageCacheRetriesFailedWarmWithoutAnotherRequest(t *testing.T) {
@@ -528,23 +618,15 @@ func TestPGUsageCacheInterruptedAccountStreamKeepsLastCompleteResult(t *testing.
 
 func TestPGUsageCacheRefreshesLargeDeletion(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := multiBatchUsageFixture(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'remove-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
-SELECT 'remove-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
 	attachUsageCacheProbe(t, store, t.TempDir())
 	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
 	filter := db.UsageFilter{Timezone: "UTC"}
 	requireCachedUsageMatchesDirect(t, store, filter)
 	before, err := store.usageCache.GetDailyUsage(ctx, filter)
 	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id LIKE 'remove-%'`)
+	_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id LIKE 'batch-%'`)
 	require.NoError(t, err)
 	requireCachedUsageMatchesDirect(t, store, filter)
 	after, err := store.usageCache.GetDailyUsage(ctx, filter)
@@ -1165,7 +1247,7 @@ func TestPGUsageCacheUnreadableJournalStopsWarming(t *testing.T) {
 
 func TestPGUsageCacheDirectFallbackAndRecovery(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"granted role", "initial denial", "cancelled caller", "extraction failure", "busy sessions", "busy accounts", "pricing mutation", "late journal installation"} {
+	for _, name := range []string{"granted role", "initial denial", "cancelled caller", "extraction failure", "busy accounts", "pricing mutation", "late journal installation"} {
 		t.Run(name, func(t *testing.T) {
 			_, syncer, owner, counter := keptUsageFixture(t)
 			ctx := t.Context()
@@ -1206,19 +1288,17 @@ func TestPGUsageCacheDirectFallbackAndRecovery(t *testing.T) {
 				require.Equal(t, before, after, "cancelled cache requests must not start direct queries")
 				return
 			}
-			if name == "busy sessions" || name == "busy accounts" || name == "pricing mutation" {
+			if name == "busy accounts" || name == "pricing mutation" {
 				_, err := reader.pg.ExecContext(ctx, `INSERT INTO cursor_usage_events(id,agent,occurred_at,model,output_tokens,charged_microdollars,dedup_key) VALUES(1,'cursor','2026-01-01','paid-a',2,3,'account-one')`)
 				require.NoError(t, err)
 				probe := attachUsageCacheProbe(t, reader, directory)
 				var mutations atomic.Int64
+				query := `UPDATE cursor_usage_events SET charged_microdollars=charged_microdollars+1 WHERE id=1`
+				if name == "pricing mutation" {
+					query = `UPDATE model_pricing SET output_microdollars_per_mtok=17000000 WHERE model_pattern='paid-a'`
+				}
 				mutation := func(ctx context.Context) error {
 					mutations.Add(1)
-					query := `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='paid-a'`
-					if name == "busy accounts" {
-						query = `UPDATE cursor_usage_events SET charged_microdollars=charged_microdollars+1 WHERE id=1`
-					} else if name == "pricing mutation" {
-						query = `UPDATE model_pricing SET output_microdollars_per_mtok=17000000 WHERE model_pattern='paid-a'`
-					}
 					_, err := reader.pg.ExecContext(ctx, query)
 					return err
 				}

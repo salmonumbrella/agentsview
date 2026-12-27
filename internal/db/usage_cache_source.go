@@ -705,23 +705,17 @@ func (c *usageFillCoordinator) extractExternalSessions(ctx context.Context, vers
 	if err != nil {
 		return nil, nil, err
 	}
-	capturedVersions := make(map[string]usageSourceVersion, len(snapshot.Versions))
-	for _, version := range snapshot.Versions {
-		capturedVersions[version.SessionID] = version
-	}
 	for _, version := range versions {
 		if version.CapturePricingDigest != "" && version.CapturePricingDigest != capturedPricing {
-			return nil, nil, errUsageCacheSourceChanged
-		}
-		captured := capturedVersions[version.SessionID]
-		captured.SessionID = version.SessionID
-		if !version.Equal(captured) {
 			return nil, nil, errUsageCacheSourceChanged
 		}
 	}
 	if snapshot.DatabaseID != c.cache.databaseID {
 		return nil, nil, errUsageCacheSourceChanged
 	}
+	// StreamUsage reads the session version and facts in one transaction,
+	// but this report can pair newer usage with the project from the listing.
+	// Claiming only the listed revision lets the next read correct attribution.
 	extracted := make(map[string]usageSourceVersion, len(snapshot.Versions))
 	for _, version := range snapshot.Versions {
 		extracted[version.SessionID] = version
