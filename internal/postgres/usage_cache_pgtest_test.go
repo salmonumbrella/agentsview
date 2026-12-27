@@ -472,8 +472,8 @@ FROM generate_series(1, 1100) n`)
 	}, 10*time.Second, 10*time.Millisecond)
 }
 
-func TestPGUsageCacheWarmFinishesDuringPushes(t *testing.T) {
-	t.Parallel()
+func multiBatchUsageFixture(t *testing.T) *Store {
+	t.Helper()
 	_, _, store, _ := keptUsageFixture(t)
 	ctx := t.Context()
 	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
@@ -484,6 +484,13 @@ FROM generate_series(1, 1100) n`)
 SELECT 'batch-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
 FROM generate_series(1, 1100) n`)
 	require.NoError(t, err)
+	return store
+}
+
+func TestPGUsageCacheWarmFinishesDuringPushes(t *testing.T) {
+	t.Parallel()
+	store := multiBatchUsageFixture(t)
+	ctx := t.Context()
 
 	probe := attachUsageCacheProbe(t, store, t.TempDir())
 	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
@@ -506,7 +513,7 @@ FROM generate_series(1, 1100) n`)
 	}
 
 	filter := db.UsageFilter{Timezone: "UTC"}
-	_, err = store.GetDailyUsage(ctx, filter)
+	_, err := store.GetDailyUsage(ctx, filter)
 	require.NoError(t, err)
 	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -575,23 +582,15 @@ func TestPGUsageCacheInterruptedAccountStreamKeepsLastCompleteResult(t *testing.
 
 func TestPGUsageCacheRefreshesLargeDeletion(t *testing.T) {
 	t.Parallel()
-	_, _, store, _ := keptUsageFixture(t)
+	store := multiBatchUsageFixture(t)
 	ctx := t.Context()
-	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
-SELECT 'remove-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
-SELECT 'remove-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
-FROM generate_series(1, 1100) n`)
-	require.NoError(t, err)
 	attachUsageCacheProbe(t, store, t.TempDir())
 	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
 	filter := db.UsageFilter{Timezone: "UTC"}
 	requireCachedUsageMatchesDirect(t, store, filter)
 	before, err := store.usageCache.GetDailyUsage(ctx, filter)
 	require.NoError(t, err)
-	_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id LIKE 'remove-%'`)
+	_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id LIKE 'batch-%'`)
 	require.NoError(t, err)
 	requireCachedUsageMatchesDirect(t, store, filter)
 	after, err := store.usageCache.GetDailyUsage(ctx, filter)
