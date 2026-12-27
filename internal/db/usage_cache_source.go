@@ -705,23 +705,16 @@ func (c *usageFillCoordinator) extractExternalSessions(ctx context.Context, vers
 	if err != nil {
 		return nil, nil, err
 	}
-	capturedVersions := make(map[string]usageSourceVersion, len(snapshot.Versions))
-	for _, version := range snapshot.Versions {
-		capturedVersions[version.SessionID] = version
-	}
 	for _, version := range versions {
 		if version.CapturePricingDigest != "" && version.CapturePricingDigest != capturedPricing {
-			return nil, nil, errUsageCacheSourceChanged
-		}
-		captured := capturedVersions[version.SessionID]
-		captured.SessionID = version.SessionID
-		if !version.Equal(captured) {
 			return nil, nil, errUsageCacheSourceChanged
 		}
 	}
 	if snapshot.DatabaseID != c.cache.databaseID {
 		return nil, nil, errUsageCacheSourceChanged
 	}
+	// A session can be newer than the listing. StreamUsage reads its
+	// version and facts in the same transaction, so they still match.
 	extracted := make(map[string]usageSourceVersion, len(snapshot.Versions))
 	for _, version := range snapshot.Versions {
 		extracted[version.SessionID] = version

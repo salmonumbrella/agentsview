@@ -472,6 +472,53 @@ FROM generate_series(1, 1100) n`)
 	}, 10*time.Second, 10*time.Millisecond)
 }
 
+func TestPGUsageCacheWarmFinishesDuringPushes(t *testing.T) {
+	t.Parallel()
+	_, _, store, _ := keptUsageFixture(t)
+	ctx := t.Context()
+	_, err := store.pg.ExecContext(ctx, `INSERT INTO sessions(id,project,machine,agent,started_at)
+SELECT 'batch-' || n, 'project', 'test-machine', 'claude', '2026-01-01'
+FROM generate_series(1, 1100) n`)
+	require.NoError(t, err)
+	_, err = store.pg.ExecContext(ctx, `INSERT INTO usage_events(session_id,source,model,output_tokens,occurred_at,dedup_key)
+SELECT 'batch-' || n, 'provider', 'paid-a', 10, '2026-01-01', 'event'
+FROM generate_series(1, 1100) n`)
+	require.NoError(t, err)
+
+	probe := attachUsageCacheProbe(t, store, t.TempDir())
+	t.Cleanup(func() { require.NoError(t, store.usageCache.Close()) })
+	store.usageCache.DeferWork()
+	var captures, calls atomic.Int64
+	probe.afterCapture = func(context.Context) error { captures.Add(1); return nil }
+	probe.before = func(ctx context.Context, _ []string) error {
+		// paid-a keeps changing until its facts are read in the second batch.
+		_, err := store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='paid-a'`)
+		if err != nil {
+			return err
+		}
+		switch calls.Add(1) {
+		case 1:
+			_, err = store.pg.ExecContext(ctx, `UPDATE sessions SET deleted_at=now() WHERE id='batch-2'`)
+		case 2:
+			_, err = store.pg.ExecContext(ctx, `UPDATE usage_events SET output_tokens=output_tokens+1 WHERE session_id='batch-1'`)
+		}
+		return err
+	}
+
+	filter := db.UsageFilter{Timezone: "UTC"}
+	_, err = store.GetDailyUsage(ctx, filter)
+	require.NoError(t, err)
+	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	require.NoError(t, store.usageCache.WaitWarm(waitCtx))
+	assert.Equal(t, int64(2), captures.Load(), "one identity probe and one full listing")
+
+	probe.before = nil
+	probe.takeExtracted()
+	requireCachedUsageMatchesDirect(t, store, filter)
+	assert.Equal(t, []string{"batch-1", "batch-2"}, probe.takeExtracted())
+}
+
 func TestPGUsageCacheRetriesFailedWarmWithoutAnotherRequest(t *testing.T) {
 	t.Parallel()
 	_, _, store, _ := keptUsageFixture(t)
