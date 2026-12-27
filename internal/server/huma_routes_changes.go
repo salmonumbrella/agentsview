@@ -30,8 +30,8 @@ func (s *Server) registerChangeStreamRoutes() {
 
 func changeStreamDescription(op *huma.Operation) {
 	op.Description = "Streams content-free session and message changes. ready names the archive, its newest cursor, " +
-		"and this installation's machine identity; each session and message carries the identity of the machine it originated on. " +
-		"changes carries every change from `from` to `to`; each event's `from` equals the previous event's `to`, " +
+		"and this installation's machine identity. PostgreSQL hubs stream session changes only. " +
+		"changes carries current state for records changed from `from` to `to`; each event's `from` equals the previous event's `to`, " +
 		"and reset is true when the stream restarted from the beginning of the archive. heartbeat keeps the connection open. " +
 		"error reports a failed read before the stream closes; reconnect with the last `to` received."
 }
@@ -59,6 +59,11 @@ type changeStreamChangesEvent struct {
 	Messages      []db.ChangeStreamMessage `json:"messages"`
 }
 
+type changeStreamSource interface {
+	ReadChangeStreamHead(context.Context) (db.ChangeStreamHead, error)
+	ReadChangeStream(context.Context, string, *db.ChangeStreamUsageCache) (db.ChangeStreamBatch, error)
+}
+
 // humaChangeStream replays changes after the caller's cursor, then follows
 // new ones. It subscribes before its first read, and every read asks for all
 // changes after the last one sent, so a write committed at any point between
@@ -66,17 +71,21 @@ type changeStreamChangesEvent struct {
 func (s *Server) humaChangeStream(
 	ctx context.Context, in *changeStreamInput,
 ) (*huma.StreamResponse, error) {
-	local, ok := s.db.(*db.DB)
+	source, ok := s.db.(changeStreamSource)
 	if !ok {
 		return nil, apiError(http.StatusNotImplemented, "not available in remote mode")
 	}
-	if s.broadcaster == nil {
+	local, _ := source.(*db.DB)
+	if local != nil && s.broadcaster == nil {
 		return nil, huma.ErrorWithHeaders(
 			apiError(http.StatusServiceUnavailable, "events not available in this mode"),
 			http.Header{"Retry-After": []string{"300"}},
 		)
 	}
-	if _, err := local.ReadChangeStreamHead(ctx); err != nil {
+	if _, err := source.ReadChangeStreamHead(ctx); err != nil {
+		if errors.Is(err, db.ErrUsageSourceUnavailable) {
+			return nil, apiError(http.StatusNotImplemented, "session change journal unavailable on this server")
+		}
 		return nil, internalError("read change stream head", err)
 	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
@@ -87,11 +96,15 @@ func (s *Server) humaChangeStream(
 			return
 		}
 		streamCtx := hctx.Context()
-		sub, unsub := s.broadcaster.SubscribeWakes()
-		defer unsub()
+		var sub <-chan struct{}
+		if s.broadcaster != nil {
+			var unsub func()
+			sub, unsub = s.broadcaster.SubscribeWakes()
+			defer unsub()
+		}
 		releaseSync := s.holdSyncInterval(changeStreamSyncInterval)
 		defer releaseSync()
-		head, err := local.ReadChangeStreamHead(streamCtx)
+		head, err := source.ReadChangeStreamHead(streamCtx)
 		if err != nil {
 			sendChangeStreamError(stream, err)
 			return
@@ -110,10 +123,10 @@ func (s *Server) humaChangeStream(
 		}
 		heartbeat := time.NewTicker(sessionwatch.PollInterval * sessionwatch.HeartbeatTicks)
 		defer heartbeat.Stop()
-		if !s.initializeChangeStreamMessages(streamCtx, local, stream, heartbeat.C) {
+		if local != nil && !s.initializeChangeStreamMessages(streamCtx, local, stream, heartbeat.C) {
 			return
 		}
-		follower := changeStreamFollower{db: local, stream: stream, sent: in.After, cursor: in.After}
+		follower := changeStreamFollower{db: source, stream: stream, sent: in.After, cursor: in.After}
 		if !follower.catchUp(streamCtx) {
 			return
 		}
@@ -180,7 +193,7 @@ func (s *Server) initializeChangeStreamMessages(
 }
 
 type changeStreamFollower struct {
-	db     *db.DB
+	db     changeStreamSource
 	stream *SSEStream
 	// sent is the to cursor of the last event sent; cursor is the position
 	// read through, which moves past ranges that held no changes.
